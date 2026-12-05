@@ -2,7 +2,7 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { inkCanopyBounds } from './ink-flora.js';
 import { indexTreeCrowns } from './soundscape-math.js';
 
-const treeKinds = new Set(['broad', 'pine', 'willow', 'plum']);
+const treeKinds = new Set(['broad', 'pine', 'willow', 'plum', 'ezCamphor', 'ezAsh', 'ezPine', 'ezAspen']);
 
 export function sceneTreeIndex(...roots) {
   const crowns = [];

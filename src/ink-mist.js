@@ -1,149 +1,199 @@
 import * as T from 'three';
-import { baochuSite, towerSite } from './modern-sites.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { randomizer } from './scenery.js';
 import { meters, metersPerUnit } from './world.js';
 
-const mistVertex = /* glsl */ `
-attribute vec4 aMistParam; // x: seed, y: opacity, z: driftSpeed, w: layerType (0=lake, 1=waist, 2=valley)
+// High-altitude sculpted 3D Song-Yuan ink-wash flowing clouds (流云):
+// - True 3D volumetric multi-puff clusters (never view-tilting flat stickers!)
+// - Pure world-space motion & Euclidean depth fade (100% invariant to head rotation!)
+// - High altitudes (82m - 205m, cleanly above West Lake's low hills — zero ultra-low clouds!)
+// - Slow, serene drift + sepia-brown ink (棕黑色) inner/belly wash & feathered rim shading
+
+const cloudVertex = /* glsl */ `
+attribute vec4 aMistParam; // x: seed, y: opacity, z: driftSpeed, w: layer (0=mid-sky, 1=ridge-crown, 2=high-sky)
 uniform float uTime;
 uniform vec3 uCameraPos;
-varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalPos;
 varying vec4 vParam;
-varying float vViewDepth;
-varying float vCamDistM;
-varying float vEdgeFade;
+varying float vEuclidDist;
 
 void main() {
-  vUv = uv;
   vParam = aMistParam;
+  vLocalPos = position;
 
-  // Instance world center and scale extracted cleanly from instanceMatrix
-  vec3 center = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-  float driftX = sin(uTime * 0.09 * aMistParam.z + aMistParam.x * 6.2831) * ${meters(16).toFixed(5)};
-  float driftZ = cos(uTime * 0.07 * aMistParam.z + aMistParam.x * 4.17) * ${meters(11).toFixed(5)};
-  center.x += driftX;
-  center.z += driftZ;
+  // Slow, majestic horizontal breeze across the West Lake basin (pure world space)
+  float driftX = sin(uTime * 0.018 * aMistParam.z + aMistParam.x * 6.2831) * ${meters(48).toFixed(5)};
+  float driftZ = cos(uTime * 0.014 * aMistParam.z + aMistParam.x * 4.17) * ${meters(30).toFixed(5)};
 
-  // Cylindrical billboard facing viewer horizontally so stratified ribbons never look paper-thin
-  vec3 toCam = uCameraPos - center;
-  float horizDist = max(0.001, length(toCam.xz));
-  vec3 forward = vec3(toCam.x / horizDist, 0.0, toCam.z / horizDist);
-  vec3 right = vec3(forward.z, 0.0, -forward.x);
-  vec3 up = vec3(0.0, 1.0, 0.0);
+  vec4 localWorld = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  localWorld.x += driftX;
+  localWorld.z += driftZ;
+  vWorldPos = localWorld.xyz;
 
-  // Extract local scale from instanceMatrix columns (width, height, depth-tilt)
-  float width = length(instanceMatrix[0].xyz);
-  float height = length(instanceMatrix[1].xyz);
+  vec3 sx = instanceMatrix[0].xyz;
+  vec3 sy = instanceMatrix[1].xyz;
+  vec3 sz = instanceMatrix[2].xyz;
+  vec3 invScale = vec3(1.0 / max(0.0001, length(sx)), 1.0 / max(0.0001, length(sy)), 1.0 / max(0.0001, length(sz)));
+  mat3 rotOnly = mat3(normalize(sx), normalize(sy), normalize(sz));
+  vWorldNormal = normalize(mat3(modelMatrix) * (rotOnly * (normal * invScale)));
 
-  // Tilt slightly backward for high altitude overview so clouds stay expansive from above too
-  float viewElev = clamp(toCam.y / max(0.001, length(toCam)), 0.0, 0.95);
-  vec3 tiltedUp = normalize(mix(up, forward, viewElev * 0.72));
-
-  vec3 worldPos = center + right * (position.x * width) + tiltedUp * (position.y * height);
-  vec4 viewPos = viewMatrix * vec4(worldPos, 1.0);
-  vViewDepth = -viewPos.z;
-  vCamDistM = length(worldPos - uCameraPos) * ${metersPerUnit.toFixed(6)};
-
-  // Soft grazing fade when camera sits nearly coplanar with ribbon
-  vec3 planeNormal = normalize(cross(right, tiltedUp));
-  vEdgeFade = smoothstep(0.08, 0.42, abs(dot(planeNormal, normalize(uCameraPos - worldPos))));
-
-  gl_Position = projectionMatrix * viewPos;
+  // True Euclidean distance to viewer — never changes when panning camera!
+  vEuclidDist = length(vWorldPos - uCameraPos);
+  gl_Position = projectionMatrix * viewMatrix * localWorld;
 }
 `;
 
-const mistFragment = /* glsl */ `
+const cloudFragment = /* glsl */ `
 precision highp float;
 
 uniform sampler2D uSceneDepth;
 uniform vec2 uInvResolution;
-uniform float uCameraNear;
-uniform float uCameraFar;
+uniform mat4 uInvProjection;
+uniform mat4 uCameraWorld;
+uniform vec3 uCameraPos;
 uniform float uTime;
 uniform float uOpacity;
-varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalPos;
 varying vec4 vParam;
-varying float vViewDepth;
-varying float vCamDistM;
-varying float vEdgeFade;
+varying float vEuclidDist;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(127.1, 311.7));
-  p += dot(p, p + 34.53);
-  return fract(p.x * p.y);
+// 3D Simplex-inspired smooth value noise (from ez-tree/clouds.js style billowing erosion)
+float hash31(vec3 p) {
+  p = fract(p * vec3(127.1, 311.7, 74.7));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
 }
 
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
+float vnoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-    f.y
+    mix(
+      mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+      mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x),
+      f.y
+    ),
+    mix(
+      mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+      mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x),
+      f.y
+    ),
+    f.z
   );
 }
 
-float fbm(vec2 p) {
+float fbm3(vec3 p) {
   float v = 0.0;
   float a = 0.54;
   for (int i = 0; i < 4; i++) {
-    v += a * vnoise(p);
-    p = p * 2.07 + vec2(7.3, 13.7);
+    v += a * vnoise3(p);
+    p = p * 2.04 + vec3(7.1, 11.3, 5.7);
     a *= 0.48;
   }
   return v;
 }
 
-float linearizeDepth(float depth) {
-  float z = depth * 2.0 - 1.0;
-  return (2.0 * uCameraNear * uCameraFar) /
-    max(0.0001, uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear));
+vec3 reconstructSceneWorld(vec2 uv, float depth) {
+  vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 viewPos = uInvProjection * ndc;
+  viewPos.xyz /= max(0.00001, viewPos.w);
+  return (uCameraWorld * vec4(viewPos.xyz, 1.0)).xyz;
 }
 
 void main() {
   vec2 screenUv = gl_FragCoord.xy * uInvResolution;
   float rawDepth = texture2D(uSceneDepth, screenUv).r;
-  float sceneZ = rawDepth >= 0.99985 ? uCameraFar : linearizeDepth(rawDepth);
+  float sceneDist = rawDepth >= 0.999999
+    ? 9999.0
+    : length(reconstructSceneWorld(screenUv, rawDepth) - uCameraPos);
 
-  // True Depth Soft Particle fade: zero hard clipping seams against mountains, roofs, or water
-  float softness = mix(${meters(18).toFixed(5)}, ${meters(52).toFixed(5)}, clamp(vParam.w * 0.5, 0.0, 1.0));
-  float depthDelta = sceneZ - vViewDepth;
+  // Rotation-invariant Euclidean Soft Particle depth fade against mountain peaks
+  float depthDelta = sceneDist - vEuclidDist;
   if (depthDelta <= 0.0) discard;
-  float softDepth = smoothstep(0.0, softness, depthDelta);
+  float softDepth = smoothstep(0.0, ${meters(48).toFixed(5)}, depthDelta);
 
-  // Part smoothly around the player when flying or walking close
-  float nearFade = smoothstep(55.0, 165.0, vCamDistM);
-  float farFade = 1.0 - smoothstep(1600.0, 3200.0, vCamDistM);
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(uCameraPos - vWorldPos);
+  float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
 
-  // Multi-lobe horizontal billowing ink-cloud shape
-  vec2 p = vUv * 2.0 - 1.0;
-  float radial = length(vec2(p.x * 0.90, p.y * 1.24));
-  float envelope = 1.0 - smoothstep(0.24, 0.96, radial);
+  // World-space procedural billowing cloud erosion (slow internal morphing)
+  vec3 noisePos = vLocalPos * 2.35 + vec3(vParam.x * 17.0 + uTime * 0.008, vParam.x * 9.0, -uTime * 0.006);
+  float billow = fbm3(noisePos);
+  float fineEdge = vnoise3(noisePos * 2.6 + vec3(4.2));
 
-  vec2 drift = vec2(uTime * 0.022 * vParam.z + vParam.x * 19.0, -uTime * 0.008 + vParam.x * 7.0);
-  float n1 = fbm(vec2(vUv.x * 3.1, vUv.y * 2.2) + drift);
-  float n2 = fbm(vec2(vUv.x * 6.4, vUv.y * 4.5) - drift * 0.65 + vec2(3.1, 5.4));
-  float billow = smoothstep(0.36, 0.80, n1 * 0.68 + n2 * 0.32);
+  // Soft volumetric density falloff near puff silhouettes so clouds feel painted, never hard polygons
+  float bodyMask = smoothstep(0.06, 0.56, ndotv) * smoothstep(0.18, 0.70, billow + ndotv * 0.28);
+  float farFade = 1.0 - smoothstep(${meters(2900).toFixed(5)}, ${meters(5200).toFixed(5)}, vEuclidDist);
+  float alpha = clamp(bodyMask * softDepth * farFade * vParam.y * uOpacity * 1.45, 0.0, 0.86);
+  if (alpha < 0.006) discard;
 
-  // Soft flat cloud underbelly + puffy luminous upper crest (matching reference-ink-mist.png)
-  float verticalMask = smoothstep(-0.88, -0.15, p.y) * (1.0 - smoothstep(0.15, 0.95, p.y));
-  float alpha = envelope * verticalMask * billow * softDepth * nearFade * farFade * vEdgeFade * vParam.y * uOpacity;
-  if (alpha < 0.003) discard;
+  // Song-Yuan Sepia-Brown Ink Cloud Shading (棕黑色内蕴晕染 + 淡棕墨勾边 + 暖宣纸亮顶):
+  // Sunlit upper puffs glow warm Xuan white (#FAF5EB), dense inner core & underside deepen into
+  // reference-ink-mist.png's rich sepia-brown ink (#594C3F -> #33271D), with a delicate feathered sepia ink rim
+  vec3 sunDir = normalize(vec3(-0.55, 0.72, 0.42));
+  float sunLit = clamp(dot(N, sunDir) * 0.5 + 0.5, 0.0, 1.0);
+  float upperCrest = clamp(vLocalPos.y * 0.80 + 0.54, 0.0, 1.0);
+  float denseCore = smoothstep(0.24, 0.78, billow * 0.65 + (1.0 - upperCrest) * 0.52);
+  // Delicate feathered sepia-ink outer rim (勾云) broken organically by noise
+  float inkRim = smoothstep(0.48, 0.14, ndotv) * smoothstep(0.28, 0.68, fineEdge) * 0.78;
 
-  // Sunlit glowing Xuan-paper cream crest + soft warm-ochre base (linear HDR for cloud bloom)
-  float crest = clamp(vUv.y * 0.72 + n1 * 0.44, 0.0, 1.0);
-  vec3 underbelly = vec3(0.765, 0.725, 0.660);
-  vec3 sunlitTop  = vec3(1.060, 1.020, 0.945);
-  vec3 cloudCol = mix(underbelly, sunlitTop, smoothstep(0.18, 0.84, crest));
+  vec3 xuanCrest = vec3(0.965, 0.935, 0.875);    // 暖宣纸外晕亮云
+  vec3 warmWash  = vec3(0.505, 0.435, 0.362);    // 棕墨过渡层
+  vec3 sepiaCore = vec3(0.195, 0.155, 0.122);    // 棕黑色云腹与墨韵核心 (matches reference-ink-mist.png)
 
-  // Output premultiplied RGB for exact Porter-Duff OVER compositing in mistTarget
+  // Outer airy white fading inward into rich sepia-brown ink, plus sunlit crest highlight & feathered sepia rim
+  float washMix = clamp(denseCore * 0.82 * (1.0 - sunLit * 0.38) + (1.0 - upperCrest) * 0.38, 0.0, 1.0);
+  vec3 cloudCol = mix(xuanCrest, warmWash, smoothstep(0.06, 0.52, washMix));
+  cloudCol = mix(cloudCol, sepiaCore, smoothstep(0.42, 0.86, washMix));
+  cloudCol = mix(cloudCol, sepiaCore * 0.88, inkRim * (0.55 + 0.45 * (1.0 - upperCrest)));
+
+  // Output premultiplied RGB for exact Porter-Duff compositing in mistTarget
   gl_FragColor = vec4(cloudCol * alpha, alpha);
 }
 `;
 
+// Build a sculpted 3D multi-puff Song-Yuan cloud volume geometry (1 merged BufferGeometry, lean 720 tris/cluster)
+function createCloudClusterGeometry() {
+  const puffs = [
+    // [x, y, z, rx, ry, rz] — elongated flat-bellied billowing cloud ribbon cluster
+    [ 0.00,  0.14,  0.00, 0.56, 0.34, 0.44],
+    [-0.48,  0.04,  0.06, 0.46, 0.27, 0.38],
+    [ 0.50,  0.05, -0.05, 0.48, 0.28, 0.40],
+    [-0.92, -0.06, -0.04, 0.38, 0.21, 0.32],
+    [ 0.94, -0.05,  0.06, 0.40, 0.22, 0.34],
+    [-0.22,  0.24, -0.14, 0.36, 0.26, 0.32],
+    [ 0.26,  0.22,  0.14, 0.34, 0.25, 0.30],
+    [ 0.02, -0.08,  0.22, 0.48, 0.19, 0.30],
+    [-0.08, -0.07, -0.22, 0.46, 0.18, 0.30],
+  ];
+  const parts = puffs.map(([x, y, z, rx, ry, rz]) => {
+    const g = new T.IcosahedronGeometry(1, 1);
+    // Flatten underside gently for authentic cumulus/stratus cloud base
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let py = pos.getY(i);
+      if (py < 0) py *= 0.58;
+      pos.setXYZ(i, pos.getX(i) * rx + x, py * ry + y, pos.getZ(i) * rz + z);
+    }
+    g.computeVertexNormals();
+    const nonIndexed = g.index ? g.toNonIndexed() : g;
+    // Strip uv if inconsistent before merge
+    if (nonIndexed.attributes.uv) nonIndexed.deleteAttribute('uv');
+    return nonIndexed;
+  });
+  const merged = mergeGeometries(parts, false);
+  parts.forEach(p => p.dispose());
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 export function buildMistCloudSpecs(heightAt) {
-  const rand = randomizer(20261205);
+  const rand = randomizer(20261206);
   const specs = [];
   const sampleGround = (x, z) => {
     try {
@@ -154,79 +204,69 @@ export function buildMistCloudSpecs(heightAt) {
     }
   };
 
-  // Layer 0: Lake-surface & shore drifting mist ribbons (half-veiling causeways, islands, bays)
-  const lakeZones = [
-    [-14, -6, 18, 12],   // Outer West Lake west of Huxinting
-    [2, 4, 16, 14],      // Outer West Lake east of Santan
-    [-28, 8, 12, 16],    // Inner West Lake between Su & Yang causeways
-    [-18, -22, 14, 8],   // North Inner Lake south of Gushan / Quyuan
-    [6, -24, 14, 10],    // Bai Causeway & Broken Bridge south water
-    [-2, 22, 16, 10],    // South Lake approaching Leifeng & Huagang
-    [-12, 14, 12, 10],   // Xiaoyingzhou / Santan Yinyue surroundings
-  ];
-  for (const [cx, cz, rx, rz] of lakeZones) {
-    for (let i = 0; i < 8; i++) {
-      const x = cx + (rand() - 0.5) * rx * 2;
-      const z = cz + (rand() - 0.5) * rz * 2;
-      const y = meters(5.5 + rand() * 11.5);
-      const width = meters(155 + rand() * 145);
-      const height = meters(24 + rand() * 22);
-      specs.push({
-        x, y, z, width, height,
-        seed: rand(),
-        opacity: 0.24 + rand() * 0.14,
-        speed: 0.55 + rand() * 0.65,
-        layer: 0,
-      });
-    }
+  // Layer 0: Mid-high drifting cloud ribbons gracing the upper sky over Leifeng, Gushan & Baochu (110m - 178m, NEVER low!)
+  for (let i = 0; i < 30; i++) {
+    const angle = (i / 30) * Math.PI * 2 + (rand() - 0.5) * 0.16;
+    const radius = 16 + rand() * 24;
+    const x = -6 + Math.cos(angle) * radius;
+    const z = 0 + Math.sin(angle) * radius;
+    const groundM = sampleGround(x, z) * metersPerUnit;
+    // Always cleanly above West Lake's low hills (minimum 108m altitude!)
+    const altM = Math.max(108, groundM + 58) + rand() * 54;
+    specs.push({
+      x,
+      y: meters(altM),
+      z,
+      width: meters(180 + rand() * 155),
+      height: meters(32 + rand() * 22),
+      depth: meters(115 + rand() * 90),
+      yaw: angle + Math.PI * 0.5 + (rand() - 0.5) * 0.7,
+      seed: rand(),
+      opacity: 0.54 + rand() * 0.24,
+      speed: 0.36 + rand() * 0.38,
+      layer: 0,
+    });
   }
 
-  // Layer 1: Mountain-waist & landmark-base cloud belts (Baoshishan, Leifeng/Xizhao, Gushan, Nanping)
-  const landmarkBelts = [
-    [towerSite[0], towerSite[1], 14, 10, 14, 34, 12],     // Leifeng / Xizhao Hill waist
-    [baochuSite[0], baochuSite[1], 16, 10, 18, 42, 12],   // Baoshi Hill / Baochu Pagoda waist
-    [-11.5, -22.7, 13, 8, 10, 26, 10],                    // Gushan & Wenlan Pavilion waist
-    [1.8, 36.2, 16, 9, 14, 38, 10],                       // Nanping / Jingci Temple ridge
-    [-33.0, -30.5, 16, 10, 12, 34, 8],                    // Qixia / Yuewang Temple backslope
-    [22.0, 2.0, 10, 14, 7, 20, 8],                        // Liulang Wenying / Qianwang lakeside
-  ];
-  for (const [cx, cz, rx, rz, minH, maxH, count] of landmarkBelts) {
-    for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.5;
-      const dist = 0.45 + rand() * 0.85;
-      const x = cx + Math.cos(angle) * rx * dist;
-      const z = cz + Math.sin(angle) * rz * dist;
-      const groundY = sampleGround(x, z);
-      const y = Math.max(groundY + meters(4), meters(minH + rand() * (maxH - minH)));
-      const width = meters(190 + rand() * 170);
-      const height = meters(34 + rand() * 34);
-      specs.push({
-        x, y, z, width, height,
-        seed: rand(),
-        opacity: 0.28 + rand() * 0.18,
-        speed: 0.42 + rand() * 0.55,
-        layer: 1,
-      });
-    }
-  }
-
-  // Layer 2: Distant mountain valley cloud sea ring (creating stacked ink-mountain layers)
-  const ringCount = 56;
-  for (let i = 0; i < ringCount; i++) {
-    // Concentrate heaviest mountain cloud banks on the west, north, and south mountain amphitheatre
-    const angle = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.12;
-    const radius = 52 + rand() * 58;
+  // Layer 1: Distant mountain-crown drifting cloud banks (145m - 235m above outer West Lake peaks)
+  for (let i = 0; i < 34; i++) {
+    const angle = (i / 34) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+    const radius = 40 + rand() * 40;
     const x = -8 + Math.cos(angle) * radius;
     const z = 2 + Math.sin(angle) * radius;
-    const groundY = sampleGround(x, z);
-    const y = Math.max(groundY * 0.72 + meters(18), meters(28 + rand() * 56));
-    const width = meters(320 + rand() * 280);
-    const height = meters(64 + rand() * 68);
+    const groundM = sampleGround(x, z) * metersPerUnit;
+    const altM = Math.max(142, groundM + 62) + rand() * 68;
     specs.push({
-      x, y, z, width, height,
+      x,
+      y: meters(altM),
+      z,
+      width: meters(290 + rand() * 220),
+      height: meters(44 + rand() * 32),
+      depth: meters(175 + rand() * 130),
+      yaw: angle + Math.PI * 0.5 + (rand() - 0.5) * 0.6,
       seed: rand(),
-      opacity: 0.26 + rand() * 0.20,
-      speed: 0.30 + rand() * 0.45,
+      opacity: 0.56 + rand() * 0.24,
+      speed: 0.28 + rand() * 0.32,
+      layer: 1,
+    });
+  }
+
+  // Layer 2: High serene sky clouds drifting gently across the open upper West Lake sky (178m - 260m)
+  for (let i = 0; i < 24; i++) {
+    const x = -38 + rand() * 72;
+    const z = -42 + rand() * 86;
+    const altM = 178 + rand() * 78;
+    specs.push({
+      x,
+      y: meters(altM),
+      z,
+      width: meters(230 + rand() * 195),
+      height: meters(34 + rand() * 24),
+      depth: meters(150 + rand() * 115),
+      yaw: rand() * Math.PI * 2,
+      seed: rand(),
+      opacity: 0.46 + rand() * 0.24,
+      speed: 0.22 + rand() * 0.28,
       layer: 2,
     });
   }
@@ -236,25 +276,25 @@ export function buildMistCloudSpecs(heightAt) {
 
 export function createInkMistSystem(heightAt) {
   const specs = buildMistCloudSpecs(heightAt);
-  const geometry = new T.PlaneGeometry(1, 1);
+  const geometry = createCloudClusterGeometry();
   const paramArray = new Float32Array(specs.length * 4);
 
   const material = new T.ShaderMaterial({
     uniforms: {
       uSceneDepth: { value: null },
       uInvResolution: { value: new T.Vector2(1 / 640, 1 / 360) },
-      uCameraNear: { value: meters(0.1) },
-      uCameraFar: { value: 320 },
+      uInvProjection: { value: new T.Matrix4() },
+      uCameraWorld: { value: new T.Matrix4() },
       uCameraPos: { value: new T.Vector3() },
       uTime: { value: 0 },
       uOpacity: { value: 1 },
     },
-    vertexShader: mistVertex,
-    fragmentShader: mistFragment,
+    vertexShader: cloudVertex,
+    fragmentShader: cloudFragment,
     transparent: true,
     depthTest: false,
     depthWrite: false,
-    side: T.DoubleSide,
+    side: T.FrontSide,
     blending: T.CustomBlending,
     blendSrc: T.OneFactor,
     blendDst: T.OneMinusSrcAlphaFactor,
@@ -269,8 +309,8 @@ export function createInkMistSystem(heightAt) {
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     dummy.position.set(s.x, s.y, s.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(s.width, s.height, 1);
+    dummy.rotation.set(0, s.yaw, 0);
+    dummy.scale.set(s.width * 0.5, s.height * 0.5, s.depth * 0.5);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
     paramArray[i * 4 + 0] = s.seed;
@@ -296,8 +336,8 @@ export function createInkMistSystem(heightAt) {
     },
     setDepthContext(depthTexture, camera, targetWidth, targetHeight) {
       material.uniforms.uSceneDepth.value = depthTexture;
-      material.uniforms.uCameraNear.value = camera.near;
-      material.uniforms.uCameraFar.value = camera.far;
+      material.uniforms.uInvProjection.value.copy(camera.projectionMatrixInverse);
+      material.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
       material.uniforms.uCameraPos.value.copy(camera.position);
       material.uniforms.uInvResolution.value.set(1 / Math.max(1, targetWidth), 1 / Math.max(1, targetHeight));
     },

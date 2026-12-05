@@ -18,7 +18,7 @@ function textures(kind) {
       texture.name = `road-${kind}-${channel}`;
       texture.colorSpace = colorSpace;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = 4;
+      texture.anisotropy = 8;
       texture.generateMipmaps = true;
       texture.minFilter = T.LinearMipmapLinearFilter;
       return texture;

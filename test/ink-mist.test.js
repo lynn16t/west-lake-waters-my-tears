@@ -1,27 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
+import { encounter } from '../src/figures.js';
+import { ezTreeLevels, ezWoodlandSpecies, isEzWoodland } from '../src/ez-woodland.js';
+import { chapters } from '../src/history.js';
 import { ambientPoems, createInkCalligraphy, parseCalligraphyColumns, renderCalligraphyTexture } from '../src/ink-calligraphy.js';
+import { createInkTree, inkBounds, inkCanopyBounds, updateTreeLOD } from '../src/ink-flora.js';
 import { buildMistCloudSpecs, createInkMistSystem } from '../src/ink-mist.js';
 import { createInkPostPipeline, inkPostShaderSources } from '../src/ink-post.js';
-import { meters } from '../src/world.js';
+import { flightClearance, meters, metersPerUnit } from '../src/world.js';
 
-test('三维软混合云海单次 InstancedMesh 合批覆盖湖面、山腰与远山三层', () => {
+test('高空三维塑形水墨流云单次 InstancedMesh 合批，无超低空贴图云且与视线旋转无关', () => {
   const heightAt = (x, z) => meters(Math.max(0, Math.hypot(x, z) * 0.6));
   const specs = buildMistCloudSpecs(heightAt);
   const layers = new Set(specs.map(s => s.layer));
-  assert.deepEqual([...layers].sort(), [0, 1, 2], '应包含湖面(0)、山腰(1)、远山(2)三层云海');
-  assert.ok(specs.length >= 140 && specs.length <= 240, `云海片数量应在合理区间，当前 ${specs.length}`);
+  assert.deepEqual([...layers].sort(), [0, 1, 2], '应包含中空、高空、远天三层高空流云');
+  assert.ok(specs.length >= 64 && specs.length <= 140, `三维多瓣流云群数量应在合理区间，当前 ${specs.length}`);
   for (const s of specs) {
     assert.ok(Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.z));
-    assert.ok(s.width > meters(80) && s.height > meters(15));
-    assert.ok(s.opacity > 0.1 && s.opacity < 0.7);
+    // 西湖周边群山不高，流云必须严格悬浮于山脊之上（>= 82m），绝无超低空贴地云
+    assert.ok(s.y * metersPerUnit >= 82, `流云高度偏低: ${(s.y * metersPerUnit).toFixed(1)}m`);
+    assert.ok(s.width > meters(60) && s.height > meters(10));
+    assert.ok(s.opacity > 0.15 && s.opacity < 0.9);
   }
   const system = createInkMistSystem(heightAt);
-  assert.equal(system.scene.children.length, 1, '全部云海必须合批为单个 InstancedMesh draw call');
+  assert.equal(system.scene.children.length, 1, '全部三维流云必须合批为单个 InstancedMesh draw call');
   assert.equal(system.mesh.count, specs.length);
-  assert.ok(system.mesh.geometry.attributes.aMistParam, '必须挂载实例化云海参数属性');
-  assert.match(system.material.fragmentShader, /uSceneDepth/, '云海着色器必须读取场景深度执行 Soft Particles 软混合');
+  assert.ok(system.mesh.geometry.attributes.aMistParam, '必须挂载实例化流云参数属性');
+  assert.match(system.material.fragmentShader, /uSceneDepth/, '流云着色器必须读取场景深度执行软混合');
+  assert.match(system.material.fragmentShader, /reconstructSceneWorld/, '流云深度软消隐必须基于欧氏世界距离（旋转不变）');
+  assert.match(system.material.fragmentShader, /inkRim/, '流云必须包含棕黑墨韵勾边与内外晕染');
   const cam = new T.PerspectiveCamera(55, 16 / 9, meters(0.1), 320);
   cam.position.set(0, meters(50), 20);
   system.update(12.5, cam.position, 0.85);
@@ -50,11 +58,9 @@ test('空间悬浮竖排题诗与朱印生成与动态展演更新正常', () =>
   const cam = new T.PerspectiveCamera(55, 16 / 9, meters(0.1), 320);
   cam.position.set(0, meters(30), 20);
 
-  // 实景 3D 模式下隐藏空中题诗
   calligraphy.update(5, cam, 0, 1);
   assert.equal(calligraphy.root.visible, false);
 
-  // 水墨烟岚模式下显示并朝向镜头
   calligraphy.setActivePoem({
     text: '天与云、与山、与水，\n上下一白。',
     signature: '张岱',
@@ -72,7 +78,7 @@ test('空间悬浮竖排题诗与朱印生成与动态展演更新正常', () =>
   calligraphy.dispose();
 });
 
-test('水墨烟岚后处理在实景模式 (inkMix=0) 下零开销直通渲染并保留完整着色管线', () => {
+test('水墨烟岚后处理保持世界空间独立烟雾与远树墨韵晕染区分建筑', () => {
   const calls = [];
   const mockRenderer = {
     capabilities: { isWebGL2: true },
@@ -91,19 +97,56 @@ test('水墨烟岚后处理在实景模式 (inkMix=0) 下零开销直通渲染�
   const stage = new T.Scene();
   const camera = new T.PerspectiveCamera(55, 16 / 9, meters(0.1), 320);
 
-  // 实景 3D 直通：一次 render 到屏幕 null target，不建中间缓冲
   pipeline.render(stage, camera, { inkMix: 0, time: 1 });
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0], ['target', null]);
   assert.equal(calls[1][0], 'render');
   assert.equal(calls[1][1], stage);
 
-  // 着色器关键特征完整检查
   assert.match(inkPostShaderSources.inkCompositeFragment, /songYuanRamp/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /xuanPaperGrain/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /reconstructWorld/);
+  assert.match(inkPostShaderSources.inkCompositeFragment, /euclidDistM/, '雾气与空气透视须采用旋转不变的欧氏距离');
+  assert.match(inkPostShaderSources.inkCompositeFragment, /distTreeWash/, '远树须应用墨色晕染模糊并加深色阶');
+  assert.match(inkPostShaderSources.inkCompositeFragment, /archMask/, '建筑与桥梁须与远树保持明度及轮廓分离');
   assert.match(inkPostShaderSources.inkCompositeFragment, /tMist/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /tBloom/);
   assert.match(inkPostShaderSources.fxaaFragment, /lumaRange/);
   pipeline.dispose();
+});
+
+test('ez-tree 程序化树木四树种三档 LOD 正常生成并接入统一森林实例化管线', () => {
+  assert.ok(ezWoodlandSpecies.length >= 4);
+  for (const kind of ezWoodlandSpecies) {
+    assert.equal(isEzWoodland(kind), true);
+    const levels = ezTreeLevels(kind);
+    assert.equal(levels.length, 3, `${kind} 应包含 3 档 LOD`);
+    let prevLeaves = 0;
+    for (const { bark, foliage } of levels) {
+      assert.ok(bark.attributes.position.count >= 16, `${kind} 树干顶点数`);
+      assert.ok(foliage.attributes.position.count > prevLeaves, `${kind} 枝叶随 LOD 递增`);
+      prevLeaves = foliage.attributes.position.count;
+      assert.ok(bark.boundingBox.min.y < 0 && foliage.boundingBox.max.y <= 1.05, `${kind} 单位高归一化与入土根基`);
+    }
+    const bounds = inkBounds(kind);
+    const canopy = inkCanopyBounds(kind);
+    assert.ok(!bounds.isEmpty() && canopy.length >= 2);
+    const inst = createInkTree(kind, 8);
+    assert.equal(inst.isInstancedMesh, true);
+    assert.equal(inst.children[0].isInstancedMesh, true);
+    updateTreeLOD(inst, meters(20));
+    assert.equal(inst.userData.treeDetail, 2);
+    updateTreeLOD(inst, meters(85));
+    assert.equal(inst.userData.treeDetail, 1);
+    updateTreeLOD(inst, meters(220));
+    assert.equal(inst.userData.treeDetail, 0);
+  }
+});
+
+test('历史人物写入真实深度避免地平线上遮头，且站立视线高度与古代名人平齐', () => {
+  assert.ok(Math.abs(flightClearance - meters(1.68)) < 1e-6, `地平面眼高应为 1.68m，当前 ${(flightClearance * metersPerUnit).toFixed(2)}m`);
+  const figure = encounter(chapters[0], () => meters(1.0));
+  const portraitMesh = figure.hit[0];
+  assert.equal(portraitMesh.material.depthWrite, true, '人物立绘必须写入深度缓冲，防止地平线之上头部被误判为天空遮罩');
+  assert.match(portraitMesh.material.fragmentShader, /if\s*\(\s*c\.a\s*<\s*\.16\s*\)\s*discard/, '透明边缘须剔除后再写入深度');
 });

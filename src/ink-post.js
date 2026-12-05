@@ -18,14 +18,12 @@ varying vec2 vUv;
 
 void main() {
   vec3 sceneCol = texture2D(tScene, vUv).rgb;
-  vec4 mist = texture2D(tMist, vUv);
-  vec3 mistRgb = mist.rgb / max(mist.a, 0.001);
-  // Extract luminous sunlit cloud sea centers & bright horizon highlights
-  vec3 col = mix(sceneCol, mistRgb * 1.12, clamp(mist.a * 0.92, 0.0, 1.0));
+  vec4 cloud = texture2D(tMist, vUv);
+  vec3 cloudRgb = cloud.rgb / max(cloud.a, 0.001);
+  vec3 col = mix(sceneCol, cloudRgb, clamp(cloud.a * 0.65, 0.0, 1.0));
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  float cloudBoost = smoothstep(0.18, 0.72, mist.a) * 0.28;
-  float soft = smoothstep(uThreshold - 0.15, uThreshold + 0.34, lum + cloudBoost);
-  vec3 warmGlow = mix(col, vec3(1.0, 0.96, 0.88) * max(lum, 0.92), 0.62);
+  float soft = smoothstep(uThreshold - 0.12, uThreshold + 0.35, lum);
+  vec3 warmGlow = mix(col, vec3(0.99, 0.955, 0.89) * max(lum, 0.90), 0.58);
   gl_FragColor = vec4(warmGlow * soft * uInkMix, 1.0);
 }
 `;
@@ -99,12 +97,6 @@ float fbm(vec2 p) {
   return v;
 }
 
-float linearizeDepth(float depth) {
-  float z = depth * 2.0 - 1.0;
-  return (2.0 * uCameraNear * uCameraFar) /
-    max(0.0001, uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear));
-}
-
 vec3 reconstructWorld(vec2 uv, float depth) {
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 viewPos = uInvProjection * ndc;
@@ -127,23 +119,21 @@ vec3 linearToSrgb(vec3 c) {
   return mix(lo, hi, step(vec3(0.0031308), c));
 }
 
-// Rich Song-Yuan charred-ink to warm shallow-ochre to Xuan paper tonal curve (linear space)
+// Song-Yuan sepia-charcoal ink to warm shallow-ochre to Xuan paper tonal curve (linear space)
 vec3 songYuanRamp(float lum) {
-  // Deepen mid-shadows for authentic 焦墨/浓墨 sculptural contrast matching reference-ink-mist.png
-  float t = pow(clamp(lum, 0.0, 1.5), 1.18);
-  vec3 deepInk   = vec3(0.022, 0.018, 0.015);   // 焦墨 / 暖松烟深褐
-  vec3 darkOchre = vec3(0.115, 0.094, 0.075);   // 浓墨浅赭（山石与古建主体）
-  vec3 midWash   = vec3(0.320, 0.282, 0.236);   // 烟灰淡墨
-  vec3 paleMist  = vec3(0.655, 0.612, 0.542);   // 淡烟留白
-  vec3 xuanPaper = vec3(0.920, 0.884, 0.812);   // 暖宣纸高光 (#F4EFE6~#FAF6EE)
-  vec3 c = mix(deepInk, darkOchre, smoothstep(0.015, 0.15, t));
-  c = mix(c, midWash, smoothstep(0.14, 0.38, t));
-  c = mix(c, paleMist, smoothstep(0.36, 0.68, t));
-  c = mix(c, xuanPaper, smoothstep(0.64, 1.08, t));
+  float t = pow(clamp(lum, 0.0, 1.5), 1.15);
+  vec3 deepInk   = vec3(0.020, 0.016, 0.013);   // 焦墨 / 棕黑深松烟
+  vec3 darkOchre = vec3(0.118, 0.096, 0.077);   // 浓墨浅赭（建筑屋瓦与山石）
+  vec3 midWash   = vec3(0.325, 0.286, 0.238);   // 淡赭烟墨
+  vec3 paleMist  = vec3(0.665, 0.622, 0.552);   // 轻烟留白
+  vec3 xuanPaper = vec3(0.925, 0.890, 0.820);   // 暖宣纸高光 (#F4EFE6~#FAF6EE)
+  vec3 c = mix(deepInk, darkOchre, smoothstep(0.014, 0.15, t));
+  c = mix(c, midWash, smoothstep(0.14, 0.39, t));
+  c = mix(c, paleMist, smoothstep(0.37, 0.70, t));
+  c = mix(c, xuanPaper, smoothstep(0.66, 1.08, t));
   return c;
 }
 
-// Subtle Xuan rice paper fiber texture in screen space
 float xuanPaperGrain(vec2 uv) {
   vec2 px = uv / max(uTexelSize, vec2(0.0002));
   float fine = vnoise(px * 0.24);
@@ -156,150 +146,187 @@ float xuanPaperGrain(vec2 uv) {
 void main() {
   vec3 rawLinear = texture2D(tScene, vUv).rgb;
   float depth = texture2D(tDepth, vUv).r;
-  bool isSky = depth >= 0.99985;
+  bool isSky = depth >= 0.999999;
 
-  float linZ = isSky ? uCameraFar : linearizeDepth(depth);
   vec3 worldPos = isSky ? (uCameraPos + vec3(0.0, 20.0, 0.0)) : reconstructWorld(vUv, depth);
   float worldHeightM = worldPos.y * ${metersPerUnit.toFixed(6)};
-  float distM = isSky ? 4500.0 : length(worldPos - uCameraPos) * ${metersPerUnit.toFixed(6)};
+  // True 3D Euclidean distance — completely invariant to camera yaw/pitch rotation!
+  float euclidDistM = isSky ? 6000.0 : length(worldPos - uCameraPos) * ${metersPerUnit.toFixed(6)};
 
   // 1. Song-Yuan Shallow-Ochre & Ink-Wash Color Grading (zero neon-green bleed)
   float lum = dot(rawLinear, vec3(0.2126, 0.7152, 0.0722));
   float redAccent = clamp((rawLinear.r - max(rawLinear.g, rawLinear.b)) * 2.6, 0.0, 1.0);
   float greenExcess = clamp((rawLinear.g - max(rawLinear.r, rawLinear.b)) * 3.8, 0.0, 1.0);
 
-  // World-space dry-brush Cunfa (皴法) shading on hills & architecture (not sky/lake)
+  // Issue #5: Separate distant foliage (soft dark-ink wash blur, 微微发黑) from crisp architecture & bridges
+  float foliageMask = smoothstep(0.012, 0.085, greenExcess) * smoothstep(0.35, 1.45, worldHeightM);
+  float distTreeWash = foliageMask * smoothstep(78.0, 340.0, euclidDistM);
+  vec3 gradedRaw = rawLinear;
+  if (!isSky && distTreeWash > 0.02) {
+    float rPx = 1.65 + 2.35 * smoothstep(78.0, 360.0, euclidDistM);
+    vec3 blurAccum = rawLinear * 0.24;
+    float wSum = 0.24;
+    vec2 taps[6];
+    taps[0] = vec2( 1.0,  0.25);
+    taps[1] = vec2(-1.0, -0.25);
+    taps[2] = vec2( 0.25,  1.0);
+    taps[3] = vec2(-0.25, -1.0);
+    taps[4] = vec2( 0.80, -0.80);
+    taps[5] = vec2(-0.80,  0.80);
+    for (int i = 0; i < 6; i++) {
+      vec2 suv = clamp(vUv + taps[i] * uTexelSize * rPx, vec2(0.001), vec2(0.999));
+      float sd = texture2D(tDepth, suv).r;
+      if (sd >= 0.999999) continue;
+      vec3 sc = texture2D(tScene, suv).rgb;
+      float sg = sc.g - max(sc.r, sc.b);
+      float sFol = smoothstep(0.008, 0.060, sg);
+      float sDist = length(reconstructWorld(suv, sd) - uCameraPos) * ${metersPerUnit.toFixed(6)};
+      float dMatch = 1.0 - smoothstep(0.08, 0.26, abs(sDist - euclidDistM) / max(euclidDistM, 8.0));
+      float w = 0.16 * sFol * dMatch;
+      blurAccum += sc * w;
+      wSum += w;
+    }
+    gradedRaw = mix(rawLinear, blurAccum / wSum, distTreeWash * 0.92);
+  }
+  float gradedLum = dot(gradedRaw, vec3(0.2126, 0.7152, 0.0722));
+  // Subtle world-space dry-brush Cunfa (皴法) on hills & masonry (never on calm lake or sky)
   float cunfa = 0.0;
   if (!isSky) {
-    float nearMask = (1.0 - smoothstep(220.0, 1100.0, distM)) * smoothstep(0.18, 0.85, worldHeightM);
-    vec2 brushCoord = vec2(worldPos.x * 1.55 + worldPos.z * 0.90, worldPos.y * 4.8 + worldPos.z * 0.62);
-    float strokes = fbm(brushCoord * 1.75) - 0.5;
-    cunfa = strokes * 0.16 * nearMask * (1.0 - smoothstep(0.42, 0.88, lum));
+    float slopeMask = (1.0 - smoothstep(260.0, 1200.0, euclidDistM)) * smoothstep(0.35, 1.8, worldHeightM);
+    vec2 brushCoord = vec2(worldPos.x * 1.35 + worldPos.z * 0.80, worldPos.y * 4.2 + worldPos.z * 0.55);
+    float strokes = fbm(brushCoord * 1.45) - 0.5;
+    cunfa = strokes * 0.12 * slopeMask * (1.0 - smoothstep(0.45, 0.88, gradedLum)) * (1.0 - distTreeWash * 0.65);
   }
 
-  vec3 inkBase = songYuanRamp(lum * 1.02 + cunfa);
-  // Suppress saturated foliage greens completely into warm pine-soot / smoky-ochre ink;
-  // keep restrained warm ochre on timber/stone and cinnabar tone on temple red walls
-  float greenKill = smoothstep(0.03, 0.28, greenExcess);
-  float chromaKeep = mix(0.17, 0.012, greenKill);
-  chromaKeep = mix(chromaKeep, 0.56, redAccent * smoothstep(0.03, 0.20, lum));
-  vec3 neutralized = mix(rawLinear, vec3(lum * 1.04, lum * 0.98, lum * 0.88), greenKill * 0.92);
-  vec3 mutedOriginal = mix(vec3(lum), neutralized, 0.58) * vec3(1.04, 0.98, 0.89);
+  // Keep near foliage rich & legible (not crushed black) by gently lifting dark leaf shadow midtones before songYuanRamp
+  float rampLum = gradedLum * mix(1.02, 1.32, foliageMask * (1.0 - distTreeWash * 0.75)) + cunfa;
+  vec3 inkBase = songYuanRamp(rampLum);
+  // Suppress saturated foliage greens cleanly into warm sepia-charcoal ink while preserving architectural ochre/cinnabar
+  float greenKill = smoothstep(0.016, 0.18, greenExcess);
+  float chromaKeep = mix(0.22, 0.012, greenKill);
+  chromaKeep = mix(chromaKeep, 0.62, redAccent * smoothstep(0.02, 0.18, gradedLum));
+  vec3 neutralized = mix(gradedRaw, vec3(gradedLum * 1.03, gradedLum * 0.98, gradedLum * 0.88), greenKill * 0.96);
+  vec3 mutedOriginal = mix(vec3(gradedLum), neutralized, 0.62) * vec3(1.04, 0.98, 0.89);
   vec3 inkCol = mix(inkBase, mutedOriginal, chromaKeep);
 
-  if (isSky) {
-    vec3 skyPaper = vec3(0.935, 0.902, 0.832);
-    inkCol = mix(rawLinear * vec3(1.05, 1.01, 0.93), skyPaper, 0.68);
+  // Deepen distant foliage into velvety smoky-black ink (微微发黑), while keeping architecture & bridges lighter and crisper
+  if (!isSky) {
+    vec3 smokyTreeInk = vec3(0.068, 0.060, 0.050);
+    inkCol = mix(inkCol, mix(inkCol * 0.74, smokyTreeInk, 0.26), distTreeWash * 0.82);
+    float archMask = (1.0 - foliageMask) * smoothstep(0.30, 1.30, worldHeightM) * (1.0 - smoothstep(0.72, 0.95, gradedLum));
+    float archDist = smoothstep(24.0, 240.0, euclidDistM);
+    inkCol = mix(inkCol, inkCol * 1.18 + vec3(0.032, 0.028, 0.022), archMask * archDist * 0.72);
   }
 
-  // 2. Sculpted Stratified Mountain-Waist Mist & Stacked Distant Ink Ridges (山腰云带 + 远山留白)
-  vec3 mistWarmHigh = vec3(0.985, 0.955, 0.892);  // Sun-kissed luminous Xuan mist crest
-  vec3 mistWarmLow  = vec3(0.790, 0.752, 0.686);  // Soft smoky-ochre mist base
+  if (isSky) {
+    // Double protection: only grade luminous sky pixels so any dark transparent detail over sky is never erased
+    float skyBright = smoothstep(0.45, 0.78, lum);
+    vec3 skyPaper = vec3(0.935, 0.902, 0.835);
+    inkCol = mix(inkCol, mix(rawLinear * vec3(1.04, 1.00, 0.93), skyPaper, 0.66), skyBright);
+  }
+
+  // 2. View-Independent World-Space Mountain Valley Mist & True Euclidean Aerial Perspective
+  // Zero camera-centered radial masks, zero low-altitude lake curtain!
+  vec3 xuanAir = vec3(0.935, 0.905, 0.842);
+  vec3 valleyMistCol = vec3(0.875, 0.842, 0.780);
   float totalMist = 0.0;
 
   if (!isSky) {
-    vec2 windA = vec2(uTime * 0.011, -uTime * 0.005);
-    vec2 windB = vec2(-uTime * 0.007, uTime * 0.009);
-    float cloudA = fbm(worldPos.xz * 0.068 + windA);
-    float cloudB = fbm(worldPos.xz * 0.165 + windB + vec2(4.3, 8.1));
-    // Sculpted billowing pockets rather than uniform grey haze
-    float cloudBand = smoothstep(0.38, 0.80, cloudA * 0.64 + cloudB * 0.36);
+    // Pure world-space mist pockets anchored ONLY in distant mountain valleys & upper hill hollows (> 18m & away from lake basin)
+    vec2 basinCenter = vec2(-4.0, 2.0);
+    float basinRadiusM = length(worldPos.xz - basinCenter) * ${metersPerUnit.toFixed(6)};
+    float outsideLake = smoothstep(950.0, 1750.0, basinRadiusM);
+    float valleyBand = exp(-pow((worldHeightM - 42.0) / 26.0, 2.0)) * smoothstep(14.0, 28.0, worldHeightM);
+    vec2 slowDrift = vec2(uTime * 0.0035, -uTime * 0.0018);
+    float mistField = smoothstep(0.42, 0.80, fbm(worldPos.xz * 0.055 + slowDrift));
+    // World-space density does NOT depend on view heading or altitude; only integrates naturally along physical path
+    float pathScale = 1.0 - exp(-euclidDistM * 0.0011);
+    float worldValleyMist = outsideLake * valleyBand * mistField * pathScale * 0.48 * uMistDensity;
 
-    // Keep close-up gardens & foreground ridges bold and sharp
-    float nearClear = smoothstep(75.0, 290.0, distM);
-    float midClear  = smoothstep(220.0, 760.0, distM);
+    // True physical Euclidean exponential aerial perspective (independent of look rotation!)
+    // Preserves crisp foreground & midground lake/gardens (< 650m), dissolves far hills smoothly into warm Xuan void
+    float opticalDepth = max(0.0, euclidDistM - 620.0) * 0.00058 * uMistDensity;
+    float peakHold = mix(1.0, 0.62, smoothstep(28.0, 145.0, max(0.0, worldHeightM)));
+    float aerialInk = (1.0 - exp(-opticalDepth * peakHold)) * 0.84;
 
-    // Band 1: Lake-shore & hill-foot mist ribbon (0m - 14m) — hugs water & pavilion bases
-    float clampedH = max(0.0, worldHeightM);
-    float lakeBand = exp(-clampedH / 10.5);
-    float lowMist = lakeBand * (0.14 + 0.86 * cloudBand) * nearClear * 0.52;
-
-    // Band 2: Narrow mountain-waist cloud belt (15m - 52m) — lets pagoda tops & peaks pierce boldly above!
-    float waistCenter = exp(-pow((clampedH - 24.0) / 14.5, 2.0));
-    float waistMist = waistCenter * smoothstep(0.40, 0.82, cloudA * 0.56 + cloudB * 0.44) * midClear * 0.62;
-
-    // Band 3: Stacked distant mountain atmospheric dissolve (近浓远淡, preserves dark ridges up to ~1.5km)
-    float ridgeDissolve = smoothstep(680.0, 3200.0, distM);
-    // Mountain peaks & tall pagodas retain dark ink silhouette above the valley mist
-    float peakHold = mix(1.0, 0.46, smoothstep(18.0, 105.0, clampedH));
-    float aerialInk = ridgeDissolve * peakHold * 0.82;
-
-    totalMist = clamp((lowMist + waistMist) * uMistDensity + aerialInk, 0.0, 0.88);
-    float mistGlowMix = smoothstep(0.30, 0.82, cloudBand) * 0.58 + smoothstep(10.0, 48.0, clampedH) * 0.30 + ridgeDissolve * 0.40;
-    vec3 mistColor = mix(mistWarmLow, mistWarmHigh, clamp(mistGlowMix, 0.0, 1.0));
-    inkCol = mix(inkCol, mistColor, totalMist);
+    totalMist = clamp(worldValleyMist + aerialInk, 0.0, 0.86);
+    vec3 mistCol = mix(valleyMistCol, xuanAir, clamp(aerialInk / max(0.001, totalMist), 0.0, 1.0));
+    inkCol = mix(inkCol, mistCol, totalMist);
   }
 
-  // 3. Delicate Brushwork Ink Contours (墨韵轮廓)
+  // 3. Delicate Ink Contours (true Euclidean-distance silhouette edge detection — crisp on buildings & bridges)
   float edgeInk = 0.0;
   if (!isSky && uContourStrength > 0.001) {
-    float jitter = (vnoise(vUv * 420.0) - 0.5) * 0.45;
-    vec2 dx = vec2(uTexelSize.x, 0.0) * (1.15 + jitter);
-    vec2 dy = vec2(0.0, uTexelSize.y) * (1.15 - jitter);
+    float jitter = (vnoise(vUv * 420.0) - 0.5) * 0.35;
+    vec2 dx = vec2(uTexelSize.x, 0.0) * (1.10 + jitter);
+    vec2 dy = vec2(0.0, uTexelSize.y) * (1.10 - jitter);
 
-    float zL = linearizeDepth(texture2D(tDepth, vUv - dx).r);
-    float zR = linearizeDepth(texture2D(tDepth, vUv + dx).r);
-    float zD = linearizeDepth(texture2D(tDepth, vUv - dy).r);
-    float zU = linearizeDepth(texture2D(tDepth, vUv + dy).r);
+    float dL = texture2D(tDepth, vUv - dx).r;
+    float dR = texture2D(tDepth, vUv + dx).r;
+    float dD = texture2D(tDepth, vUv - dy).r;
+    float dU = texture2D(tDepth, vUv + dy).r;
 
-    float dz = (abs(zL - zR) + abs(zD - zU)) / max(linZ, 0.04);
-    float depthEdge = smoothstep(0.038, 0.155, dz);
+    float zL = dL >= 0.999999 ? 6000.0 : length(reconstructWorld(vUv - dx, dL) - uCameraPos) * ${metersPerUnit.toFixed(6)};
+    float zR = dR >= 0.999999 ? 6000.0 : length(reconstructWorld(vUv + dx, dR) - uCameraPos) * ${metersPerUnit.toFixed(6)};
+    float zD = dD >= 0.999999 ? 6000.0 : length(reconstructWorld(vUv - dy, dD) - uCameraPos) * ${metersPerUnit.toFixed(6)};
+    float zU = dU >= 0.999999 ? 6000.0 : length(reconstructWorld(vUv + dy, dU) - uCameraPos) * ${metersPerUnit.toFixed(6)};
+
+    float dz = (abs(zL - zR) + abs(zD - zU)) / max(euclidDistM, 1.5);
+    float depthEdge = smoothstep(0.042, 0.16, dz);
 
     vec3 cL = texture2D(tScene, vUv - dx).rgb;
     vec3 cR = texture2D(tScene, vUv + dx).rgb;
     vec3 cD = texture2D(tScene, vUv - dy).rgb;
     vec3 cU = texture2D(tScene, vUv + dy).rgb;
     float lGrad = abs(dot(cL - cR, vec3(0.3, 0.59, 0.11))) + abs(dot(cD - cU, vec3(0.3, 0.59, 0.11)));
-    float lumEdge = smoothstep(0.090, 0.30, lGrad) * 0.42;
+    float lumEdge = smoothstep(0.095, 0.30, lGrad) * 0.42;
 
-    float distFade = 1.0 - smoothstep(160.0, 1350.0, distM);
-    float heightMask = smoothstep(0.15, 0.55, worldHeightM);
-    float mistMask = 1.0 - smoothstep(0.24, 0.82, totalMist);
-    float brushVar = 0.72 + 0.36 * vnoise(vUv * 185.0);
-    edgeInk = clamp((depthEdge * 0.78 + lumEdge) * distFade * heightMask * mistMask * brushVar * uContourStrength, 0.0, 0.62);
-    inkCol = mix(inkCol, vec3(0.028, 0.023, 0.019), edgeInk);
+    float distFade = 1.0 - smoothstep(180.0, 1450.0, euclidDistM);
+    float heightMask = smoothstep(0.18, 0.58, worldHeightM);
+    float mistMask = 1.0 - smoothstep(0.26, 0.82, totalMist);
+    // Architecture & bridges keep crisp calligraphic linework; distant trees soften into wet-ink wash
+    float crispBias = mix(1.08, 0.26, distTreeWash);
+    float brushVar = 0.75 + 0.32 * vnoise(vUv * 185.0);
+    edgeInk = clamp((depthEdge * 0.76 + lumEdge) * distFade * heightMask * mistMask * crispBias * brushVar * uContourStrength, 0.0, 0.58);
+    inkCol = mix(inkCol, vec3(0.025, 0.021, 0.017), edgeInk);
   }
 
-  // 4. Composite 3D Soft-Particle Layered Cloud Sea (half-res premultiplied mistTarget)
+  // 4. Composite High-Altitude 3D Sculpted Sepia-Ink Flowing Clouds (mistTarget, premultiplied)
   vec4 cloudSea = texture2D(tMist, vUv);
   vec3 cloudRgb = cloudSea.rgb / max(cloudSea.a, 0.001);
-  float cloudAlpha = clamp(cloudSea.a * uMistDensity, 0.0, 0.86);
+  float cloudAlpha = clamp(cloudSea.a * uMistDensity, 0.0, 0.88);
   inkCol = mix(inkCol, cloudRgb, cloudAlpha);
 
-  // 5. Soft Luminous Cloud & Horizon Bloom
+  // 5. Restrained Soft Luminous Bloom on cloud crests & warm Xuan sky highlights
   vec3 bloom = texture2D(tBloom, vUv).rgb;
   inkCol += bloom * uBloomStrength;
 
-  // Blend smoothly between pure realistic 3D (uInkMix=0) and Song-Yuan Ink & Mist (uInkMix=1)
+  // Smooth blend between unaltered Realistic 3D (uInkMix=0) and Song-Yuan Ink & Mist (uInkMix=1)
   vec3 combined = mix(rawLinear, inkCol, uInkMix);
-
-  // Filmic tone-mapping matched to renderer exposure
   vec3 mapped = acesFilmic(combined * uExposure);
   vec3 srgb = linearToSrgb(mapped);
 
-  // 6. Composite Depth-Tested Crisp 3D Floating Calligraphy & Vermilion Seals (post-mist/bloom, unblurred)
+  // 6. Composite Depth-Tested Crisp 3D Floating Calligraphy & Vermilion Seals
   if (uInkMix > 0.01) {
     vec4 callig = texture2D(tCalligraphy, vUv);
     vec3 calligRgb = callig.rgb / max(callig.a, 0.001);
-    // Let thick foreground clouds gently veil poetry while keeping strokes & vermilion seal legible
-    float calligAlpha = clamp(callig.a * (1.0 - cloudAlpha * 0.25), 0.0, 0.96);
+    float calligAlpha = clamp(callig.a * (1.0 - cloudAlpha * 0.22), 0.0, 0.96);
     srgb = mix(srgb, calligRgb, calligAlpha);
 
-    // 7. Subtle Xuan Rice Paper Fiber Grain + Restrained Poetic Vignette
+    // 7. Subtle Xuan Rice Paper Fiber Grain + Restrained Poetic Scroll Vignette
     float paper = xuanPaperGrain(vUv);
     float highlightWeight = 0.45 + 0.55 * smoothstep(0.35, 0.92, dot(srgb, vec3(0.3, 0.59, 0.11)));
-    srgb += vec3(paper * 0.036, paper * 0.033, paper * 0.026) * highlightWeight * uPaperStrength * uInkMix;
+    srgb += vec3(paper * 0.032, paper * 0.029, paper * 0.023) * highlightWeight * uPaperStrength * uInkMix;
 
     vec2 centered = (vUv - 0.5) * vec2(1.12, 1.0);
-    float vig = smoothstep(0.46, 0.96, length(centered));
-    srgb = mix(srgb, srgb * vec3(0.84, 0.815, 0.77), vig * 0.26 * uInkMix);
+    float vig = smoothstep(0.50, 0.98, length(centered));
+    srgb = mix(srgb, srgb * vec3(0.86, 0.835, 0.79), vig * 0.22 * uInkMix);
   }
 
   gl_FragColor = vec4(clamp(srgb, 0.0, 1.0), 1.0);
 }
 `;
 
-// Lightweight single-pass FXAA on sRGB composite output
 const fxaaFragment = /* glsl */ `
 precision highp float;
 uniform sampler2D tInput;
@@ -372,7 +399,7 @@ export function createInkPostPipeline(renderer) {
     uniforms: {
       tScene: { value: null },
       tMist: { value: null },
-      uThreshold: { value: 0.78 },
+      uThreshold: { value: 0.80 },
       uInkMix: { value: 1 },
     },
     vertexShader: fullscreenVertex,
@@ -405,11 +432,11 @@ export function createInkPostPipeline(renderer) {
       uInkMix: { value: 1 },
       uCameraNear: { value: meters(0.1) },
       uCameraFar: { value: 320 },
-      uExposure: { value: 1.04 },
+      uExposure: { value: 1.03 },
       uMistDensity: { value: 1.0 },
-      uContourStrength: { value: 0.84 },
+      uContourStrength: { value: 0.82 },
       uPaperStrength: { value: 1.0 },
-      uBloomStrength: { value: 0.26 },
+      uBloomStrength: { value: 0.22 },
       uInvProjection: { value: new T.Matrix4() },
       uCameraWorld: { value: new T.Matrix4() },
       uCameraPos: { value: new T.Vector3() },
@@ -554,7 +581,7 @@ export function createInkPostPipeline(renderer) {
         lastStats.triangles = renderer.info.render.triangles;
       }
 
-      // Pass 2: Render 3D soft-particle cloud sea at half-res using sceneTarget.depthTexture
+      // Pass 2: Render high-altitude sculpted 3D ink-wash clouds at half-res using sceneTarget.depthTexture
       renderer.setRenderTarget(mistTarget);
       renderer.setClearColor(0x000000, 0);
       renderer.clear(true, false, false);
@@ -603,7 +630,7 @@ export function createInkPostPipeline(renderer) {
       u.uInkMix.value = inkMix;
       u.uCameraNear.value = camera.near;
       u.uCameraFar.value = camera.far;
-      u.uExposure.value = T.MathUtils.lerp(renderer.toneMappingExposure, 1.04, inkMix);
+      u.uExposure.value = T.MathUtils.lerp(renderer.toneMappingExposure, 1.03, inkMix);
       u.uMistDensity.value = mistDensity;
       u.uInvProjection.value.copy(camera.projectionMatrixInverse);
       u.uCameraWorld.value.copy(camera.matrixWorld);

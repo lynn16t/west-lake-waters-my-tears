@@ -38,7 +38,7 @@ export function suConstruction(seconds) {
 }
 export const flightBounds = { west: -74, east: 63, north: -73, south: 67 };
 export const flightCeiling = meters(850);
-export const flightClearance = meters(1.35);
+export const flightClearance = meters(1.68);
 export const compassNames = ['北', '西北', '西', '西南', '南', '东南', '东', '东北'];
 export const regions = [
   { title: '湖滨东岸', ids: ['wells'] },

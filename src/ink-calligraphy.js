@@ -160,7 +160,7 @@ void main() {
   if (uHasDepth > 0.5) {
     vec2 screenUv = gl_FragCoord.xy * uInvResolution;
     float rawDepth = texture2D(uSceneDepth, screenUv).r;
-    float sceneZ = rawDepth >= 0.99985 ? uCameraFar : linearizeDepth(rawDepth);
+    float sceneZ = rawDepth >= 0.999999 ? uCameraFar : linearizeDepth(rawDepth);
     float delta = sceneZ - vViewDepth;
     if (delta <= -${meters(2).toFixed(5)}) discard;
     depthMask = smoothstep(-${meters(2).toFixed(5)}, ${meters(10).toFixed(5)}, delta);

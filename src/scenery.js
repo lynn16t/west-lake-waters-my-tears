@@ -36,11 +36,12 @@ export function pigment(color, {surface,...options} = {}, terrain = false, grass
     ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 p = vGround.xz + vGround.y*vec2(.53,.28);
       float filterWidth = max(length(dFdx(p)),length(dFdy(p)));
-      float micro = 1.-smoothstep(.011,.066,filterWidth);
+      float micro = 1.-smoothstep(.005,.026,filterWidth);
+      float midStroke = 1.-smoothstep(.018,.085,filterWidth);
       vec2 bristle = vec2(p.x*.86+p.y*.56,p.y*.86-p.x*.56);
-      float stroke = groundWash(bristle*vec2(2.3,10.6)+groundWash(p*.47)*1.4);
-      float grain = (groundWash(p*29.)-.5)*micro;
-      diffuseColor.rgb *= .91 + groundWash(p*1.26)*.15 + (stroke-.5)*.18 + grain*.14;
+      float stroke = mix(.5, groundWash(bristle*vec2(1.8,7.4)+groundWash(p*.42)*1.2), midStroke);
+      float grain = (groundWash(p*24.)-.5)*micro;
+      diffuseColor.rgb *= .92 + groundWash(p*.95)*.14 + (stroke-.5)*.14 + grain*.11;
       ${terrain ? `float height=vGround.y*${metersPerUnit};
       float rim=height+(stroke-.5)*.26+(groundWash(p*4.7)-.5)*.19;
       float wet=1.-smoothstep(.08,.78,rim);
@@ -49,15 +50,15 @@ export function pigment(color, {surface,...options} = {}, terrain = false, grass
       vec3 mud=mix(vec3(.19,.165,.096),vec3(.13,.164,.077),mottling);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.38,.326,.19)*(1.+(stroke-.5)*.18),sand*.42);
       diffuseColor.rgb=mix(diffuseColor.rgb,mud,wet*.57);
-      ${grassTexture ? `vec2 grassUV=vGround.xz*13.8+vec2(stroke,-stroke)*.12;
-      float grassField=(1.-smoothstep(.15,1.3,max(length(dFdx(grassUV)),length(dFdy(grassUV)))))
-        *(1.-smoothstep(${meters(45)},${meters(105)},distance(vGround,cameraPosition)))*(1.-sand*.93);
+      ${grassTexture ? `vec2 grassUV=vGround.xz*11.5+vec2(stroke,-stroke)*.10;
+      float grassField=(1.-smoothstep(.05,.32,max(length(dFdx(grassUV)),length(dFdy(grassUV)))))
+        *(1.-smoothstep(${meters(16)},${meters(38)},distance(vGround,cameraPosition)))*(1.-sand*.93);
       if (grassField>.001) {
         vec3 turf=texture2D(uGrassTexture,grassUV).rgb;
         float fine=dot(turf,vec3(.2126,.7152,.0722));
-        float fibre=mix(.61,1.45,smoothstep(.052,.43,fine));
-        float clumps=.80+.30*groundWash(p*vec2(16.8,22.9));
-        diffuseColor.rgb *= mix(vec3(1.),vec3(fibre*clumps)*(vec3(.92,1.09,.89)+turf*.23),grassField*.83);
+        float fibre=mix(.68,1.34,smoothstep(.06,.44,fine));
+        float clumps=.86+.18*groundWash(p*vec2(8.5,11.2));
+        diffuseColor.rgb *= mix(vec3(1.),vec3(fibre*clumps)*(vec3(.92,1.08,.89)+turf*.20),grassField*.78);
       }` : ''}` : ''}
       ${surface ? `
       vec2 metre = p*${metersPerUnit};
@@ -1041,9 +1042,9 @@ function shoreBuildings(parent,palette,chapter,elevation,pavedDecks) {
         box(root,palette.brick,0,.156,8.9,28.12,.02,.11);
       }
     } else if (site.id==='broken') {
-      deck(modern?18.6:14,10,modern?5:3,-1.3);
+      deck(modern?13.8:14,modern?14.6:10,modern?-.4:3,modern?-4.2:-1.3);
       shorePavilion(root,palette,{width:3.65,depth:3.65,eaves:3.18,rise:1.42,corners:6,stele:true,label:'断桥残雪'});
-      shorePavilion(root,palette,{x:modern?9.2:7.6,z:-2,width:7.5,depth:4.3,eaves:3.1,rise:1.45,bays:3,ridge:1.58,label:'云水光中'});
+      shorePavilion(root,palette,{x:modern?-.6:7.6,z:modern?-8.0:-2,width:7.5,depth:4.3,eaves:3.1,rise:1.45,bays:3,ridge:1.58,label:'云水光中'});
     } else if (site.id==='su-stele') {
       root.rotation.y = .30;
       shorePavilion(root,palette,{width:3.49,depth:3.49,eaves:3.26,rise:1.51,stele:true,label:'苏堤春晓',elevation});
@@ -1298,21 +1299,22 @@ export function batchTrees(root, trees) {
 function shoreTrees(root, shore, seed, elevation, clearing,modern) {
   const trees = new T.Group();
   const rng = randomizer(seed);
-  for (let i = 0; i < 224; i++) {
-    const at = i / 224;
+  for (let i = 0; i < 420; i++) {
+    const at = i / 420;
     const point = shore.getPointAt(at);
     const tangent = shore.getTangentAt(at);
     const east = point.x > 16 && point.z < 23;
     if (east && i % 3 === 0) continue;
-    const out = meters(13 + rng() * 30);
+    const out = meters(8 + rng() * 34);
     const side = modern && modernBankDistance(point.x+tangent.z*.25,point.z-tangent.x*.25)<0 ? -1 : 1;
     const x = point.x + tangent.z * out * side;
     const z = point.z - tangent.x * out * side;
-    if (clearing && Math.hypot(x-clearing[0], z-clearing[2]) < meters(15)) continue;
+    if (clearing && Math.hypot(x-clearing[0], z-clearing[2]) < meters(12)) continue;
     const y = elevation(x,z);
     if (y < meters(.25)) continue;
-    const scale = east ? .5+rng()*.48 : .62+rng()*.95;
-    tree(trees,x,y,z,scale,i % 4 ? 'broad' : 'willow',i*19+seed);
+    const scale = east ? .65+rng()*.58 : .85+rng()*.95;
+    const kind = i % 5 === 0 ? 'willow' : i % 3 === 0 ? 'ezAsh' : i % 3 === 1 ? 'ezCamphor' : 'ezAspen';
+    tree(trees,x,y,z,scale,kind,i*19+seed);
   }
   batchTrees(root, trees);
 }
@@ -1336,15 +1338,16 @@ export function scenery(chapter, elevation, audit) {
   const shore = shoreline(modern);
   shoreTrees(root, shore, 29, elevation, chapter.position,modern);
   const islandTrees = new T.Group();
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 140; i++) {
     const a = rng() * TAU;
-    const r = Math.sqrt(rng()) * 5.3;
-    const plum = chapter.id === 'plum' && i < 6;
+    const r = Math.sqrt(rng()) * 5.6;
+    const plum = chapter.id === 'plum' && i < 16;
     const x = geography.gushan[0] + Math.cos(a)*r;
     const z = geography.gushan[1] + Math.sin(a)*r*.68;
     const y = elevation(x,z);
-    if (y <= 0 || chapter.id === 'plum' && Math.hypot(x-chapter.position[0], z-chapter.position[2]) < meters(12)) continue;
-    tree(islandTrees,x,y,z,.6+rng()*.75,plum ? 'plum' : 'broad',i+50);
+    if (y <= meters(.4) || chapter.id === 'plum' && Math.hypot(x-chapter.position[0], z-chapter.position[2]) < meters(11)) continue;
+    const kind = plum ? 'plum' : i % 4 === 0 ? 'ezPine' : i % 2 === 0 ? 'ezCamphor' : 'ezAsh';
+    tree(islandTrees,x,y,z,.82+rng()*.88,kind,i+50);
   }
   batchTrees(root,islandTrees);
   const bridgeAt = (path,center) => {

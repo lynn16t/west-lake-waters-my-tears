@@ -156,7 +156,7 @@ function portrait(parent, id, style = {}) {
     vec4 c=mix(vec4(a.rgb*a.a,a.a),vec4(b.rgb*b.a,b.a),uBlend);
   `;
   const material = new T.ShaderMaterial({
-    transparent: true, depthWrite: false, side: T.DoubleSide, fog: true, uniforms,
+    transparent: true, depthWrite: true, side: T.DoubleSide, fog: true, uniforms,
     vertexShader: `
       #include <fog_pars_vertex>
       ${poseUniforms}
@@ -175,7 +175,7 @@ function portrait(parent, id, style = {}) {
       uniform vec3 uWash,uLight;
       void main(){
         ${sampleInk}
-        if(c.a<.025) discard;
+        if(c.a<.16) discard;
         vec3 paint=c.rgb/c.a;
         float luminance=dot(paint,vec3(.2126,.7152,.0722));
         vec3 wash=uWash/max(dot(uWash,vec3(.2126,.7152,.0722)),.20);

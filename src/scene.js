@@ -13,11 +13,11 @@ import { createInkPostPipeline } from './ink-post.js';
 import { randomizer, removeTree, scenery } from './scenery.js';
 import { sceneTreeIndex } from './soundscape-trees.js';
 import { loadTerrain } from './terrain.js';
-import { setInkWind } from './ink-flora.js';
+import { setInkFloraStyleMix, setInkWind } from './ink-flora.js';
 import { lakesideLawn } from './lawn.js';
 import { vegetation } from './vegetation.js';
 import { wildlife } from './wildlife.js';
-import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, gazeScore, headingTo, inspectionPoint, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
+import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightClearance, gazeScore, headingTo, inspectionPoint, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
 
 const lakeThemes = {
   spring: { fog: 0xc9d9ce, near: 0x629e94, far: 0xb4cdca, sky: 0xffebca, bank: 0xa0b18a, air:0xa8c9d4 },
@@ -192,45 +192,69 @@ function water() {
         }
         float shoal=(1.-smoothstep(.04,.91,bank))*shoreDetail;
         float wash=(1.-smoothstep(.06,.40,bank))*shoreDetail;
-        // Filter each direction by its own projected wavelength before evaluating the slope.
-        vec4 phase=vec4(dot(p,vec2(.67,1.38)),dot(p,vec2(-1.92,.86)),
-          dot(p,vec2(2.87,3.91)),dot(p,vec2(-4.13,3.56)));
-        vec2 wind=sin(vec2(dot(p,vec2(.089,.157)),dot(p,vec2(-.131,.061)))+uTime*vec2(.15,-.12));
-        phase+=vec4(1.44*wind.x+.36*wind.y,-1.18*wind.y+.37*wind.x,1.87*wind.y,-1.53*wind.x);
-        phase+=uTime*vec4(-1.04,-1.32,-1.77,1.54);
-        phase.zw+=sin(phase.xy)*vec2(.66,.51);
-        vec4 waveVisibility=1.-smoothstep(vec4(.45),vec4(2.6),fwidth(phase));
-        vec4 crest=cos(phase)*waveVisibility*(vec4(.73,.67,.62,.63)+vec4(wind.x,wind.y,wind.y,-wind.x)*.28);
-        vec2 slope=vec2(.012,.026)*crest.x+vec2(-.032,.014)*crest.y
-          +vec2(.020,.027)*crest.z+vec2(-.023,.020)*crest.w;
-        slope*=1.-wash*.62;
-        slope*=1.-uInkMix*.44;
-        vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
-        float facing=clamp(dot(view,normal),0.,1.);
-        float fresnel=.024+.976*pow(1.-facing,5.);
-        float reflectedHeight=clamp(reflect(-view,normal).y,0.,1.);
-        vec3 sky=mix(uAir,uSky,smoothstep(.045,.68,reflectedHeight));
-        // The horizon reflection carries the muted green of the surrounding hills.
-        sky=mix(sky,uFar*.88,(1.-smoothstep(.01,.19,reflectedHeight))*.65);
-        float aerial=smoothstep(${meters(45)},${meters(2100)},range);
-        vec3 color=mix(uNear,uFar,aerial*.69);
+        // Anisotropic wind-driven rolling swells (sleek horizontal wave bands, zero circular blotches, zero moire)
+        // Rotated along West Lake breeze direction with 3.8:1 crest-to-trough elongation + crisp sunlit wave crests (浪尖)
+        vec2 windUV = vec2(p.x * .86 + p.y * .51, -p.x * .51 + p.y * .86);
+        vec2 warp = vec2(
+          sin(windUV.x * .065 + windUV.y * .038 + uTime * .15) * 1.8,
+          cos(windUV.x * .042 - windUV.y * .072 - uTime * .12) * 1.4
+        );
+        vec2 pw = windUV + warp;
+        vec4 phase = vec4(
+          pw.x * .095 + pw.y * .38,
+          pw.x * -.11 + pw.y * .46,
+          pw.x * .22  + pw.y * .82,
+          pw.x * -.26 + pw.y * .96
+        );
+        phase += uTime * vec4(-.88, -1.12, -1.55, 1.34);
+        phase.zw += sin(phase.xy) * vec2(.62, .54);
+        // Strict pre-Nyquist derivative & range anti-aliasing eliminates all grazing-angle moire
+        vec4 deriv = fwidth(phase);
+        vec4 waveVisibility = (1. - smoothstep(vec4(.09), vec4(.46), deriv))
+          * vec4(1., 1., 1. - smoothstep(${meters(85)}, ${meters(320)}, range), 1. - smoothstep(${meters(50)}, ${meters(190)}, range));
+        float gust = .72 + .28 * sin(windUV.x * .028 - windUV.y * .045 + uTime * .18);
+        vec4 swell = sin(phase);
+        vec4 crest = cos(phase) * waveVisibility * gust;
+        // Bold rolling wind-swell slopes
+        vec2 slope = vec2(.022, .076) * crest.x + vec2(-.026, .064) * crest.y
+          + vec2(.028, .052) * crest.z + vec2(-.024, .042) * crest.w;
+        slope *= 1. - wash * .68;
+        slope *= 1. - uInkMix * .20;
+        vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
+        float facing = clamp(dot(view, normal), 0., 1.);
+        float fresnel = .024 + .976 * pow(1. - facing, 5.);
+        float reflectedHeight = clamp(reflect(-view, normal).y, 0., 1.);
+        vec3 sky = mix(uAir, uSky, smoothstep(.045, .68, reflectedHeight));
+        sky = mix(sky, uFar * .88, (1. - smoothstep(.01, .19, reflectedHeight)) * .65);
+        float aerial = smoothstep(${meters(45)}, ${meters(2100)}, range);
+        vec3 color = mix(uNear, uFar, aerial * .69);
+        float swellHeight = (swell.x * .56 + swell.y * .44) * waveVisibility.x * gust;
         if (uInkMix > .001) {
-          vec3 inkNear = vec3(.53,.505,.455);
-          vec3 inkFar  = vec3(.885,.852,.790);
-          vec3 inkLake = mix(inkNear, inkFar, clamp(aerial*.82 + fresnel*.48, 0., 1.));
-          color = mix(color, inkLake, uInkMix*.86);
+          vec3 inkTrough = vec3(.47, .445, .402);
+          vec3 inkCrest  = vec3(.65, .622, .568);
+          vec3 inkNear   = mix(inkTrough, inkCrest, clamp(.52 + swellHeight * .44, 0., 1.));
+          vec3 inkFar    = vec3(.895, .865, .805);
+          vec3 inkLake   = mix(inkNear, inkFar, clamp(aerial * .76 + fresnel * .40, 0., 1.));
+          color = mix(color, inkLake, uInkMix * .88);
         }
-        float waterDetail=1.-smoothstep(${meters(105)},${meters(450)},range);
-        color*=1.+dot(crest,vec4(.019,.014,.009,.008))*(.28+.72*waterDetail);
-        if (shoal>0.) {
-          vec3 sand=mix(uNear*vec3(1.30,1.10,.88),vec3(.48,.43,.25),.34);
-          sand=mix(sand,vec3(.56,.52,.44),uInkMix*.75);
-          color=mix(color,sand,shoal*.62);
-          float lap=sin(bank*23.+crest.x*.36-uTime*.92);
-          float foam=smoothstep(.66,.99,lap)*smoothstep(-.60,.72,crest.y);
-          color+=uAir*foam*shoal*(1.-wash)*waveVisibility.x*.037;
+        float waterDetail = 1. - smoothstep(${meters(110)}, ${meters(520)}, range);
+        color *= 1. + (dot(crest, vec4(.038, .030, .018, .012)) + swellHeight * .040) * (.30 + .70 * waterDetail);
+        // Sharp elongated horizontal sunlit wave crests (浪尖) broken naturally along wind lines
+        float ridgeLine = pow(max(0., 1. - abs(sin(phase.x * .5 + phase.y * .5))), 6.0);
+        float ridgeBreak = smoothstep(.18, .78, sin(pw.x * .24 + pw.y * .12 - uTime * .32) * .5 + .5);
+        float tipFoam = ridgeLine * ridgeBreak * waveVisibility.x * gust * (1. - wash * .75)
+          * (1. - smoothstep(${meters(110)}, ${meters(520)}, range));
+        vec3 crestTint = mix(vec3(.96, .96, .93), vec3(.98, .96, .91), uInkMix);
+        color = mix(color, crestTint, clamp(tipFoam * mix(.42, .38, uInkMix), 0., .45) * (1. - uMoonlight * .7));
+        if (shoal > 0.) {
+          vec3 sand = mix(uNear * vec3(1.30, 1.10, .88), vec3(.48, .43, .25), .34);
+          sand = mix(sand, vec3(.56, .52, .44), uInkMix * .75);
+          color = mix(color, sand, shoal * .62);
+          float lap = sin(bank * 23. + crest.x * .36 - uTime * .92);
+          float foam = smoothstep(.66, .99, lap) * smoothstep(-.60, .72, crest.y);
+          color += uAir * foam * shoal * (1. - wash) * waveVisibility.x * .037;
         }
-        color=mix(color,sky,min(.85,fresnel*.79+aerial*.22));
+        color = mix(color, sky, min(.82, fresnel * .74 + aerial * .22));
         vec3 halfSun=normalize(uSun+view);
         float sun=pow(max(0.,dot(normal,halfSun)),92.)*.18
           +pow(max(0.,dot(normal,halfSun)),22.)*.035;
@@ -474,11 +498,15 @@ export class LakeScene {
       const feet=cast.map(bounds=>bounds.clone()
         .expandByVector(new T.Vector3(meters(.95),0,meters(.95))));
       for (const bounds of feet) bounds.min.y-=meters(.34);
-      const band=new T.Box3();
+      const band=new T.Box3(), roadClearBox=new T.Box3();
+      const roadMargin=new T.Vector3(meters(1.15),0,meters(1.15));
       const overlaps=bounds=>feet.some(person=>person.intersectsBox(bounds)) || this.structures.intersectsPlant(bounds);
-      const clearance=(bounds,trunk=bounds,crown,matrix)=>!this.structures.intersectsWalkway(trunk) &&
-        (!overlaps(bounds) || Boolean(crown && crown.every(part=>
-          !overlaps(band.copy(part).applyMatrix4(matrix).expandByScalar(meters(.055))))));
+      const clearance=(bounds,trunk=bounds,crown,matrix)=>{
+        const roadBox=crown ? roadClearBox.copy(trunk).expandByVector(roadMargin) : trunk;
+        return !this.structures.intersectsWalkway(roadBox) &&
+          (!overlaps(bounds) || Boolean(crown && crown.every(part=>
+            !overlaps(band.copy(part).applyMatrix4(matrix).expandByScalar(meters(.055))))));
+      };
       for (const bounds of cast) this.structures.addBody(bounds);
       keepSceneryPlants(this.world.root,clearance,this.structures.addBody);
       this.vegetation.setClearance(clearance,this.structures.addBody);
@@ -540,6 +568,7 @@ export class LakeScene {
     }
     this.sky.uniforms.uInkMix.value = ink;
     this.water.uniforms.uInkMix.value = ink;
+    setInkFloraStyleMix(ink);
     this.water.uniforms.uAir.value.copy(this.sky.uniforms.horizon.value);
     this.water.uniforms.uSky.value.copy(this.sky.uniforms.upper.value);
   }
@@ -1358,7 +1387,7 @@ export class LakeScene {
         if (!step.lengthSq() && this.velocity.lengthSq() < 1e-7) this.velocity.setScalar(0);
         position.addScaledVector(this.velocity, dt);
         if (step.y === 0 && (step.x || step.z)) {
-          const ahead = this.floor(position.x + this.velocity.x * .43, position.z + this.velocity.z * .43) + meters(1.35);
+          const ahead = this.floor(position.x + this.velocity.x * .43, position.z + this.velocity.z * .43) + flightClearance;
           if (ahead > position.y) position.y = Math.min(ahead, position.y + (ahead - position.y) * (1 - Math.exp(-dt * 4)));
         }
       }

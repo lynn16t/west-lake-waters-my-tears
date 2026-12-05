@@ -55,7 +55,7 @@ export const tenScenes = [
 export const shoreDetails = [
   {...shoreLandmarks[3],position:westLakePoint(30.253142,120.1569882),view:[-1,.45],distance:55},
   {...shoreLandmarks[4],position:westLakePoint(30.2356583,120.1501051),view:[-.58,-.82],distance:50},
-  {id:'yue',name:'岳王庙',position:[-27.97,-24.70],view:[-.23,.97],distance:115,height:49,
+  {id:'yue',name:'岳王庙',position:[-27.97,-24.77],view:[-.23,.97],distance:115,height:49,
     composition:{eye:[-45,66,123],target:[-27,12,-13],width:164},
     note:'北山街旁的忠烈祠在东，岳飞与岳云墓园在西，启忠祠在墓园北侧。',url:'https://www.hzarchives.org.cn/info/6769'},
   {id:'qianwang',name:'钱王祠',position:[26.95,.18],view:[-.98,.19],distance:146,height:36,

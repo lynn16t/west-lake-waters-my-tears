@@ -5,8 +5,8 @@ import { meters } from './world.js';
 const spacing=meters(.60);
 const cells=16;
 const tileSize=cells*spacing;
-const range=meters(39);
-const budget=7200;
+const range=meters(24);
+const budget=4800;
 const noise=(x,z)=>{
   const n=Math.imul(x,0x9e3779b1)^Math.imul(z,0x85ebca6b);
   return (Math.imul(n^(n>>>16),0x21f0aaad)>>>0)/4294967296;
@@ -90,7 +90,7 @@ export function lakesideLawn() {
     },
     update(camera) {
       const {x,z}=camera;
-      if (camera.y-heightAt(x,z)>meters(78)) {
+      if (camera.y-heightAt(x,z)>meters(22)) {
         mesh.visible=false;
         return;
       }

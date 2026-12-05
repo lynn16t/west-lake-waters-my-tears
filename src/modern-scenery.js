@@ -418,7 +418,7 @@ function wenlanGarden(compound,plan,elevation,palette,roads) {
   }
   gardenRockCluster(compound,palette,point(-26.0,-10.2),elevation,531,.66);
   gardenRockCluster(compound,palette,point(-26.0,.2),elevation,532,.62);
-  roads.push({points:[point(0,32.5),point(0,41.5),[-9.18,-19.96]],width:meters(4.6),kind:'flagstone',squareEnds:true});
+  roads.push({points:[point(0,32.5),point(0,41.5),[-9.18,-19.96],[-9.18,-18.975]],width:meters(4.6),kind:'flagstone',squareEnds:true});
 }
 
 function beishanGarden(compound,worldRoot,plan,elevation,palette,roads) {
@@ -933,7 +933,7 @@ function islandCrossings(root,elevation,palette,mark,roads,pavedDecks) {
   const gate=islandBuildings.gate;
   const landmark=[-2.4238,11.0434];
   const inland=[-3.15,11.85];
-  const moon=mark.position, stelePoint=westLakePoint(30.240251,120.14024);
+  const moon=mark.position, stelePoint=[-3.72,14.78];
   const toEdge=(from,to,inset)=>{
     const distance=Math.hypot(to[0]-from[0],to[1]-from[1]);
     const t=meters(inset)/distance;
@@ -963,7 +963,7 @@ function islandCrossings(root,elevation,palette,mark,roads,pavedDecks) {
   walk('小瀛洲 · 内池折桥',[toEdge(landmark,central,1.92),[-2.77,11.10],toEdge(central,landmark,1.82)]);
   walk('小瀛洲 · 中岛北桥',[toEdge(central,inland,1.82),[-3.13,11.70],inland],
     {end:(elevation(...inland)+roadGroundOffset)/meters(1),stairs:true,landings:[false,true]});
-  const northCenter=[-3.32,13.01], southCenter=[-3.55,13.58], outerSouth=[-4.27,14.48];
+  const northCenter=[-3.32,13.01], southCenter=[-3.55,13.58], outerSouth=[-4.2786,14.5378];
   roads.push({points:[inland,[-3.18,12.28],[-3.28,12.65],northCenter],width:meters(2.8),kind:'flagstone',squareEnds:true});
   const crossDyke=[[-6.513,12.3432],[-6.80,11.42],[-6.14,11.21],[-5.05,11.53],[-4.20,11.82],
     inland,[-2.36,12.21],[-1.35,12.31],[-.3784,12.3859]];
@@ -976,9 +976,13 @@ function islandCrossings(root,elevation,palette,mark,roads,pavedDecks) {
   };
   approach('小瀛洲 · 中步桥',[northCenter,...modernPaths.centerBridge.slice().reverse(),southCenter],true,false);
   approach('小瀛洲 · 南步桥',[southCenter,...modernPaths.southBridge.slice().reverse(),outerSouth],false,true);
-  walk('御碑亭 · 三折曲桥',[outerSouth,[-4.31,14.55],[-4.29,14.62],toEdge(moon,[-4.29,14.62],2.9)],
-    {start:elevation(...outerSouth)/meters(1)+.075,width:2.25,landings:[true,false],railGaps:[1]});
-  walk('御碑亭 · 石栈道',[[-4.31,14.55],toEdge(stelePoint,[-4.31,14.55],1.73)],{width:1.8});
+  // Single clean OSM-aligned shore approaches to Wo Xin Xiang Yin Pavilion and Stele Pavilion (no duplicate bridges)
+  const moonEntry=toEdge(moon,outerSouth,2.95);
+  walk('我心相印亭 · 接岸步桥',[outerSouth,moonEntry],
+    {start:(elevation(...outerSouth)+roadGroundOffset)/meters(1),end:level,width:2.45,landings:[true,false]});
+  const steleShore=[-3.74,14.65];
+  walk('三潭印月碑亭 · 接岸步桥',[steleShore,toEdge(stelePoint,steleShore,1.73)],
+    {start:(elevation(...steleShore)+roadGroundOffset)/meters(1),end:level,width:2.05,landings:[true,false]});
   for (const [point,width,corners,label] of [[opening,4.05,4,'开网亭'],[west,4.25,4,'西池亭'],
     [central,4.4,6,'中池亭'],[landmark,4.5,4,'折桥亭']]) {
     const frame=situated(root,point,()=>0,-.37,0);
@@ -1061,11 +1065,14 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
   shorePavilion(leiPavilion,palette,{width:6.2,depth:6.2,eaves:3.53,rise:1.94,corners:8,double:true,label:'夕照亭',elevation});
   batchMasonry(leiPavilion);
   const willow=sitePoint('willow');
-  for (let i=0;i<6;i++) grove([willow[0]-i*.63,willow[1]+i*2.3],10,1.1,1.02,'willow',.48,.95);
-  grove([20.2,28.8],20,1.55,1.3,'willow',.40,.72);
-  grove(sitePoint('lotus'),23,1.44,1.71,'broad',.3,.72);
-  grove(sitePoint('fish'),25,.82,.69,'plum',.38,.70);
-  grove([guo[0]-.18,guo[1]-.53],17,1.25,1.3,'willow',.4,.82);
+  for (let i=0;i<6;i++) grove([willow[0]-i*.63,willow[1]+i*2.3],18,1.15,1.08,i%2?'ezAsh':'willow',.68,1.18);
+  grove([20.2,28.8],34,1.65,1.35,'ezCamphor',.65,1.10);
+  grove(sitePoint('lotus'),46,1.65,1.85,'ezCamphor',.62,1.15);
+  grove(sitePoint('fish'),42,1.05,.92,'ezAsh',.58,1.08);
+  grove([guo[0]-.18,guo[1]-.53],32,1.35,1.40,'ezCamphor',.64,1.14);
+  // Dense woodland cover on Ruan Gongdun (阮公墩) & Huxinting (湖心亭) islands matching real West Lake aerials
+  grove([-12.1,-8.9],42,1.05,.95,'ezCamphor',.72,1.22);
+  grove([-5.3,-8.2],26,.78,.72,'ezAsh',.64,1.08);
   // Curated Jiangnan garden trees & hillside backdrops softening terrace cuts.
   const placeGardenTree=(p,scale,kind,seed)=>{
     const y=elevation(p[0],p[1]);
@@ -1104,17 +1111,22 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
   gardenWall(moon,palette,{width:10,height:2.86,depth:.31,z:1.73,moon:true,roof:false});
   batchMasonry(moon);
   stele(root,{...mark,position:island.stelePoint},elevation,palette,6,island.level);
+  // Dense lush outer-ring woodland on Xiaoyingzhou (三潭印月, matching real aerial photo Image 3)
   const islandTrack=new T.CatmullRomCurve3(xiaoyingShore.map(([x,z])=>new T.Vector3(x,0,z)),true);
-  for (let i=0;i<107;i++) {
-    const at=islandTrack.getPointAt(i/107), tangent=islandTrack.getTangentAt(i/107);
-    for (const side of [-1,1]) {
-      const offset=.10+rng()*.25;
-      const x=at.x+tangent.z*offset*side,z=at.z-tangent.x*offset*side;
-      const y=elevation(x,z);
-      if (modernBankDistance(x,z)<.04 || y<meters(.14)) continue;
-      if (Math.hypot(x-mark.position[0],z-mark.position[1])<meters(12)) continue;
-      tree(gardenTrees,x,y,z,.60+rng()*.46,i%6===0?'willow':i%13===0?'plum':'broad',i*13);
-      break;
+  for (let i=0;i<260;i++) {
+    const at=islandTrack.getPointAt(i/260), tangent=islandTrack.getTangentAt(i/260);
+    for (const band of [0,1]) {
+      for (const side of [-1,1]) {
+        const offset=band===0 ? (.07+rng()*.18) : (.22+rng()*.26);
+        const x=at.x+tangent.z*offset*side,z=at.z-tangent.x*offset*side;
+        const y=elevation(x,z);
+        if (modernBankDistance(x,z)<.035 || y<meters(.12)) continue;
+        if (Math.hypot(x-mark.position[0],z-mark.position[1])<meters(11) ||
+            Math.hypot(x-island.stelePoint[0],z-island.stelePoint[1])<meters(6.5)) continue;
+        const kind = i%7===0 ? 'willow' : i%11===0 ? 'plum' : (i+band)%3===0 ? 'ezAsh' : (i+band)%3===1 ? 'ezCamphor' : 'ezAspen';
+        tree(gardenTrees,x,y,z,.82+rng()*.62,kind,i*13+band*7);
+        break;
+      }
     }
   }
   poolTowers.forEach(point=>stoneTower(root,point,palette,elevation));

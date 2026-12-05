@@ -115,7 +115,7 @@ export const modernCompounds = {
       [[-118,-38],[-82,-38]],[[-70,-38],[-56,-38],[-56,-41]],
     ],
     courts:[
-      [9,[0,52],[0,64]], [8,[0,39],[0,52]], [30,[0,5],[0,39]], [8,[0,1.4],[0,5]],
+      [9,[0,52],[0,67]], [8,[0,39],[0,52]], [30,[0,5],[0,39]], [8,[0,1.4],[0,5]],
       [4,[0,7],[-13,6],[-17,-14],[-57,-14]], [5.2,[-57,-14],[-92,-14]],
       [4,[-92,-22],[-92,-5]], [4,[-43,-14],[-46,6],[-63,8]], [4,[-61,-14],[-61,-24]],
       [4.5,[-76,-11],[-76,-49]], [18,[-76,-48],[-76,-39]],
@@ -243,9 +243,27 @@ export const quyuanWaterfront = {
   ],
 };
 
+// OSM-verified Gushan Road (孤山路 WAY 28538249 / 692105784 / 565661260 / 1423000710 / 1423000709 + 白堤 west end 4326974)
 export const gushanSouthWalk = [
-  [-12.80,-19.15],[-11.40,-19.52],[-10.20,-19.78],[-9.18,-19.96],
-  [-7.80,-20.18],[-6.10,-20.52],[-4.85,-21.18],[-3.90,-22.15],[-2.85,-23.12],[-1.72,-24.42],
+  [-18.3342,-22.6797],[-18.3584,-20.7786],[-18.3814,-19.7514],[-18.3419,-19.4551],
+  [-18.0777,-19.2100],[-17.3867,-18.9308],[-16.5507,-18.5708],[-15.0998,-18.5692],
+  [-12.7807,-18.5670],[-11.2872,-18.5203],[-9.9233,-18.8146],[-9.1800,-18.9750],
+  [-7.7995,-19.2730],[-6.6460,-19.5543],[-5.8900,-19.8327],[-5.0079,-20.7684],
+  [-4.5558,-21.2476],[-4.1723,-21.6543],[-3.5088,-22.4389],[-2.7570,-23.2819],
+  [-2.0874,-24.0341],[-1.6707,-24.5019],
+];
+
+// OSM-verified Xiaoyingzhou outer west & southwest perimeter walks (WAY 62124951 & WAY 62124947),
+// completing modernRoads.parks[8] cleanly with zero duplicate ring or pavilion-crossing path.
+export const xiaoyingWestWalk = [
+  [-5.0191,9.0157],[-5.0637,9.1357],[-5.1621,9.2119],[-5.2074,9.3905],[-5.3098,9.5651],
+  [-5.4914,9.7630],[-5.6428,9.9911],[-5.8472,10.0935],[-5.9760,10.4014],[-6.0819,10.6332],
+  [-6.1544,10.9365],[-6.2512,11.1673],[-6.3063,11.4924],[-6.3133,11.8797],[-6.3684,12.0735],
+  [-6.5130,12.3432],
+];
+export const xiaoyingSouthWestWalk = [
+  [-5.4863,14.0592],[-5.0316,14.1768],[-4.7077,14.3081],[-4.4458,14.4257],
+  [-4.2786,14.5378],[-4.0867,14.6578],
 ];
 
 export const guozhuangBridge = [
@@ -316,7 +334,8 @@ const eastShoreWalks = waterWalks(modernCoast,.105,4.9,(x,z,nx)=>x>20.3&&nx>20.3
 
 export const modernWaterWalks=[
   ...eastShoreWalks,
-  ...waterWalks(xiaoyingShore,.0925,1.4),
+  {points:xiaoyingWestWalk,width:meters(2.1),kind:'flagstone',connect:false,closed:false,levelAcross:true},
+  {points:xiaoyingSouthWestWalk,width:meters(2.1),kind:'flagstone',connect:false,closed:false,levelAcross:true},
   {points:quyuanWaterfront.walk,width:meters(2.75),kind:'flagstone',connect:false,closed:false,levelAcross:true,benchHeight:[.80,1.65]},
   {points:gushanSouthWalk,width:meters(3.6),kind:'flagstone',connect:false,closed:false,levelAcross:true,benchHeight:[.90,5.8]},
 ];
@@ -344,7 +363,7 @@ export const modernGradingPads = [
   {...pad('qianwang-lakeside',modernCompounds.qianwang.point(0,157),13,38,2.73,9,modernCompounds.qianwang.angle),
     shoreBlend:.70,grade:(_x,z)=>4.7-3.94*clamp01((z+17)/34)},
   pad('moon',[-1.31,-23.96],54,45,.46,7),
-  pad('broken',offsetPoint(site('broken'),0,3,-2),29,16,1.25,6),
+  pad('broken',offsetPoint(site('broken'),0,-.4,-4.2),22,22,1.25,6),
   pad('leifeng',towerSite,64,64,33.1,12),
   pad('leifeng-pavilion',[towerSite[0]+.9,towerSite[1]+.41],11,11,32.4,8),
   pad('baochu',baochuSite,12,12,66.7,8),
@@ -355,7 +374,7 @@ export const modernGradingPads = [
   pad('xiaoying-north',[-2.004,8.2982],20,18,1.06,6,-.37),
   pad('xiaoying-east',[-.73,9.46],49,33,1.15,6,.85),
   pad('xiaoying-center',[-2.89,12.68],25,14,1.03,5,1.08),
-  pad('xiaoying-south',[-4.20,14.64],32,18,.74,5,-.40),
+  pad('xiaoying-south',[-4.05,14.68],48,18,.74,5,-.35),
   {...pad('quyuan-terrace',[-30.05,-17.55],20,12,.90,6),shoreBlend:.8},
   {...pad('quyuan-west-landing',[-31.65,-17.92],11,10,.81,6),shoreBlend:.8},
   {...pad('quyuan-yingxun',quyuanWaterfront.yingxun.point,20,16,quyuanWaterfront.yingxun.height,7),shoreBlend:1.0},
