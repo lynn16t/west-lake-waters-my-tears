@@ -1,0 +1,858 @@
+import './style.css';
+import { createSoundscape } from './audio.js';
+import { chapters, fabricNotes, geography, landmarksAt, portraitNotes, spatialSources, supportStories } from './history.js';
+import { historicShore } from './lake-layout.js';
+import { modernPaths, modernWater } from './modern-survey.js';
+import { baochuSite,towerSite, modernSites, visibleSitesAt } from './modern-sites.js';
+import { amapFishPark, amapLeifeng, fieldPhotos, scenicGuests, scenicGuestsBySite, scenicStories } from './scenic-stories.js';
+import { LakeScene } from './scene.js';
+import { compassName, distanceTo, headingTo, lakeAreaKm2, meters, metersPerUnit, pathPrefix, wrapHeading } from './world.js';
+
+const icons = {
+  sound: '<path d="M4 9v6h4l5 4V5L8 9H4Zm12 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/>',
+  silent: '<path d="M4 9v6h4l5 4V5L8 9H4Zm12 1 4 4m0-4-4 4"/>',
+  book: '<path d="M12 7c-3-2-6-2-9-1v12c3-1 6-1 9 1 3-2 6-2 9-1V6c-3-1-6-1-9 1Zm0 0v12"/>',
+  guide: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 3.4 2.5c-.6.3-.9.8-.9 1.5m0 3h.01"/>',
+  pin: '<path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
+  eye: '<path d="M2 12s3.5-5.5 10-5.5S22 12 22 12s-3.5 5.5-10 5.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+  reset: '<path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/>',
+  full: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  prev: '<path d="m14.5 5-7 7 7 7"/>',
+  next: '<path d="m9.5 5 7 7-7 7"/>',
+  play: '<path d="m9 5 11 7-11 7Z"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  compass: '<path d="m12 3 6 15-6-3-6 3 6-15Z"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  locate: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>',
+};
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
+const app = document.querySelector('#app');
+const defaultChapter = 'today';
+const chapterIndex = id => chapters.findIndex(chapter => chapter.id === id);
+const hashId = () => location.hash.slice(1);
+let selected = Math.max(0, chapterIndex(chapterIndex(hashId()) >= 0 ? hashId() : defaultChapter));
+const startIndex = selected;
+let scene;
+let episode = null;
+let navigation;
+let backdrop;
+let silenceGazeUntil = 0;
+let guideMode=chapters[startIndex].id==='today'?'sights':'people';
+let guideSelection=null;
+let scenicPlayback=null;
+const visited = new Set();
+
+app.innerHTML = `
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="identity" href="./" aria-label="西湖留影，回到今景">
+        <span class="seal" aria-hidden="true">西湖<br>留影</span>
+        <span><strong>西湖留影</strong><small>WEST LAKE THROUGH TIME</small></span>
+      </a>
+      <nav aria-label="导览工具">
+        <button class="plain-button" id="sources" type="button">${icon('book')}<span>湖山史料</span></button>
+        <button class="plain-button" id="guide" type="button">${icon('guide')}<span>游览指引</span></button>
+        <div class="sound-controls" role="group" aria-label="声景音量">
+          <button id="sound-toggle" type="button" aria-label="声景" aria-pressed="true">${icon('sound')}<span>声景</span></button>
+          <input id="sound-volume" type="range" min="0" max="100" aria-label="声景音量">
+        </div>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <div class="page-heading">
+      <h1>一卷湖山，千年相逢</h1>
+      <p>循十景看今天的湖山，沿人物足迹听旧事。</p>
+    </div>
+    <section class="theater" data-look="idle" data-minimap="true" aria-label="西湖第一人称三维场景">
+      <div class="scene" id="scene" tabindex="0" aria-label="点击接管鼠标，WASD 飞行，空格上升，C 下降"></div>
+      <div class="lens" aria-hidden="true"></div>
+      <div class="scene-meta"><span class="small-seal" aria-hidden="true">观</span><span id="witness-mode">开发模式 · 自由飞行</span></div>
+      <div class="position-tag" id="position-tag">${icon('pin')}<span></span></div>
+      <nav class="guide-bar" aria-label="游览导航">
+        <div class="guide-modes" role="group" aria-label="视野引导">
+          <button type="button" data-mode="sights" aria-pressed="false">西湖十景</button>
+          <button type="button" data-mode="people" aria-pressed="false">历史人物</button>
+        </div>
+        <button class="guide-open" id="open-navigation" type="button" aria-haspopup="dialog">${icon('compass')}导航</button>
+      </nav>
+      <article class="chapter-card" aria-labelledby="chapter-title">
+        <div class="chapter-period"><span id="chapter-era"></span><span id="chapter-reign"></span></div>
+        <h2 id="chapter-title"></h2>
+        <p class="chapter-person" id="chapter-person"></p>
+        <blockquote id="chapter-quote"></blockquote>
+        <p class="credit" id="chapter-credit"></p>
+      </article>
+      <div class="world-markers" aria-label="视野内的导览标记">${[...modernSites,...chapters].map(entry=>`<button class="world-mark" type="button" data-destination="${entry.id}" data-kind="${entry.name?'sight':'person'}" aria-label="前往${entry.name??entry.person}" hidden><span class="world-seal" aria-hidden="true"></span><span>${entry.name??entry.person}</span></button>`).join('')}</div>
+      <div class="actor-labels" aria-label="附近人物">${scenicGuests.map(guest=>`<button class="actor-label" type="button" data-actor="${guest.id}" aria-label="观看${guest.person} · ${guest.title}" hidden>${guest.era?`<small>${guest.era}</small>`:''}${guest.person}</button>`).join('')}</div>
+      <div class="route-status" id="route-status" hidden><span class="route-arrow">${icon('compass')}</span><span><strong></strong><small></small></span><button type="button" id="cancel-route" aria-label="停止导航">${icon('close')}</button></div>
+      <aside class="scenic-memory" id="scenic-memory" aria-label="景点故事" hidden><strong></strong><span></span><button type="button" hidden></button></aside>
+      <div class="nearby" id="nearby" hidden></div>
+      <div class="reticle" aria-hidden="true"></div>
+      <div class="aim-hint" id="aim-hint" hidden><strong></strong><kbd>G</kbd></div>
+      <button class="target" id="target" type="button" hidden><span class="target-icon">${icon('eye')}</span><span class="target-name"></span></button>
+      <button class="target target-support" id="support-target" type="button" hidden><span class="target-icon">${icon('book')}</span><span class="target-name"></span></button>
+      <div class="screen-controls">
+        <button type="button" id="locate" class="view-button" title="定位人物（F）">${icon('locate')}<span>定位人物</span></button>
+        <button type="button" id="support-play" class="view-button" hidden>${icon('book')}<span></span></button>
+        <button type="button" id="overview" class="view-button" title="高空总览（R）">${icon('layers')}<span>高空总览</span></button>
+        <button type="button" id="present" class="square" title="原地回到今景" aria-label="原地回到今景" hidden>${icon('reset')}</button>
+        <button type="button" id="fullscreen" class="square" title="全屏" aria-label="全屏" aria-pressed="false">${icon('full')}</button>
+      </div>
+      <div class="motion-pad" aria-label="移动控制">
+        <button type="button" class="square" data-move="ArrowUp" aria-label="向前">${icon('up')}</button>
+        <button type="button" class="square" data-move="ArrowLeft" aria-label="向左">${icon('prev')}</button>
+        <button type="button" class="square" data-move="ArrowDown" aria-label="向后">${icon('down')}</button>
+        <button type="button" class="square" data-move="ArrowRight" aria-label="向右">${icon('next')}</button>
+      </div>
+      <div class="look-pad" aria-label="升降和转向">
+        <button type="button" class="square" data-move="Space" aria-label="上升">升</button>
+        <button type="button" class="square" data-move="KeyC" aria-label="下降">降</button>
+        <button type="button" class="square" data-move="KeyQ" aria-label="向左转头">左转</button>
+        <button type="button" class="square" data-move="KeyE" aria-label="向右转头">右转</button>
+        <button type="button" class="square" data-move="PageUp" aria-label="抬头">抬头</button>
+        <button type="button" class="square" data-move="PageDown" aria-label="低头">低头</button>
+      </div>
+      <div class="screen-footer">
+        <div class="flight-hud">
+          <button id="flight" type="button" class="view-button">${icon('compass')}<span>接管鼠标</span></button>
+          <span class="camera-help" id="flight-help">WASD 飞行 · 空格升 · C 降</span>
+        </div>
+        <div class="encounter" id="encounter">
+          <button id="play" type="button">${icon('eye')}<span>沿湖寻访</span></button>
+          <p id="caption" role="status" hidden></p>
+        </div>
+      </div>
+      <aside class="map-panel" id="map-panel" aria-label="湖山小地图">
+        <div class="map-heading"><button id="map" class="map-button" type="button" aria-expanded="true" aria-controls="map-body">${icon('layers')}<span>小地图</span></button><span>北 ↑</span></div>
+        <div id="map-body">
+        <div class="map-board">
+          <canvas id="lake-map" width="392" height="340" aria-label="含游览者朝向、人物位置和比例尺的小地图，点击标记查看导航">西湖地标示意图</canvas>
+        </div>
+        <div class="map-scale"><i aria-hidden="true" style="width:${meters(500)*3.16/392*100}%"></i><span>500 米</span></div>
+        <p class="map-key"><span><b></b>人物</span><span><b></b>景点</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OSM</a></p>
+        </div>
+      </aside>
+      <dialog id="navigation-dialog" class="navigation-dialog" aria-labelledby="navigation-title">
+        <div class="dialog-bar"><h2 id="navigation-title">湖上导航</h2><button class="square" id="close-navigation" type="button" aria-label="关闭导航">${icon('close')}</button></div>
+        <div class="navigation-modes guide-modes" role="group" aria-label="导航分类">
+          <button type="button" data-mode="sights" aria-pressed="false">十景与地标</button>
+          <button type="button" data-mode="people" aria-pressed="false">历史人物</button>
+        </div>
+        <div class="navigation-grid"><div id="navigation-list" aria-label="导航目的地"></div><article id="navigation-detail"></article></div>
+      </dialog>
+      <div class="ink-transition" aria-hidden="true"></div>
+      <p id="fallback" class="fallback" hidden>当前设备无法绘制 3D。时间轴与湖山史料仍可阅读。</p>
+    </section>
+    <section class="timeline" aria-label="西湖历史时间轴">
+      <div class="timeline-heading">
+        <h2><span aria-hidden="true"></span>湖上千年</h2>
+        <p>可沿湖前往，也可用「定位人物」直接取景</p>
+        <div class="chapter-control">
+          <button id="prev" class="square" type="button" aria-label="上一章" title="上一章">${icon('prev')}</button>
+          <span id="chapter-count"></span>
+          <button id="next" class="square" type="button" aria-label="下一章" title="下一章">${icon('next')}</button>
+        </div>
+      </div>
+      <div class="timeline-scroll"><ol class="timeline-track">${chapters.map((chapter, index) => `
+        <li><button class="timeline-item" type="button" data-index="${index}" aria-label="${chapter.era} ${chapter.date} ${chapter.title} ${chapter.person}">
+          <span class="date">${chapter.date}</span><i></i><span class="event">${chapter.title}</span><span class="era">${chapter.era}</span>
+        </button></li>`).join('')}</ol></div>
+    </section>
+    <footer class="site-footer"><span>杭州西湖 · 历史场景原型</span><button class="plain-button" id="terms" type="button">查看场景考据</button></footer>
+  </main>
+  <dialog id="notes" aria-labelledby="dialog-title">
+    <div class="dialog-bar"><h2 id="dialog-title"></h2><button class="square" id="close" type="button" aria-label="关闭">${icon('close')}</button></div>
+    <div class="dialog-body" id="dialog-body"></div>
+  </dialog>
+`;
+
+const choose = selector => document.querySelector(selector);
+const audio = createSoundscape();
+const soundToggle = choose('#sound-toggle');
+const soundVolume = choose('#sound-volume');
+Object.defineProperty(window, '__westLakeAudioDebug', { value: audio.debug });
+
+function renderSoundControls() {
+  const { muted, volume } = audio.preferences();
+  soundToggle.setAttribute('aria-pressed', String(!muted));
+  soundToggle.innerHTML = `${icon(muted ? 'silent' : 'sound')}<span>声景</span>`;
+  soundToggle.title = !audio.supported ? '当前浏览器无法播放声景' : muted ? '开启声景' : '静音';
+  soundVolume.value = String(Math.round(volume * 100));
+  soundVolume.setAttribute('aria-valuetext', `${soundVolume.value}%`);
+}
+renderSoundControls();
+soundToggle.disabled = soundVolume.disabled = !audio.supported;
+soundToggle.addEventListener('click', () => {
+  audio.setPreferences({ muted: !audio.preferences().muted });
+  renderSoundControls();
+});
+soundVolume.addEventListener('input', () => {
+  const volume = Number(soundVolume.value) / 100;
+  audio.setPreferences({ volume, ...(volume > 0 && { muted: false }) });
+  renderSoundControls();
+});
+for (const gesture of ['pointerdown', 'pointerup', 'click', 'keydown']) {
+  document.addEventListener(gesture, event => {
+    if (event.isTrusted && navigator.userActivation?.isActive !== false) audio.unlock();
+  }, { capture: true, passive: true });
+}
+const theater = choose('.theater');
+const target = choose('#target');
+const sideTarget = choose('#support-target');
+const sidePlay = choose('#support-play');
+const caption = choose('#caption');
+const play = choose('#play');
+const chapterButtons = Array.from(document.querySelectorAll('.timeline-item'));
+const dialog = choose('#notes');
+const navigationDialog=choose('#navigation-dialog');
+const actorName = target.querySelector('.target-name');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const worldMarkers = new Map(Array.from(document.querySelectorAll('.world-mark'),button=>[button.dataset.destination,button]));
+let visibleMarkers=[];
+const actorLabels=new Map(Array.from(document.querySelectorAll('.actor-label'),label=>[label.dataset.actor,label]));
+let visibleActors=[];
+const visitorEraOrder=['唐','吴越','北宋','南宋','元','明','清'];
+const nearby = choose('#nearby');
+const routeStatus = choose('#route-status');
+const present = chapters.at(-1);
+const mapScale=3.16;
+const mapX = x => 217 + x * mapScale;
+const mapY = z => 164 + z * mapScale;
+let mapPins=[];
+
+function renderChapter() {
+  const chapter = episode || (!scene && !choose('#fallback').hidden ? chapters[selected] : null);
+  const current = chapter || present;
+  theater.dataset.chapter = current.id;
+  theater.dataset.weather = current.theme;
+  theater.dataset.mode = episode ? 'episode' : 'roam';
+  choose('#chapter-era').textContent = chapter?.era ?? '今景';
+  choose('#chapter-reign').textContent = chapter ? `${chapter.date === '今' ? '' : `${chapter.date} · `}${chapter.reign}` : '湖山漫游';
+  choose('#chapter-title').textContent = chapter?.title ?? '沿湖漫游';
+  choose('#chapter-person').textContent = chapter?.person ?? '';
+  choose('#chapter-quote').textContent = chapter ? chapter.quote || chapter.voice : '循朱印去往故事发生的地方。';
+  choose('#chapter-credit').textContent = chapter?.credit ?? '';
+  choose('#chapter-credit').hidden = !chapter?.credit;
+  choose('#witness-mode').textContent = `自由飞行 · ${chapter?.date === '今' ? '今景' : chapter?.date ?? '今景'}`;
+  choose('#present').hidden = !episode;
+  choose('#chapter-count').textContent = `${String(selected + 1).padStart(2, '0')} / ${String(chapters.length).padStart(2, '0')}`;
+  choose('#prev').disabled = selected === 0;
+  choose('#next').disabled = selected === chapters.length - 1;
+  actorName.textContent = chapter?.person ?? '';
+  target.setAttribute('aria-label', chapter ? `观看${chapter.person}展演` : '');
+  const side = chapter && supportStories[chapter.id];
+  sidePlay.querySelector('span').textContent = side ? `支线 · ${side.title}` : '';
+  sideTarget.querySelector('.target-name').textContent = side?.role ?? '';
+  sideTarget.setAttribute('aria-label',side ? `观看${side.role}支线` : '');
+  chapterButtons.forEach((button, index) => {
+    if (index === selected) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+    button.dataset.seen = String(visited.has(chapters[index].id));
+  });
+  if (!choose('#map-body').hidden) drawMap();
+}
+
+function travel(index) {
+  if (index < 0 || index >= chapters.length) return;
+  selected = index;
+  selectGuide(chapters[index].id==='today'?'sights':'people');
+  renderChapter();
+  revealSelectedChapter();
+  if (scene) {
+    scene.container.focus({ preventScroll: true });
+    scene.goTo(chapters[index]);
+    scene.resumeRoute();
+  }
+}
+
+function changeEpisode(chapter) {
+  episode = chapter;
+  if (chapter) selected = chapterIndex(chapter.id);
+  const hash = chapter ? `#${chapter.id}` : location.pathname + location.search;
+  history.replaceState(null, '', hash);
+  silenceGazeUntil = performance.now() + 750;
+  backdrop?.cancel();
+  if (!reduced) backdrop = choose('.ink-transition').animate([{ opacity: .8 }, { opacity: 0 }], { duration: 770, easing: 'ease-out' });
+  target.hidden = true;
+  sideTarget.hidden = true;
+  renderChapter();
+  revealSelectedChapter();
+}
+
+function revealSelectedChapter() {
+  const scroller = choose('.timeline-scroll');
+  if (scroller.scrollWidth <= scroller.clientWidth) return;
+  const box = scroller.getBoundingClientRect();
+  const current = chapterButtons[selected].getBoundingClientRect();
+  scroller.scrollLeft += (current.left + current.right - box.left - box.right) / 2;
+}
+
+function performanceState(state, progress = 0, phase = '') {
+  const active = state === 'playing' || state === 'support';
+  const played = state === 'complete';
+  theater.dataset.playback = state;
+  choose('#encounter').style.setProperty('--progress', progress);
+  play.hidden = active || !scene;
+  sidePlay.hidden = active || !episode || !supportStories[episode.id];
+  const label = state === 'roam' ? navigation?.destination ? '停止引路' : `前往 · ${chapters[selected].title}`
+    : played ? '重看展演' : theater.dataset.look !== 'idle' ? '注视人物或左键展演' : '观看展演';
+  play.querySelector('span').textContent = label;
+  caption.hidden = !active;
+  const line = active ? phase || episode?.caption || '' : '';
+  if (caption.textContent !== line) caption.textContent = line;
+  if (active || state === 'roam') target.hidden = true;
+  if (active || state === 'roam') sideTarget.hidden = true;
+}
+
+function renderNavigation(info) {
+  navigation = info;
+  theater.toggleAttribute('data-site',Boolean(info.site));
+  theater.toggleAttribute('data-site-event',scenicGuestsBySite.has(info.site?.id));
+  const returnButton=choose('#present');
+  const returnSite=modernSites.find(site=>site.id===info.returnSite);
+  const returnLabel=returnSite ? `回到${returnSite.name}` : '原地回到今景';
+  if (returnButton.title!==returnLabel) {
+    returnButton.title=returnLabel;
+    returnButton.setAttribute('aria-label',returnLabel);
+  }
+  const position = choose('#position-tag span');
+  const altitude = `${info.site?.name ?? episode?.place ?? info.region} · 湖面上 ${info.height} 米`;
+  if (position.textContent !== altitude) position.textContent = altitude;
+  if (!sidePlay.hidden) sidePlay.disabled = !scene?.actor?.support?.hittable();
+  if (!episode && theater.dataset.playback === 'roam') performanceState('roam');
+  const focus = info.destination ?? (!episode && guideMode==='people' ? chapters[selected] : null);
+  routeStatus.hidden = !focus;
+  choose('#cancel-route').hidden=!info.destination;
+  if (focus) {
+    const to = headingTo(info.x, info.z, focus.position[0], focus.position[2]);
+    const offset = wrapHeading(to - info.yaw);
+    routeStatus.querySelector('.route-arrow').style.transform = `rotate(${-offset}rad)`;
+    routeStatus.querySelector('strong').textContent = info.destination ? `正前往 ${focus.place}` : `${focus.place} · ${compassName(to)}`;
+    routeStatus.querySelector('small').textContent = info.destination ? focus.person : `你面向 ${info.heading}`;
+    const length = distanceTo(info.x, info.z, focus) * metersPerUnit;
+    const distance = length >= 1000 ? `${(length / 1000).toFixed(1)} 公里` : `${Math.round(length)} 米`;
+    routeStatus.querySelector('small').textContent = info.destination ? `${focus.person} · ${distance}` : `${distance} · 面向${info.heading}`;
+  }
+  const options = info.nearby.length > 1 ? info.nearby : [];
+  const nearbyKey = options.map(chapter => chapter.id + (episode === chapter ? '*' : '')).join(',');
+  if (nearby.dataset.key !== nearbyKey) {
+    nearby.dataset.key = nearbyKey;
+    nearby.innerHTML = options.map(chapter => `<button type="button" data-near="${chapter.id}" ${episode === chapter ? 'aria-current="true"' : ''}>${chapter.date} · ${chapter.person}</button>`).join('');
+    nearby.hidden = !options.length;
+  }
+  showScenicContext(info.scenicContext);
+  if (!choose('#map-body').hidden) drawMap();
+}
+
+function positionLabels(elements,previous,markers) {
+  const active=markers.map(marker=>marker.id);
+  for (const id of previous) if (!active.includes(id)) elements.get(id).hidden=true;
+  for (const {id,x,y} of markers) {
+    const button=elements.get(id);
+    const left=`${(x*100).toFixed(4)}%`;
+    const top=`${(y*100).toFixed(4)}%`;
+    if (button.style.left!==left) button.style.left=left;
+    if (button.style.top!==top) button.style.top=top;
+    if (button.hidden) button.hidden=false;
+  }
+  return active;
+}
+
+function renderMarkers(markers,actors) {
+  visibleMarkers=positionLabels(worldMarkers,visibleMarkers,markers);
+  visibleActors=positionLabels(actorLabels,visibleActors,actors);
+  if (!actors.length) return;
+  const xGap=83/theater.clientWidth;
+  const yGap=32/theater.clientHeight;
+  const rows=[];
+  for (const actor of actors) {
+    const used=new Set(rows.filter(other=>Math.abs(other.x-actor.x)<xGap && Math.abs(other.y-actor.y)<yGap)
+      .map(other=>other.row));
+    let row=0;
+    while (used.has(row)) row++;
+    rows.push({...actor,row});
+    const label=actorLabels.get(actor.id);
+    const offset=`${row*22}px`;
+    if (label.style.getPropertyValue('--label-rise')!==offset) label.style.setProperty('--label-rise',offset);
+  }
+}
+
+function showScenicContext(site) {
+  const panel=choose('#scenic-memory');
+  const story=site && scenicStories[site.id];
+  panel.hidden=!story || guideMode!=='sights' || Boolean(scenicPlayback);
+  if (panel.hidden || panel.dataset.site===site.id) return;
+  panel.dataset.site=site.id;
+  panel.querySelector('strong').textContent=site.name;
+  const visitors=scenicGuestsBySite.get(site.id)??[];
+  const names=visitors.filter(guest=>guest.era).map(guest=>guest.person);
+  panel.querySelector('span').textContent=names.length>1 ? `${names.join('、')} · 分别注视开演`
+    : visitors.length ? `${visitors[0].title} · 注视现场人物开演` : story.title;
+  const action=panel.querySelector('button');
+  action.textContent='查看考据';
+  action.hidden=false;
+}
+
+function selectGuide(mode) {
+  guideMode=mode;
+  theater.dataset.guideMode=mode;
+  document.querySelectorAll('.guide-modes button').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+  });
+  scene?.setGuideMode(mode);
+}
+
+function guideCatalog() {
+  if (guideMode==='sights') return modernSites;
+  return chapters.filter(entry=>entry.id!=='today');
+}
+
+function openNavigation(id=null) {
+  scene?.endLook();
+  guideSelection=id;
+  renderGuideDialog();
+  if (!navigationDialog.open) navigationDialog.showModal();
+}
+
+function renderGuideDialog() {
+  const list=guideCatalog();
+  if (!list.some(entry=>entry.id===guideSelection)) guideSelection=list[0].id;
+  choose('#navigation-list').innerHTML=list.map(entry=>`<button type="button" data-guide-entry="${entry.id}"
+    ${entry.id===guideSelection?'aria-current="true"':''}><span>${entry.name??entry.person}</span>
+    ${entry.date?`<small>${entry.date}</small>`:''}</button>`).join('');
+  renderGuideDetail();
+}
+
+function renderGuideDetail() {
+  const entry=guideCatalog().find(entry=>entry.id===guideSelection);
+  const story=guideMode==='sights' ? scenicStories[entry.id] : null;
+  const visitors=guideMode==='sights' ? [...(scenicGuestsBySite.get(entry.id)??[])].sort((a,b)=>
+    (a.era ? visitorEraOrder.indexOf(a.era) : Infinity)-(b.era ? visitorEraOrder.indexOf(b.era) : Infinity)) : [];
+  const [x,z]=guideMode==='sights' ? entry.position : [entry.position[0],entry.position[2]];
+  const distance=navigation && Math.hypot(navigation.x-x,navigation.z-z)*metersPerUnit;
+  const range=distance>=1000 ? `${(distance/1000).toFixed(1)} 公里` : `${Math.round(distance||0)} 米`;
+  const title=entry.name??entry.person;
+  const caption=entry.note??entry.history??story?.note??'';
+  choose('#navigation-detail').innerHTML=`
+    <p class="navigation-kicker">${guideMode==='sights'?'实景地点':entry.era} · ${navigation?`距你 ${range}`:'湖上导览'}</p>
+    <h3>${title}</h3><p>${caption}</p>
+    ${visitors.length?`<div class="navigation-event"><p><strong>${visitors.length>1?'同地留影':'现场展演'}</strong> · 注视现场人物开演</p>
+      ${visitors.length>1?'<p>今景叠映历代人物。各段动作依人物事迹或题咏演绎。</p>':''}
+      <ul>${visitors.map(guest=>`<li>${guest.era?`<span class="visitor-era">${guest.era}</span> `:''}${guest.person} · ${guest.title}${guest.staged?'（景观演绎）':''}</li>`).join('')}</ul></div>`:''}
+    ${story?`<div class="navigation-story"><strong>${story.person} · ${story.title}</strong>${story.quote?`<blockquote>${story.quote}</blockquote>`:''}
+      ${caption!==story.note?`<p>${story.note}</p>`:''}<p><a href="${story.url}" target="_blank" rel="noopener noreferrer">查看史料原文</a>
+      ${story.context?`<a href="${story.context}" target="_blank" rel="noopener noreferrer">景观沿革</a>`:''}</p></div>`:''}
+    <div class="navigation-actions">
+      <button type="button" data-guide-action="route">沿湖前往</button>
+      <button type="button" data-guide-action="frame">${visitors.length?'到景点参观':'直接取景'}</button>
+    </div>
+    ${visitors.filter(guest=>guest.source).map(({person,source})=>`<details class="navigation-visitor"><summary>${person} · ${source.title}</summary>
+      ${source.quote?`<blockquote>${source.quote}</blockquote>`:''}<p>${source.note}</p>
+      <p><a href="${source.url}" target="_blank" rel="noopener noreferrer">查看出处</a></p></details>`).join('')}
+    ${guideMode==='sights'?`<div class="navigation-references"><a href="${entry.url}" target="_blank" rel="noopener noreferrer">景观资料</a>
+      <a href="${fieldPhotos}" target="_blank" rel="noopener noreferrer">西湖十景实景照片</a>
+      ${entry.id==='fish'?`<a href="${amapFishPark}" target="_blank" rel="noopener noreferrer">高德地图 · 花港公园</a>`
+        : entry.id==='leifeng-view'?`<a href="${amapLeifeng}" target="_blank" rel="noopener noreferrer">高德地图 · 雷峰塔</a>`:''}</div>`:''}`;
+}
+
+function renderMemory(guest,line,fraction) {
+  scenicPlayback=guest;
+  if (guest) {
+    theater.dataset.playback='support';
+    play.hidden=true;
+    sidePlay.hidden=true;
+    target.hidden=true;
+    sideTarget.hidden=true;
+    choose('#encounter').style.setProperty('--progress',fraction);
+    caption.hidden=false;
+    const subtitle=guest.era ? `${guest.era} · ${guest.person}　${line}` : line;
+    if (caption.textContent!==subtitle) caption.textContent=subtitle;
+    showScenicContext(null);
+  } else {
+    performanceState(scene.state);
+    showScenicContext(navigation?.scenicContext);
+  }
+}
+
+function renderLook(mode) {
+  theater.dataset.look = mode;
+  for (const label of actorLabels.values()) label.tabIndex=mode==='cursor'||mode==='idle' ? 0 : -1;
+  if (mode === 'idle' || mode==='cursor') renderAim(null,0);
+  choose('#flight span').textContent = mode === 'idle' ? '接管鼠标' : mode==='cursor' ? '返回飞行' : '释放鼠标';
+  choose('#flight-help').textContent = mode === 'locked' ? 'WASD 飞行 · G 互动 · 右键释放'
+    : mode === 'mouse' ? 'WASD 飞行 · G 互动 · 右键释放'
+    : mode === 'cursor' ? 'Esc 返回飞行' : 'WASD 飞行 · 空格升 · C 降';
+  if (theater.dataset.playback === 'ready') performanceState('ready');
+}
+
+function renderAim(name,progress) {
+  const hint = choose('#aim-hint');
+  hint.hidden = !name;
+  if (theater.dataset.aim !== String(Boolean(name))) theater.dataset.aim = String(Boolean(name));
+  if (!name) return;
+  if (hint.firstElementChild.textContent !== name) hint.firstElementChild.textContent = name;
+  theater.style.setProperty('--aim-progress',Math.min(1,progress).toFixed(2));
+}
+
+function locateSelected() {
+  if (!scene) return;
+  scene.container.focus({ preventScroll: true });
+  scene.locate(chapters[selected]);
+}
+
+function positionMarker(marker, position, focus) {
+  const visible = position && !dialog.open;
+  marker.hidden = !visible;
+  if (!visible) return;
+  marker.style.left = `${position.x * 100}%`;
+  marker.style.top = `${position.y * 100}%`;
+  marker.style.setProperty('--gaze', focus);
+  marker.classList.toggle('gazing',focus > 0);
+}
+
+function openNotes(mode) {
+  const chapter = episode ?? chapters[selected];
+  const all = mode === 'all';
+  choose('#dialog-title').textContent = mode === 'guide' ? '游览指引' : all ? '西湖场景考据' : `${chapter.title} · 湖山史料`;
+  const body = choose('#dialog-body');
+  const sources = entry => `<ul class="source-list">${entry.sources.map(([title, url]) => `<li><a href="${url}" target="_blank" rel="noopener noreferrer">${title}</a></li>`).join('')}</ul>`;
+  const entry = item => {
+    const portrait = portraitNotes[item.id];
+    const side = supportStories[item.id];
+    return `
+    ${item.quote ? `<blockquote>${item.quote}</blockquote><p class="citation">${item.credit}</p>` : ''}
+    <h3>史实依据</h3><p>${item.history}</p>
+    <h3>场景演绎</h3><p>${item.staging}</p>
+    ${portrait ? `<h3>人物画法</h3><p>${portrait.detail}</p>${portrait.sources?.length ? sources(portrait) : ''}` : ''}
+    ${side ? `<h3>${side.title} · ${side.role}</h3><p>${side.evidence}</p>${sources(side)}` : ''}
+    <h3>史料出处</h3>${sources(item)}`;
+  };
+  if (mode === 'guide') {
+    body.innerHTML = `
+      <p>岸边人物是常驻的故事讲述者。每位人物都在自己的位置，展演结束后回到待机姿态。选择章节会切换对应年代的地景。</p>
+      <dl class="guide-list">
+        <div><dt>控制视角</dt><dd>点击画面后移动鼠标转头。右键停在当前镜头并释放鼠标，按 Esc 返回飞行。WASD 飞行，空格上升，C 下降，Shift 加速。也可用 Q、E 转向。触屏可用屏幕按键。</dd></div>
+        <div><dt>导航与小地图</dt><dd>在场景左上切换「西湖十景」或「历史人物」。从「导航」或右下小地图选择目的地。十景的常驻角色在各自的地点，近距离注视即可开演。</dd></div>
+        <div><dt>取景</dt><dd>按 F 或点「定位人物」，从视线通畅的位置观察所选人物。按 R 或点「高空总览」，从高处查看当前年代的湖面和山势。</dd></div>
+        <div><dt>展演与支线</dt><dd>准星认出人物时会显示名字。可继续注视、点击左键，或按 G 与视野内的近处人物互动。也可点击人物印记或场景右侧的支线按钮。苏堤展演会拉高镜头，移动鼠标或按飞行键即可接管。</dd></div>
+      </dl>`;
+  } else if (all) {
+    body.innerHTML = `<p>今景湖岸、道路和建筑基址按 OpenStreetMap 及世界遗产图定位，环湖山脊用 Copernicus GLO-30 高程。十景的建筑立面和园林局部参照实景照片及申遗资料简化建模。历史章节中的岸线、植物与人物动作依各章史料演绎。</p>
+      <p lang="en">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
+      <p>附图长卷出自上海博物馆藏《西湖图卷》，引首为沈周所题「湖山佳处」。画心的李嵩款据馆方鉴定为后加。</p>
+      ${sources({ sources: spatialSources })}
+      <h3>地标沿革</h3>
+      ${fabricNotes.map(item => `<details><summary>${item.title}</summary><div><p>${item.detail}</p>${sources(item)}</div></details>`).join('')}
+      <h3>西湖十景与湖畔建筑</h3>
+      ${modernSites.map(site=>`<details><summary>${site.name}</summary><div><p>${site.note}</p>${sources({sources:[['景观沿革与构成',site.url]]})}</div></details>`).join('')}
+      <h3>章节史料</h3>
+      ${chapters.map(item => `<details><summary>${item.date} · ${item.title} · ${item.person}</summary><div>${entry(item)}</div></details>`).join('')}`;
+  } else {
+    body.innerHTML = `<p class="dialog-period">${chapter.era} · ${chapter.reign} · ${chapter.place}</p>${entry(chapter)}`;
+  }
+  target.hidden = true;
+  sideTarget.hidden = true;
+  scene?.endLook();
+  dialog.showModal();
+}
+
+function drawMap() {
+  const canvas = choose('#lake-map');
+  const context = canvas.getContext('2d');
+  const epoch = (episode ?? (scene ? present : chapters[selected])).id;
+  const state = landmarksAt(epoch);
+  const sites = epoch==='today' ? modernSites : visibleSitesAt(epoch);
+  const [width, height] = [canvas.width, canvas.height];
+  const x = mapX;
+  const y = mapY;
+  const trace = (line,close=false) => {
+    line.forEach(([px, pz], index) => index ? context.lineTo(x(px), y(pz)) : context.moveTo(x(px), y(pz)));
+    if (close) context.closePath();
+  };
+  const path = (line,close=false) => { context.beginPath(); trace(line,close); };
+  context.clearRect(0, 0, width, height);
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  context.fillStyle = '#aecac0';
+  context.strokeStyle = '#758d7d';
+  context.lineWidth = 1.2;
+  for (const rings of state.modern ? modernWater : [[historicShore]]) {
+    context.beginPath();
+    for (const ring of rings) trace(ring,true);
+    context.fill('evenodd');
+    context.stroke();
+  }
+  const island = ([px, pz, rx, rz], color = '#727569') => {
+    context.beginPath(); context.ellipse(x(px), y(pz), rx * mapScale, rz * mapScale, .14, 0, Math.PI * 2);
+    context.fillStyle = color; context.fill();
+  };
+  const route = (line, color, fraction = 1) => {
+    if (!fraction) return;
+    path(pathPrefix(line,fraction));
+    context.strokeStyle = color; context.lineWidth = 5; context.stroke();
+  };
+  if (!state.modern) {
+    island(geography.gushan);
+    if (state.center) island(geography.center);
+    if (state.xiaoying) island(geography.xiaoying);
+    if (state.yuan) island(geography.yuan);
+  }
+  if (state.bai) route(state.modern ? modernPaths.bai : geography.bai, '#596c59');
+  if (state.su) route(state.modern ? modernPaths.su : geography.su,state.su === 'building' ? '#93432f' : '#596c59',state.su === 'building' ? navigation?.construction ?? 0 : 1);
+  if (state.yang && state.yang !== 'trace') route(state.modern ? modernPaths.yang : state.yang === 'restored' ? geography.yangModern : geography.yang, '#879172');
+  if (state.yang === 'trace' || state.yang === 'restored') island([-24.5,31.2,.74,.75], '#665e4e');
+  if (state.leifeng) island([...(state.modern?towerSite:geography.leifeng),.8,1], state.leifeng === 'ruins' ? '#9b826a' : '#293d35');
+  if (state.baochu) island([...(state.modern?baochuSite:geography.baochu),.77,1], '#293d35');
+  for (const site of sites) island([...site.position,.66,.66],'#2f665e');
+  const people=navigation?.people??chapters.map(entry=>({id:entry.id,x:entry.position[0],z:entry.position[2]}));
+  mapPins=[
+    ...sites.map(site=>({id:site.id,x:x(site.position[0]),y:y(site.position[1]),mode:'sights'})),
+    ...people.filter(person=>person.id!=='today').map(person=>({id:person.id,x:x(person.x),y:y(person.z),mode:'people'})),
+  ];
+  for (const person of people) {
+    const active=person.id===chapters[selected].id;
+    context.beginPath();
+    context.arc(x(person.x),y(person.z),active ? 4.1 : 3.2,0,Math.PI*2);
+    context.fillStyle=active?'#9b422e':'#ab624d';
+    context.fill();
+    context.strokeStyle='#fff3d9'; context.lineWidth=1.25; context.stroke();
+  }
+  if (navigation) {
+    const { x: px, z: pz, yaw } = navigation;
+    if (navigation.destination) {
+      const [dx, , dz] = navigation.destination.position;
+      context.setLineDash([4,5]);
+      path([[px,pz],[dx,dz]]);
+      context.strokeStyle = '#a24b3a'; context.lineWidth = 2; context.stroke();
+      context.setLineDash([]);
+    }
+    context.save();
+    context.translate(x(px), y(pz));
+    context.rotate(-yaw);
+    context.beginPath();
+    context.moveTo(0,-12); context.lineTo(7,7); context.lineTo(0,3.8); context.lineTo(-7,7); context.closePath();
+    context.fillStyle = '#26332e'; context.fill();
+    context.strokeStyle = '#f2ead8'; context.lineWidth = 1.7; context.stroke();
+    context.restore();
+  }
+}
+
+selectGuide(guideMode);
+renderChapter();
+revealSelectedChapter();
+addEventListener('resize', revealSelectedChapter);
+function showFallback(error) {
+  console.warn('西湖三维场景无法初始化', error);
+  scene = null;
+  choose('#fallback').hidden = false;
+  for (const id of ['#locate','#overview','#flight']) choose(id).hidden = true;
+  renderChapter();
+  performanceState('roam');
+}
+try {
+  scene = new LakeScene(choose('#scene'), {
+    audio,
+    onTarget: (position,focus)=>positionMarker(target,position,focus),
+    onAim: renderAim,
+    onSupportTarget: (position,focus)=>positionMarker(sideTarget,position,focus),
+    onSupport(progress,caption) {
+      if (progress === null) {
+        silenceGazeUntil = performance.now()+850;
+        performanceState(scene.state);
+      } else {
+        performanceState('support',progress,caption);
+      }
+    },
+    onNavigation: renderNavigation,
+    onMarkers: renderMarkers,
+    onEpisode: changeEpisode,
+    onLocate: locateSelected,
+    onLookMode: renderLook,
+    onMemory: renderMemory,
+    beforeEscape() {
+      if (dialog.open) return false;
+      if (navigationDialog.open) navigationDialog.close();
+      return true;
+    },
+    guideMode,
+    onPerformance(state, fraction, phase) {
+      performanceState(state, fraction, phase);
+      if (state === 'complete' && episode) {
+        visited.add(episode.id);
+        renderChapter();
+      }
+    },
+    gazeEnabled: () => !dialog.open && !navigationDialog.open && performance.now() >= silenceGazeUntil,
+    controlsEnabled: () => !dialog.open && !navigationDialog.open,
+    reduced,
+  });
+  if (import.meta.env.DEV) {
+    Object.defineProperty(window, '__westLakeScene', { value: scene });
+    const applyDevCam = () => {
+      const raw = new URLSearchParams(location.search).get('cam');
+      if (!raw || !scene.world) return;
+      const values = raw.split(',').map(Number);
+      if (values.length < 6 || values.some(Number.isNaN)) return;
+      const [x, yM, z, tx, tyM, tz] = values;
+      scene.stopTravel();
+      scene.camera.position.set(x, meters(yM), z);
+      scene.pointCamera({ x: tx, y: meters(tyM), z: tz });
+      scene.updateView();
+      scene.reportNavigation();
+      const mapBody = choose('#map-body');
+      if (mapBody && !mapBody.hidden) choose('#map')?.click();
+    };
+    let frames = 0, last = performance.now();
+    const tickPerf = now => {
+      frames++;
+      if (now - last >= 500) {
+        const fps = Math.round(frames * 1000 / (now - last));
+        const info = scene.renderer.info.render;
+        theater.dataset.perf = `${fps} FPS · ${info.calls} calls · ${Math.round(info.triangles / 1000)}k tris`;
+        const tag = choose('#witness-mode');
+        if (tag && new URLSearchParams(location.search).has('perf')) tag.textContent = theater.dataset.perf;
+        frames = 0; last = now;
+      }
+      requestAnimationFrame(tickPerf);
+    };
+    requestAnimationFrame(tickPerf);
+    scene.start(chapters[startIndex]).then(applyDevCam).catch(showFallback);
+  } else {
+    scene.start(chapters[startIndex]).catch(showFallback);
+  }
+} catch (error) {
+  showFallback(error);
+}
+
+chapterButtons.forEach(button => button.addEventListener('click', () => travel(Number(button.dataset.index))));
+for (const [id,label] of actorLabels) label.addEventListener('click',()=>scene?.interactLocal(id));
+worldMarkers.forEach(button => button.addEventListener('click', () => {
+  const {destination,kind}=button.dataset;
+  if (kind==='sight') {
+    scene?.goToSite(destination);
+    scene?.resumeRoute();
+  } else travel(chapterIndex(destination));
+}));
+document.querySelectorAll('.guide-modes button').forEach(button=>button.addEventListener('click',()=>{
+  selectGuide(button.dataset.mode);
+  if (navigationDialog.open) renderGuideDialog();
+}));
+choose('#open-navigation').addEventListener('click',()=>openNavigation(guideMode==='sights'?navigation?.scenicContext?.id:chapters[selected].id));
+choose('#close-navigation').addEventListener('click',()=>navigationDialog.close());
+navigationDialog.addEventListener('click',event=>{
+  if (event.target===navigationDialog) navigationDialog.close();
+});
+choose('#navigation-list').addEventListener('click',event=>{
+  const item=event.target.closest('[data-guide-entry]');
+  if (!item) return;
+  guideSelection=item.dataset.guideEntry;
+  const active=choose('#navigation-list [aria-current]');
+  active?.removeAttribute('aria-current');
+  item.setAttribute('aria-current','true');
+  renderGuideDetail();
+});
+choose('#navigation-detail').addEventListener('click',event=>{
+  const action=event.target.closest('[data-guide-action]')?.dataset.guideAction;
+  if (!action || !scene) return;
+  const entry=guideCatalog().find(item=>item.id===guideSelection);
+  navigationDialog.close();
+  if (guideMode==='sights') scene.goToSite(entry.id,action==='frame');
+  else if (action==='frame') scene.locate(chapters[chapterIndex(entry.id)]);
+  else travel(chapterIndex(entry.id));
+  if (action==='route') scene.resumeRoute();
+  scene.container.focus({preventScroll:true});
+});
+choose('#cancel-route').addEventListener('click',()=>scene?.stopTravel());
+choose('#scenic-memory button').addEventListener('click',()=>openNavigation(choose('#scenic-memory').dataset.site));
+nearby.addEventListener('click', event => {
+  if (event.target.matches('[data-near]')) travel(chapterIndex(event.target.dataset.near));
+});
+choose('#prev').addEventListener('click', () => travel(selected - 1));
+choose('#next').addEventListener('click', () => travel(selected + 1));
+addEventListener('hashchange', () => travel(chapterIndex(hashId())));
+choose('.identity').addEventListener('click', event => {
+  if (!scene) return;
+  event.preventDefault();
+  scene.stopTravel();
+  scene.leave();
+  scene.container.focus({ preventScroll: true });
+});
+choose('#sources').addEventListener('click', () => openNotes('chapter'));
+choose('#terms').addEventListener('click', () => openNotes('all'));
+choose('#guide').addEventListener('click', () => openNotes('guide'));
+choose('#close').addEventListener('click', () => dialog.close());
+dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+dialog.addEventListener('close', () => { silenceGazeUntil = performance.now() + 600; });
+target.addEventListener('click', () => scene?.play());
+sideTarget.addEventListener('click',()=>scene?.playSupport());
+sidePlay.addEventListener('click',()=>{
+  scene?.container.focus({preventScroll:true});
+  scene?.playSupport(true);
+});
+play.addEventListener('click', () => {
+  if (episode) scene?.play();
+  else if (navigation?.destination) scene?.stopTravel();
+  else travel(selected);
+});
+choose('#locate').addEventListener('click', locateSelected);
+choose('#overview').addEventListener('click', () => {
+  if (scene) {
+    scene.overview();
+    scene.container.focus({ preventScroll: true });
+  }
+});
+choose('#flight').addEventListener('click', () => {
+  if (scene?.lookMode === 'idle' || scene?.lookMode==='cursor') scene.beginLook();
+  else scene?.endLook();
+});
+choose('#present').addEventListener('click', () => {
+  scene?.leave();
+  scene?.container.focus({ preventScroll: true });
+});
+document.querySelectorAll('[data-move]').forEach(button => {
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !scene) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    scene.moveKey(button.dataset.move, true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(type, () => scene?.moveKey(button.dataset.move, false));
+  }
+});
+choose('#map').addEventListener('click', () => {
+  const map = choose('#map-body');
+  map.hidden = !map.hidden;
+  choose('#map').setAttribute('aria-expanded', String(!map.hidden));
+  theater.dataset.minimap=String(!map.hidden);
+  if (!map.hidden) {
+    drawMap();
+  }
+});
+choose('#lake-map').addEventListener('click',event=>{
+  const canvas=event.currentTarget;
+  const bounds=canvas.getBoundingClientRect();
+  const x=(event.clientX-bounds.left)*canvas.width/bounds.width;
+  const y=(event.clientY-bounds.top)*canvas.height/bounds.height;
+  const prefer=mapPins.filter(pin=>pin.mode===guideMode && Math.hypot(x-pin.x,y-pin.y)<11);
+  const pins=prefer.length ? prefer : mapPins.filter(pin=>Math.hypot(x-pin.x,y-pin.y)<11);
+  const pin=pins.sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y))[0];
+  if (!pin) return;
+  selectGuide(pin.mode);
+  openNavigation(pin.id);
+});
+const fullscreen = choose('#fullscreen');
+fullscreen.hidden = !document.fullscreenEnabled;
+fullscreen.addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(error => console.warn(error));
+  else theater.requestFullscreen().catch(error => console.warn(error));
+});
+document.addEventListener('fullscreenchange', () => {
+  const active = Boolean(document.fullscreenElement);
+  fullscreen.setAttribute('aria-pressed', String(active));
+  fullscreen.setAttribute('aria-label', active ? '退出全屏' : '全屏');
+  fullscreen.title = active ? '退出全屏' : '全屏';
+});
