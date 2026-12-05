@@ -413,6 +413,15 @@ nav { display: flex; align-items: center; gap: 25px; }
 .guide-modes { display:inline-flex; gap:3px; width:max-content; border:1px solid #bcb69e; padding:3px; background:#e9e2d1; }
 .guide-modes button { min-height:34px; padding:4px 12px; border:1px solid transparent; background:transparent; color:#314b41; }
 .guide-modes [aria-pressed="true"] { background:#35645a; border-color:#244c43; color:#fff5dc; }
+.style-modes { display:inline-flex; gap:3px; width:max-content; border:1px solid #b8ab92; padding:3px; background:#efe9daeb; }
+.style-modes button { min-height:34px; padding:4px 11px; border:1px solid transparent; background:transparent; color:#4f463b; font-family:var(--serif); font-weight:600; letter-spacing:.04em; }
+.style-modes [aria-pressed="true"] { background:#4b4036; border-color:#352c24; color:#faf4e8; }
+.theater[data-style="ink"] .lens {
+  background:
+    linear-gradient(90deg, #f6f0e49e 0%, #f5eee048 16%, transparent 44%),
+    linear-gradient(0deg, #3c342b28 0%, transparent 18%);
+  box-shadow: inset 0 0 64px #5e534314;
+}
 .guide-open { display:inline-flex; align-items:center; gap:7px; min-height:40px; margin-left:auto; padding:5px 13px;
   border:1px solid #6b7965; background:#f4ecda; color:#233f36; }
 .guide-open svg { width:17px; height:17px; }
@@ -545,8 +554,8 @@ dialog::backdrop { background: #192c24ae; }
   .screen-controls svg { width: 15px; height: 15px; }
   .map-panel { right: 8px; bottom: 8px; width:140px; }
   .theater[data-minimap="true"] .screen-controls { bottom:197px; }
-  .guide-bar { left:10px; top:45px; gap:6px; }
-  .guide-modes button { min-height:29px; padding-inline:6px; }
+  .guide-bar { left:10px; top:45px; gap:6px; flex-wrap:wrap; max-width:calc(100% - 20px); }
+  .guide-modes button, .style-modes button { min-height:29px; padding-inline:6px; font-size:.75rem; }
   .guide-open { min-height:37px; padding-inline:8px; }
   .theater .route-status { top:88px; }
   .scenic-memory { left:10px; bottom:58px; max-width:calc(100% - 163px); }

@@ -6,7 +6,10 @@ import { closedRing, historicBankDistance, historicBanks, historicShore, modernB
 import { modernWater } from './modern-survey.js';
 import { modernCompounds } from './modern-plans.js';
 import { modernSites, moonTerrace, poolTowers } from './modern-sites.js';
-import { scenicGuestsBySite } from './scenic-stories.js';
+import { scenicGuestsBySite, scenicStories } from './scenic-stories.js';
+import { createInkCalligraphy } from './ink-calligraphy.js';
+import { createInkMistSystem } from './ink-mist.js';
+import { createInkPostPipeline } from './ink-post.js';
 import { randomizer, removeTree, scenery } from './scenery.js';
 import { sceneTreeIndex } from './soundscape-trees.js';
 import { loadTerrain } from './terrain.js';
@@ -58,14 +61,14 @@ const up = new T.Vector3(0,1,0);
 
 function atmosphere() {
   const uniforms = { horizon:{value:new T.Color()}, upper:{value:new T.Color()}, drift:{value:0}, glow:{value:0},
-    moonlight:{value:0}, moonDir:{value:new T.Vector3()} };
+    moonlight:{value:0}, moonDir:{value:new T.Vector3()}, uInkMix:{value:0} };
   const material = new T.ShaderMaterial({
     uniforms,side:T.BackSide,depthWrite:false,depthTest:false,
     vertexShader:`varying vec3 vDir;
       void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`
       uniform vec3 horizon,upper;
-      uniform float drift,glow,moonlight;
+      uniform float drift,glow,moonlight,uInkMix;
       uniform vec3 moonDir;
       varying vec3 vDir;
       float pigment(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -82,8 +85,15 @@ function atmosphere() {
         float wisps=smoothstep(.42,.78,vapour)*smoothstep(.015,.15,altitude)*(1.-smoothstep(.44,.82,altitude));
         float light=pow(max(0.,dot(d,normalize(vec3(-.51,.18,.63)))),10.);
         paper=mix(paper,vec3(.92,.90,.84),wisps*.47 + light*.12);
+        if (uInkMix > .001) {
+          vec3 xuanSky = mix(vec3(.935,.905,.840), vec3(.975,.955,.908), smoothstep(-.03,.58,d.y));
+          float inkWisps = smoothstep(.34,.82,vapour)*smoothstep(.01,.18,altitude)*(1.-smoothstep(.38,.78,altitude));
+          xuanSky = mix(xuanSky, vec3(.82,.78,.71), inkWisps*.24);
+          xuanSky += vec3(.06,.05,.03)*light;
+          paper = mix(paper, xuanSky, uInkMix);
+        }
         float sunset=pow(max(0.,dot(d,normalize(vec3(-.91,.095,.25)))),11.);
-        paper=mix(paper,vec3(1.,.65,.42),sunset*glow*(1.-smoothstep(.07,.55,altitude)));
+        paper=mix(paper,vec3(1.,.65,.42),sunset*glow*(1.-smoothstep(.07,.55,altitude))*(1.-uInkMix*.45));
         float lunar=length(d-moonDir);
         vec3 night=mix(vec3(.14,.25,.35),vec3(.07,.12,.23),smoothstep(.0,.55,altitude));
         night+=vec3(.45,.46,.35)*(1.-smoothstep(.026,.16,lunar))*.56;
@@ -149,6 +159,7 @@ function water() {
       uMoonDir: {value:new T.Vector3()},
       uShore: {value:null},
       uShoreBounds: {value:null},
+      uInkMix: {value:0},
     },
     vertexShader: `
       varying vec3 vLake;
@@ -159,7 +170,7 @@ function water() {
       }
     `,
     fragmentShader: `
-      uniform float uTime,uMoonlight;
+      uniform float uTime,uMoonlight,uInkMix;
       uniform vec3 uEye;
       uniform vec3 uNear;
       uniform vec3 uFar;
@@ -193,6 +204,7 @@ function water() {
         vec2 slope=vec2(.012,.026)*crest.x+vec2(-.032,.014)*crest.y
           +vec2(.020,.027)*crest.z+vec2(-.023,.020)*crest.w;
         slope*=1.-wash*.62;
+        slope*=1.-uInkMix*.44;
         vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
         float facing=clamp(dot(view,normal),0.,1.);
         float fresnel=.024+.976*pow(1.-facing,5.);
@@ -202,10 +214,17 @@ function water() {
         sky=mix(sky,uFar*.88,(1.-smoothstep(.01,.19,reflectedHeight))*.65);
         float aerial=smoothstep(${meters(45)},${meters(2100)},range);
         vec3 color=mix(uNear,uFar,aerial*.69);
+        if (uInkMix > .001) {
+          vec3 inkNear = vec3(.53,.505,.455);
+          vec3 inkFar  = vec3(.885,.852,.790);
+          vec3 inkLake = mix(inkNear, inkFar, clamp(aerial*.82 + fresnel*.48, 0., 1.));
+          color = mix(color, inkLake, uInkMix*.86);
+        }
         float waterDetail=1.-smoothstep(${meters(105)},${meters(450)},range);
         color*=1.+dot(crest,vec4(.019,.014,.009,.008))*(.28+.72*waterDetail);
         if (shoal>0.) {
           vec3 sand=mix(uNear*vec3(1.30,1.10,.88),vec3(.48,.43,.25),.34);
+          sand=mix(sand,vec3(.56,.52,.44),uInkMix*.75);
           color=mix(color,sand,shoal*.62);
           float lap=sin(bank*23.+crest.x*.36-uTime*.92);
           float foam=smoothstep(.66,.99,lap)*smoothstep(-.60,.72,crest.y);
@@ -338,6 +357,13 @@ export class LakeScene {
     this.snow = snowfield();
     this.stage.add(this.sky.mesh,this.water.mesh,this.snow.mesh,this.ambient,this.light,this.light.target);
     this.snow.mesh.visible = false;
+    this.styleMode = handlers.styleMode === 'realistic' ? 'realistic' : 'ink';
+    this.inkTarget = this.styleMode === 'ink' ? 1 : 0;
+    this.inkWeight = this.inkTarget;
+    this.inkPost = createInkPostPipeline(this.renderer);
+    this.inkFogColor = new T.Color(0xf1ebe0);
+    this.inkSunColor = new T.Color(0xf7efe0);
+    this.inkGroundColor = new T.Color(0x9b907e);
     this.ray = new T.Raycaster();
     this.obstacles = new T.Raycaster();
     this.keys = new Set();
@@ -379,6 +405,8 @@ export class LakeScene {
   async start(chapter) {
     this.terrain = await loadTerrain(this.stage);
     this.terrainHeight = this.terrain.historic.heightAt;
+    this.inkMist = createInkMistSystem(this.terrain.modern.heightAt);
+    this.inkCalligraphy = createInkCalligraphy(this.terrain.modern.heightAt);
     this.lawn=lakesideLawn();
     this.stage.add(this.lawn.mesh);
     this.vegetationModes = new Map();
@@ -468,10 +496,26 @@ export class LakeScene {
     this.visibleGuide=[];
   }
 
+  setStyleMode(mode, instant = false) {
+    const next = mode === 'realistic' ? 'realistic' : 'ink';
+    this.styleMode = next;
+    this.inkTarget = next === 'ink' ? 1 : 0;
+    if (instant || this.handlers.reduced) {
+      this.inkWeight = this.inkTarget;
+      if (this.chapter) this.applyLakeLight();
+    }
+    this.handlers.onStyleMode?.(next);
+  }
+
+  getStyleMode() {
+    return this.styleMode;
+  }
+
   applyLakeLight() {
     const chapter=this.chapter;
     const scenic=this.modern ? scenicLight[this.focusedSite?.id] : null;
     const theme=this.modern ? {...lakeThemes.present,...scenic} : lakeThemes[chapter.theme];
+    const ink = this.inkWeight ?? 0;
     this.stage.fog.color.setHex(theme.fog);
     this.stage.fog.near = chapter.id === 'snow' ? meters(62) : meters(190);
     this.stage.fog.far = chapter.id === 'snow' ? 38 : theme.mist ? 105 : 132;
@@ -484,6 +528,18 @@ export class LakeScene {
     this.sky.uniforms.horizon.value.setHex(theme.fog).lerp(new T.Color(0xf8efda),.51);
     this.sky.uniforms.upper.value.setHex(theme.air);
     this.sky.uniforms.glow.value=theme.glow??0;
+    if (ink > 0.001) {
+      this.stage.fog.color.lerp(this.inkFogColor, ink * .92);
+      // Push linear scene fog back in ink mode so stratified mountain-waist mist controls depth layers
+      this.stage.fog.near = T.MathUtils.lerp(this.stage.fog.near, meters(480), ink);
+      this.stage.fog.far = T.MathUtils.lerp(this.stage.fog.far, chapter.id === 'snow' ? 115 : 265, ink);
+      this.light.color.lerp(this.inkSunColor, ink * .72);
+      this.ambient.groundColor.lerp(this.inkGroundColor, ink * .85);
+      this.sky.uniforms.horizon.value.lerp(this.inkFogColor, ink * .82);
+      this.sky.uniforms.upper.value.lerp(this.inkSunColor, ink * .88);
+    }
+    this.sky.uniforms.uInkMix.value = ink;
+    this.water.uniforms.uInkMix.value = ink;
     this.water.uniforms.uAir.value.copy(this.sky.uniforms.horizon.value);
     this.water.uniforms.uSky.value.copy(this.sky.uniforms.upper.value);
   }
@@ -564,6 +620,7 @@ export class LakeScene {
       this.applyLakeLight();
     }
     this.memory=null;
+    this.inkCalligraphy?.setActivePoem(null);
     this.handlers.onMemory(null);
   }
 
@@ -584,6 +641,17 @@ export class LakeScene {
     const resident=this.residents.get(guest.id);
     this.siteViewOrigin=this.camera.position.clone();
     this.memory={guest,resident,elapsed:0,effects:this.createScenicEffects(guest)};
+    const poemText = guest.source?.quote || scenicStories[guest.site]?.quote || guest.beats.at(-1)?.[1] || '';
+    if (poemText) {
+      const anchor = resident.mark;
+      this.inkCalligraphy?.setActivePoem({
+        text: poemText,
+        signature: guest.person,
+        seal: (guest.person || '西湖').slice(0, 2),
+        position: [anchor.x + meters(2.6), anchor.y + meters(4.6), anchor.z],
+        heightM: 7.4,
+      });
+    }
     this.handlers.onMemory(guest,guest.beats[0][1],0);
     this.reportNavigation();
   }
@@ -674,6 +742,19 @@ export class LakeScene {
     this.aimAt = -Infinity;
     this.elapsed = 0;
     this.actor.update(0,this.clock,this.handlers.reduced,this.camera);
+    const chapterPoem = chapter.quote || (chapter.id !== 'today' ? chapter.voice : '');
+    if (chapterPoem) {
+      const anchor = this.actor.mark;
+      this.inkCalligraphy?.setActivePoem({
+        text: chapterPoem,
+        signature: chapter.person,
+        seal: (chapter.person || '西湖').slice(0, 2),
+        position: [anchor.x + meters(3.4), anchor.y + meters(6.4), anchor.z],
+        heightM: 8.8,
+      });
+    } else {
+      this.inkCalligraphy?.setActivePoem(null);
+    }
     if (frameActor) this.frameActor();
     else this.clearCameraPosition();
     this.updateView();
@@ -822,6 +903,7 @@ export class LakeScene {
     this.actor?.setPropsVisible(false);
     this.actor = null;
     this.episode = null;
+    this.inkCalligraphy?.setActivePoem(null);
     this.loadWorld(this.present);
     if (siteReturn) {
       this.focusedSite=this.world.sites.get(siteReturn.id);
@@ -1050,6 +1132,8 @@ export class LakeScene {
         this.overview();
       } else if (!event.repeat && event.code === 'KeyG') {
         this.interact(true);
+      } else if (!event.repeat && event.code === 'KeyI') {
+        this.setStyleMode(this.styleMode === 'ink' ? 'realistic' : 'ink');
       } else {
         return;
       }
@@ -1569,7 +1653,28 @@ export class LakeScene {
     this.world.animate(this.handlers.reduced ? 0 : this.clock,this.camera.position,this.handlers.reduced);
     this.wildlife.update(this.clock,this.camera.position);
     this.updateLocalShadow();
-    this.renderer.render(this.stage, this.camera);
+    if (Math.abs(this.inkTarget - this.inkWeight) > 0.001) {
+      const step = this.handlers.reduced ? 1 : Math.min(1, dt * 1.45);
+      this.inkWeight = Math.abs(this.inkTarget - this.inkWeight) <= step
+        ? this.inkTarget : this.inkWeight + Math.sign(this.inkTarget - this.inkWeight) * step;
+      this.applyLakeLight();
+    }
+    const effectTime = this.handlers.reduced ? 0 : this.clock;
+    const activePoemProgress = this.memory
+      ? this.memory.elapsed / Math.max(0.1, this.memory.resident.duration)
+      : this.state === 'playing' && this.actor
+        ? this.elapsed / Math.max(0.1, this.actor.duration)
+        : 1;
+    this.inkMist?.update(effectTime, this.camera.position, this.inkWeight);
+    this.inkCalligraphy?.update(effectTime, this.camera, this.inkWeight, activePoemProgress);
+    const mistDensity = this.chapter.id === 'snow' ? 1.18 : this.focusedSite?.id === 'peaks' ? 1.24 : 1.0;
+    this.inkPost.render(this.stage, this.camera, {
+      inkMix: this.inkWeight,
+      time: effectTime,
+      mistSystem: this.inkMist,
+      calligraphySystem: this.inkCalligraphy,
+      mistDensity,
+    });
     this.projectNavigationMarkers();
     const budget = this.frameBudget;
     if (interval > 0 && !document.hidden) {

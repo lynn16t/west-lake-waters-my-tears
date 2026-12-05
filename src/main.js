@@ -42,6 +42,10 @@ let silenceGazeUntil = 0;
 let guideMode=chapters[startIndex].id==='today'?'sights':'people';
 let guideSelection=null;
 let scenicPlayback=null;
+const requestedStyle = new URLSearchParams(location.search).get('style');
+let styleMode = requestedStyle === 'realistic' || requestedStyle === 'ink'
+  ? requestedStyle
+  : (localStorage.getItem('west-lake-style') === 'realistic' ? 'realistic' : 'ink');
 const visited = new Set();
 
 app.innerHTML = `
@@ -75,6 +79,10 @@ app.innerHTML = `
         <div class="guide-modes" role="group" aria-label="视野引导">
           <button type="button" data-mode="sights" aria-pressed="false">西湖十景</button>
           <button type="button" data-mode="people" aria-pressed="false">历史人物</button>
+        </div>
+        <div class="style-modes" role="group" aria-label="画面画风">
+          <button type="button" data-style="ink" aria-pressed="true" title="水墨烟岚画风（快捷键 I）">水墨烟岚</button>
+          <button type="button" data-style="realistic" aria-pressed="false" title="实景 3D 画风（快捷键 I）">实景 3D</button>
         </div>
         <button class="guide-open" id="open-navigation" type="button" aria-haspopup="dialog">${icon('compass')}导航</button>
       </nav>
@@ -405,6 +413,14 @@ function selectGuide(mode) {
   scene?.setGuideMode(mode);
 }
 
+function renderStyleMode(mode) {
+  styleMode = mode === 'realistic' ? 'realistic' : 'ink';
+  theater.dataset.style = styleMode;
+  document.querySelectorAll('.style-modes button').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.style === styleMode));
+  });
+}
+
 function guideCatalog() {
   if (guideMode==='sights') return modernSites;
   return chapters.filter(entry=>entry.id!=='today');
@@ -537,6 +553,7 @@ function openNotes(mode) {
         <div><dt>控制视角</dt><dd>点击画面后移动鼠标转头。右键停在当前镜头并释放鼠标，按 Esc 返回飞行。WASD 飞行，空格上升，C 下降，Shift 加速。也可用 Q、E 转向。触屏可用屏幕按键。</dd></div>
         <div><dt>导航与小地图</dt><dd>在场景左上切换「西湖十景」或「历史人物」。从「导航」或右下小地图选择目的地。十景的常驻角色在各自的地点，近距离注视即可开演。</dd></div>
         <div><dt>取景</dt><dd>按 F 或点「定位人物」，从视线通畅的位置观察所选人物。按 R 或点「高空总览」，从高处查看当前年代的湖面和山势。</dd></div>
+        <div><dt>画风切换</dt><dd>点击左上「水墨烟岚 / 实景 3D」或按 I 键，在宋元水墨烟岚与实景三维湖山之间平滑切换，两者完整保留。</dd></div>
         <div><dt>展演与支线</dt><dd>准星认出人物时会显示名字。可继续注视、点击左键，或按 G 与视野内的近处人物互动。也可点击人物印记或场景右侧的支线按钮。苏堤展演会拉高镜头，移动鼠标或按飞行键即可接管。</dd></div>
       </dl>`;
   } else if (all) {
@@ -641,6 +658,7 @@ function drawMap() {
 }
 
 selectGuide(guideMode);
+renderStyleMode(styleMode);
 renderChapter();
 revealSelectedChapter();
 addEventListener('resize', revealSelectedChapter);
@@ -672,6 +690,11 @@ try {
     onLocate: locateSelected,
     onLookMode: renderLook,
     onMemory: renderMemory,
+    styleMode,
+    onStyleMode(mode) {
+      renderStyleMode(mode);
+      try { localStorage.setItem('west-lake-style', mode); } catch {}
+    },
     beforeEscape() {
       if (dialog.open) return false;
       if (navigationDialog.open) navigationDialog.close();
@@ -710,7 +733,7 @@ try {
       frames++;
       if (now - last >= 500) {
         const fps = Math.round(frames * 1000 / (now - last));
-        const info = scene.renderer.info.render;
+        const info = scene.inkPost?.lastStats?.calls ? scene.inkPost.lastStats : scene.renderer.info.render;
         theater.dataset.perf = `${fps} FPS · ${info.calls} calls · ${Math.round(info.triangles / 1000)}k tris`;
         const tag = choose('#witness-mode');
         if (tag && new URLSearchParams(location.search).has('perf')) tag.textContent = theater.dataset.perf;
@@ -739,6 +762,12 @@ worldMarkers.forEach(button => button.addEventListener('click', () => {
 document.querySelectorAll('.guide-modes button').forEach(button=>button.addEventListener('click',()=>{
   selectGuide(button.dataset.mode);
   if (navigationDialog.open) renderGuideDialog();
+}));
+document.querySelectorAll('.style-modes button').forEach(button=>button.addEventListener('click',()=>{
+  const next = button.dataset.style;
+  renderStyleMode(next);
+  try { localStorage.setItem('west-lake-style', next); } catch {}
+  scene?.setStyleMode(next);
 }));
 choose('#open-navigation').addEventListener('click',()=>openNavigation(guideMode==='sights'?navigation?.scenicContext?.id:chapters[selected].id));
 choose('#close-navigation').addEventListener('click',()=>navigationDialog.close());
