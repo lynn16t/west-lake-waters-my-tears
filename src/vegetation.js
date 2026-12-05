@@ -1,91 +1,239 @@
 import * as T from 'three';
 import { trunkBounds } from './building-collision.js';
-import { createInkTree, finishPlantBatch, inkBounds, inkCanopyBounds, inkGeometry, inkMaterial,
-  setInkSeason, updateInkLOD, updateTreeLOD } from './ink-flora.js';
+import {
+  createInkTree, finishPlantBatch, inkBounds, inkCanopyBounds, inkGeometry, inkMaterial,
+  setInkSeason, updateInkLOD, updateTreeLOD,
+} from './ink-flora.js';
 import { isEzWoodland } from './ez-woodland.js';
+import { isNativeUnderstory, nativeUnderstorySpecies, understoryMaterial } from './native-understory.js';
 import { chapters, geography } from './history.js';
 import { historicBankDistance } from './lake-layout.js';
-import { coast, lineDistance, meters } from './world.js';
+import { coast, lineDistance, meters, metersPerUnit } from './world.js';
 import { randomizer } from './scenery.js';
 
 const tileSize = 5;
 const distantTileSpan = 5;
-const fits = (x,z,[cx,cz],radius) => (x-cx)**2 + (z-cz)**2 < meters(radius)**2;
+const fits = (x, z, [cx, cz], radius) => (x - cx) ** 2 + (z - cz) ** 2 < meters(radius) ** 2;
+
+const FERN_KINDS = ['fernCyrtomium', 'fernWoodwardia', 'fernBracken'];
+const isFern = kind => kind === 'fernCyrtomium' || kind === 'fernWoodwardia' || kind === 'fernBracken';
+const isUnderstoryShrub = kind => kind === 'shrubAzalea' || kind === 'shrubShore';
+const isHerbOrReed = kind => kind === 'grass' || kind === 'reed' || kind === 'herbOphiopogon';
 
 function paint(geometry, shade, variation = .14) {
   const positions = geometry.attributes.position;
   const colors = new Float32Array(positions.count * 3);
   for (let i = 0; i < positions.count; i++) {
-    const [x,y,z] = [positions.getX(i), positions.getY(i), positions.getZ(i)];
+    const [x, y, z] = [positions.getX(i), positions.getY(i), positions.getZ(i)];
     const value = shade + variation * (.55 * (y - .3) + .45 * Math.sin(x * 24 + z * 28));
-    colors.set([value,value,value], i * 3);
+    colors.set([value, value, value], i * 3);
   }
-  geometry.setAttribute('color', new T.BufferAttribute(colors,3));
+  geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
   return geometry;
 }
 
-export function vegetation(heightAt,{shore=coast,waterAt=(x,z)=>historicBankDistance(x,z)<0} = {}) {
+export function vegetation(
+  heightAt,
+  {
+    shore = coast,
+    waterAt = (x, z) => historicBankDistance(x, z) < 0,
+    bankDistance = historicBankDistance,
+  } = {},
+) {
   const root = new T.Group();
   const ground = new Map();
   const rng = randomizer(8503);
   const dummy = new T.Object3D();
   const tint = new T.Color();
-  const models = Object.fromEntries(['grass','reed']
-    .map(kind=>[kind,[0,1,2].map(detail=>inkGeometry(kind,detail))]));
-  const rock=new T.DodecahedronGeometry(.62,0).rotateY(.37).rotateZ(.14)
-    .scale(1.20,.52,.89).translate(0,.055,0);
+  const models = Object.fromEntries(
+    ['grass', 'reed', ...nativeUnderstorySpecies]
+      .map(kind => [kind, [0, 1, 2].map(detail => inkGeometry(kind, detail))]),
+  );
+  const rock = new T.DodecahedronGeometry(.62, 0).rotateY(.37).rotateZ(.14)
+    .scale(1.20, .52, .89).translate(0, .055, 0);
   rock.computeBoundingBox();
-  models.stone = [paint(rock,.86)];
-  const stoneMaterial = new T.MeshLambertMaterial({color:0x8b8a74,vertexColors:true});
-  const clearings = chapters.map(({position:[x,,z]}) => [x,z]);
-  function add(kind,x,y,z,height,width = 1) {
+  models.stone = [paint(rock, .86)];
+  const stoneMaterial = new T.MeshLambertMaterial({ color: 0x8b8a74, vertexColors: true });
+  const clearings = chapters.map(({ position: [x, , z] }) => [x, z]);
+
+  // Compute exact outward angle toward nearest open lake water using -grad(bankDistance)
+  // so hydrophilic shoreline trees & shrubs lean gracefully over the water.
+  const gradEps = meters(3.5);
+  const waterAngle = (x, z) => {
+    const gx = bankDistance(x + gradEps, z) - bankDistance(x - gradEps, z);
+    const gz = bankDistance(x, z + gradEps) - bankDistance(x, z - gradEps);
+    if (gx * gx + gz * gz < 1e-10) return rng() * Math.PI * 2;
+    return Math.atan2(-gx, -gz);
+  };
+
+  function add(kind, x, y, z, height, width = 1, angle = rng() * Math.PI * 2) {
     const tx = Math.floor(x / tileSize), tz = Math.floor(z / tileSize);
     const key = `${tx},${tz}`;
-    if (!ground.has(key)) ground.set(key,{tx,tz,patches:new Map()});
+    if (!ground.has(key)) ground.set(key, { tx, tz, patches: new Map() });
     const { patches } = ground.get(key);
-    if (!patches.has(kind)) patches.set(kind,[]);
-    patches.get(kind).push({x,y,z,height,width,angle:rng()*Math.PI*2,wash:.81+rng()*.19});
+    if (!patches.has(kind)) patches.set(kind, []);
+    patches.get(kind).push({ x, y, z, height, width, angle, wash: .81 + rng() * .19 });
   }
 
-  // Consolidate regional hill forest into 2 core ez-tree archetypes (broadleaf camphor + evergreen pine)
-  // with per-instance color/size variation: slashes draw calls by 50% while keeping wall-to-wall lush forests!
-  const pickSpecies = (patch, inland, r) => ((patch + inland * .52) > .38 && r > .42) ? 'ezPine' : 'ezCamphor';
+  const blocked = (x, z, leifengRadius = 22) =>
+    fits(x, z, geography.leifeng, leifengRadius) ||
+    fits(x, z, geography.baochu, 11) ||
+    clearings.some(place => fits(x, z, place, 11));
+
+  // Scatter cohesive Chinese subtropical forest floor drifts:
+  // multi-species ferns (贯众/狗脊蕨/芒萁), evergreen shrubs (杜鹃/茶梅), and lush herbs (麦冬/沿阶草)
+  const scatterWoodlandFloor = (x, z, y, moist, countScale = 1) => {
+    const clumps = Math.max(2, Math.round((3.4 + rng() * 3.2) * countScale));
+    for (let i = 0; i < clumps; i++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = meters(1.1 + rng() * 5.2);
+      const fx = x + Math.cos(ang) * dist;
+      const fz = z + Math.sin(ang) * dist;
+      const fy = heightAt(fx, fz);
+      if (fy < meters(.22) || waterAt(fx, fz) || blocked(fx, fz, 19)) continue;
+      const r = rng();
+      if (r < .24) {
+        add('shrubAzalea', fx, fy - meters(.04), fz, meters(.95 + rng() * 1.25), 1.08 + rng() * .42);
+      } else if (r < .78) {
+        // Plant rich multi-species fern colonies across shady & moist slopes
+        const fPick = rng();
+        const fKind = moist && fPick < .46 ? 'fernWoodwardia'
+          : fPick < .42 ? 'fernCyrtomium'
+            : fPick < .74 ? 'fernWoodwardia' : 'fernBracken';
+        const fHeight = fKind === 'fernWoodwardia'
+          ? meters(.78 + rng() * .68)
+          : fKind === 'fernBracken' ? meters(.58 + rng() * .56) : meters(.50 + rng() * .48);
+        add(fKind, fx, fy - meters(.02), fz, fHeight, .92 + rng() * .34);
+        if (rng() < .58) {
+          const sx = fx + meters((rng() - .5) * 1.9), sz = fz + meters((rng() - .5) * 1.9);
+          const sy = heightAt(sx, sz);
+          if (sy > meters(.20) && !waterAt(sx, sz)) {
+            const subKind = FERN_KINDS[Math.floor(rng() * 3)];
+            add(subKind, sx, sy - meters(.02), sz, fHeight * (.64 + rng() * .36), .88 + rng() * .30);
+          }
+        }
+      } else {
+        add('herbOphiopogon', fx, fy - meters(.02), fz, meters(.34 + rng() * .34), 1.08 + rng() * .36);
+      }
+    }
+  };
+
+  // Multi-species staggered West Lake forest canopy:
+  //  - Waterfront (<20m from bank): leaning 枫杨 / 垂柳 + tall 水杉 spires + warm 鸡爪槭 + 滨水灌丛 skirt
+  //  - Inner hills: staggered 香樟 domes + emergent 水杉/马尾松 spires + warm 鸡爪槭 + compact 桂花 understory
+  //  - Outer mountain belt: 3-species staggered mix (香樟 / 马尾松 / 鸡爪槭) keeping distant super-batches ultra-lean
+  const pickOuterSpecies = (patch, inland, r) => {
+    if ((patch + inland * .55) > .34 && r > .40) return 'ezPine';
+    if (r < .20) return 'ezMaple';
+    return 'ezCamphor';
+  };
+
+  const pickInnerTree = (y, inland, patch, bankM) => {
+    const r = rng();
+    // Hydrophilic waterfront belt: trees lean out over the lake with fuller, rounder low-draping lakeside crowns
+    if (bankM > .6 && bankM < 20 && y < meters(6.5)) {
+      if (r < .42) return { kind: 'ezShorePterocarya', h: 9.8 + rng() * 5.8, w: 1.04 + rng() * .28, lean: true };
+      if (r < .72) return { kind: 'ezShoreWillow', h: 8.2 + rng() * 4.8, w: 1.00 + rng() * .26, lean: true };
+      if (r < .86) return { kind: 'ezMetasequoia', h: 15.8 + rng() * 8.2, w: .88 + rng() * .22, lean: false };
+      return { kind: 'ezMaple', h: 6.4 + rng() * 4.4, w: 1.06 + rng() * .26, lean: false };
+    }
+    // Mountain ridge & upper slope: emergent 马尾松 + billowing 香樟 + warm 鸡爪槭 + mid-low 桂花
+    if (y > meters(17)) {
+      if (r < .30 || (patch > .32 && r < .48)) return { kind: 'ezPine', h: 14.5 + rng() * 8.2, w: .84 + rng() * .24, lean: false };
+      if (r < .68) return { kind: 'ezCamphor', h: 11.5 + rng() * 8.2, w: .96 + rng() * .32, lean: false };
+      if (r < .86) return { kind: 'ezMaple', h: 6.8 + rng() * 5.2, w: 1.04 + rng() * .26, lean: false };
+      return { kind: 'ezOsmanthus', h: 4.2 + rng() * 3.4, w: 1.04 + rng() * .28, lean: false };
+    }
+    // Lower hillside & scenic valleys (Xizhao/Leifeng, Gushan, Huagang, Quyuan, Nanping foot):
+    // Dramatic height staggering matching real Hangzhou West Lake skyline!
+    if (r < .14) return { kind: 'ezMetasequoia', h: 16.5 + rng() * 8.5, w: .86 + rng() * .22, lean: false };
+    if (r < .24 && patch > .12) return { kind: 'ezPine', h: 14.2 + rng() * 7.5, w: .84 + rng() * .24, lean: false };
+    if (r < .60) return { kind: 'ezCamphor', h: 11.2 + rng() * 8.4, w: .96 + rng() * .32, lean: false };
+    if (r < .80) return { kind: 'ezMaple', h: 6.6 + rng() * 5.6, w: 1.04 + rng() * .26, lean: false };
+    return { kind: 'ezOsmanthus', h: 4.0 + rng() * 3.4, w: 1.04 + rng() * .28, lean: false };
+  };
+
   const tryAddTree = (x, z, outer = false) => {
     const y = heightAt(x, z);
-    if (y < meters(outer ? 1.8 : .55) || waterAt(x, z)) return false;
-    if (fits(x, z, geography.leifeng, 22) || fits(x, z, geography.baochu, 11) || clearings.some(place => fits(x, z, place, 11))) return false;
+    if (y < meters(outer ? 1.8 : .42) || waterAt(x, z)) return false;
+    if (blocked(x, z, 22)) return false;
     const slope = Math.max(Math.abs(heightAt(x + meters(10), z) - y), Math.abs(heightAt(x, z + meters(10)) - y)) / meters(10);
     if (slope >= .98) return false;
     const inland = T.MathUtils.smoothstep(y, meters(3.5), meters(42));
     const patch = Math.sin(x * .65 + z * .3) * .42 + Math.cos(z * .65 - x * .28) * .33 + Math.sin(x * 1.5 + z * 1.28) * .25;
-    const urbanEast = x > 18 && z < 22 ? .42 : 1;
-    const density = Math.min(1, (.74 + inland * .26 + patch * .22) * urbanEast);
-    if (rng() < density) {
-      const kind = pickSpecies(patch, inland, rng());
-      const isConifer = kind === 'ezPine';
-      const baseH = outer
-        ? (isConifer ? 14.5 + rng() * 9.5 : 13.0 + rng() * 9.0)
-        : (isConifer ? 10.0 + rng() * 7.8 : 9.2 + rng() * 7.8);
-      const width = outer
-        ? (isConifer ? .92 + rng() * .28 : 1.08 + rng() * .34)
-        : (isConifer ? .82 + rng() * .24 : .94 + rng() * .32);
+    const urbanEast = x > 18 && z < 22 ? .44 : 1;
+    const density = Math.min(1, (.76 + inland * .24 + patch * .22) * urbanEast);
+    if (rng() >= density) return false;
+
+    if (outer) {
+      const kind = pickOuterSpecies(patch, inland, rng());
+      const baseH = kind === 'ezPine'
+        ? 15.0 + rng() * 10.0
+        : kind === 'ezMaple' ? 9.5 + rng() * 6.5 : 13.0 + rng() * 9.5;
+      const width = kind === 'ezPine' ? .90 + rng() * .28 : 1.06 + rng() * .34;
       add(kind, x, y - meters(.28), z, meters(baseH), width);
-      // Companion tree for dense interlocking West Lake hill forest (Images 1, 2, 3)
-      if (!outer && density > .55 && slope < .82 && rng() < .62) {
-        const ang = rng() * Math.PI * 2;
-        const dist = meters(5.2 + rng() * 3.8);
-        const cx = x + Math.cos(ang) * dist, cz = z + Math.sin(ang) * dist;
-        const cy = heightAt(cx, cz);
-        if (cy >= meters(.55) && !waterAt(cx, cz) &&
-          !fits(cx, cz, geography.leifeng, 23) && !fits(cx, cz, geography.baochu, 11) &&
-          !clearings.some(place => fits(cx, cz, place, 11))) {
-          const cKind = pickSpecies(patch + .15, inland, rng());
-          add(cKind, cx, cy - meters(.26), cz, meters(baseH * (.68 + rng() * .34)), width * (.88 + rng() * .24));
-        }
-      }
       return true;
     }
-    return false;
+
+    const bankM = bankDistance(x, z) * metersPerUnit;
+    const pick = pickInnerTree(y, inland, patch, bankM);
+    const lakeYaw = pick.lean ? waterAngle(x, z) + (rng() - .5) * .42 : rng() * Math.PI * 2;
+    add(pick.kind, x, y - meters(.26), z, meters(pick.h), pick.w, lakeYaw);
+
+    // Along the immediate lakeshore, tuck asymmetrical lakeside shrubs beneath leaning trunks so zero bare sticks show!
+    if (bankM > .4 && bankM < 18 && y < meters(5.2) && rng() < .86) {
+      const yaw = waterAngle(x, z);
+      const count = rng() < .52 ? 2 : 1;
+      for (let s = 0; s < count; s++) {
+        const sideAng = yaw + (s === 0 ? (rng() - .5) * .7 : (rng() < .5 ? 1.15 : -1.15));
+        const dist = meters(1.3 + rng() * 2.4);
+        const sx = x + Math.sin(sideAng) * dist;
+        const sz = z + Math.cos(sideAng) * dist;
+        const sy = heightAt(sx, sz);
+        if (sy > meters(.16) && !waterAt(sx, sz)) {
+          add('shrubShore', sx, sy - meters(.05), sz, meters(1.15 + rng() * 1.15), 1.18 + rng() * .42, yaw + (rng() - .5) * .45);
+        }
+      }
+    }
+
+    // Contrasting-height companion tree creates an authentic undulating West Lake multi-tier canopy!
+    if (density > .52 && slope < .84 && rng() < .66) {
+      const ang = rng() * Math.PI * 2;
+      const dist = meters(4.8 + rng() * 4.0);
+      const cx = x + Math.cos(ang) * dist, cz = z + Math.sin(ang) * dist;
+      const cy = heightAt(cx, cz);
+      if (cy >= meters(.42) && !waterAt(cx, cz) && !blocked(cx, cz, 23)) {
+        const cBankM = bankDistance(cx, cz) * metersPerUnit;
+        let cKind, cH, cW, cYaw;
+        if (cBankM > .5 && cBankM < 17 && cy < meters(5.8)) {
+          cKind = rng() < .54 ? 'ezShoreWillow' : 'ezShorePterocarya';
+          cH = 7.2 + rng() * 4.8;
+          cW = 1.0 + rng() * .26;
+          cYaw = waterAngle(cx, cz) + (rng() - .5) * .42;
+        } else if (pick.h >= 12.5) {
+          // Pair tall emergent/canopy tree with lower understory 桂花 or warm 鸡爪槭
+          const low = rng() < .54;
+          cKind = low ? 'ezOsmanthus' : 'ezMaple';
+          cH = low ? 3.8 + rng() * 3.4 : 6.4 + rng() * 4.8;
+          cW = 1.04 + rng() * .28;
+          cYaw = rng() * Math.PI * 2;
+        } else {
+          // Pair lower/mid tree with tall emergent 水杉, 马尾松 or broad 香樟
+          const r2 = rng();
+          cKind = r2 < .28 ? (cy > meters(14) ? 'ezPine' : 'ezMetasequoia') : 'ezCamphor';
+          cH = cKind === 'ezMetasequoia' ? 16.0 + rng() * 8.0 : cKind === 'ezPine' ? 14.5 + rng() * 7.2 : 12.5 + rng() * 7.5;
+          cW = cKind === 'ezCamphor' ? .96 + rng() * .30 : .86 + rng() * .22;
+          cYaw = rng() * Math.PI * 2;
+        }
+        add(cKind, cx, cy - meters(.24), cz, meters(cH), cW, cYaw);
+      }
+    }
+
+    // Native woodland ferns, shrubs, and herbs thriving beneath inner hillside canopies
+    if (slope < .86 && rng() < .82) {
+      scatterWoodlandFloor(x, z, y, bankM < 28 || y < meters(16), slope > .22 ? 1.25 : 1.0);
+    }
+    return true;
   };
 
   // Pass 1: Dense interlocking inner scenic basin (Gushan, Xizhao/Leifeng, Nanping, Baoshi, Xiaoying, Huagang, Quyuan, Guozhuang)
@@ -95,14 +243,23 @@ export function vegetation(heightAt,{shore=coast,waterAt=(x,z)=>historicBankDist
       const x = a + rng() * innerStep, z = b + rng() * innerStep;
       if (!tryAddTree(x, z, false)) {
         const y = heightAt(x, z);
-        if (y >= meters(1.2) && !waterAt(x, z) && rng() < .26) {
-          add('shrub', x, y - meters(.04), z, meters(1.2 + rng() * 2.0), 1.2 + rng() * .3);
+        if (y >= meters(.75) && !waterAt(x, z) && !blocked(x, z, 20)) {
+          const bankM = bankDistance(x, z) * metersPerUnit;
+          if (bankM < 16 && y < meters(4.5) && rng() < .56) {
+            const yaw = waterAngle(x, z) + (rng() - .5) * .45;
+            add('shrubShore', x, y - meters(.04), z, meters(1.1 + rng() * 1.15), 1.2 + rng() * .35, yaw);
+          } else if (rng() < .44) {
+            add('shrubAzalea', x, y - meters(.04), z, meters(1.0 + rng() * 1.35), 1.15 + rng() * .35);
+            scatterWoodlandFloor(x, z, y, bankM < 30, 1.3);
+          } else if (rng() < .58) {
+            scatterWoodlandFloor(x, z, y, bankM < 30, 1.15);
+          }
         }
       }
     }
   }
 
-  // Pass 2: Outer surrounding West Lake mountain ridges (tall lush forest stands blanketing distant hills)
+  // Pass 2: Outer surrounding West Lake mountain ridges (tall staggered forest stands blanketing distant hills)
   const outerStep = meters(20.5);
   for (let a = -83; a < 49; a += outerStep) {
     for (let b = -79; b < 77; b += outerStep) {
@@ -123,207 +280,263 @@ export function vegetation(heightAt,{shore=coast,waterAt=(x,z)=>historicBankDist
     }
   }
 
-  // Ground cover follows exposed banks and openings around the viewpoints.
-  const shoreLength = shore.slice(1).reduce((lengths,point,i)=>{
-    lengths.push(lengths.at(-1)+Math.hypot(point[0]-shore[i][0],point[1]-shore[i][1]));
+  // Pass 3: Lush lakeside & hillside groundcover (dense 麦冬/沿阶草, 芦苇/香蒲, 狗脊蕨/贯众/芒萁, 滨水灌丛)
+  const shoreLength = shore.slice(1).reduce((lengths, point, i) => {
+    lengths.push(lengths.at(-1) + Math.hypot(point[0] - shore[i][0], point[1] - shore[i][1]));
     return lengths;
-  },[0]);
-  for (let i = 0; i < 5850; i++) {
-    const onBank = i < 2500;
-    const along = rng()*shoreLength.at(-1);
-    const segment = shoreLength.findIndex(s=>s>along)-1;
-    const [ax,az] = shore[segment], [bx,bz] = shore[segment+1];
-    const at = (along-shoreLength[segment])/(shoreLength[segment+1]-shoreLength[segment]);
-    const [cx,cz] = onBank ? [T.MathUtils.lerp(ax,bx,at),T.MathUtils.lerp(az,bz,at)] : clearings[i%clearings.length];
-    const radius = meters(onBank ? 27 : 43);
-    const x = cx + (rng()*2-1)*radius;
-    const z = cz + (rng()*2-1)*radius;
-    const y = heightAt(x,z);
-    if (y < meters(.05) || waterAt(x,z)) continue;
-    if (fits(x,z,geography.leifeng,32) || fits(x,z,geography.baochu,7)) continue;
-    if (onBank && x > 15 && z < 23 && rng() < .66) continue;
-    const edge = lineDistance(x,z,shore);
-    const reeds = y < meters(1.2) && edge < meters(13) && rng() < .48;
-    const texture = Math.sin(x*17+z*7)*.54 + Math.sin(z*19-x*12)*.46;
-    if (!reeds && texture < -.34) continue;
-    const stone = !reeds && rng() < .075 && !clearings.some(place => fits(x,z,place,3));
+  }, [0]);
+  for (let i = 0; i < 12600; i++) {
+    const onBank = i < 7200;
+    const along = rng() * shoreLength.at(-1);
+    const segment = shoreLength.findIndex(s => s > along) - 1;
+    const [ax, az] = shore[segment], [bx, bz] = shore[segment + 1];
+    const at = (along - shoreLength[segment]) / (shoreLength[segment + 1] - shoreLength[segment]);
+    const [cx, cz] = onBank ? [T.MathUtils.lerp(ax, bx, at), T.MathUtils.lerp(az, bz, at)] : clearings[i % clearings.length];
+    const radius = meters(onBank ? 24 : 48);
+    const x = cx + (rng() * 2 - 1) * radius;
+    const z = cz + (rng() * 2 - 1) * radius;
+    const y = heightAt(x, z);
+    if (y < meters(.05) || waterAt(x, z)) continue;
+    if (fits(x, z, geography.leifeng, 26) || fits(x, z, geography.baochu, 7)) continue;
+    if (onBank && x > 15 && z < 23 && rng() < .54) continue;
+    const edge = lineDistance(x, z, shore);
+    const bankM = bankDistance(x, z) * metersPerUnit;
+    const reeds = y < meters(1.25) && (edge < meters(12) || bankM < 9) && rng() < .34;
+    const texture = Math.sin(x * 17 + z * 7) * .54 + Math.sin(z * 19 - x * 12) * .46;
+    if (!reeds && texture < -.55) continue;
+
+    // Occasional natural moss stone
+    const stone = !reeds && rng() < .042 && !clearings.some(place => fits(x, z, place, 3));
     if (stone) {
-      add('stone',x,y,z,meters(.22+rng()*.70),1.15);
-    } else {
-      const kind = reeds ? 'reed' : 'grass';
-      const height = meters(reeds ? .62+rng()*.97 : .15+rng()*(shore===coast ? .48 : .29));
-      add(kind,x,y,z,height,reeds ? .86 : 1.14);
-      const offsets = reeds ? 2 : Math.round(Math.max(0,texture)*3);
-      for (let tuft = 0; tuft < offsets; tuft++) {
-        const nx = x+meters((rng()-.5)*3.5), nz = z+meters((rng()-.5)*3);
-        const h = heightAt(nx,nz);
-        if (h > meters(.04) && !waterAt(nx,nz)) {
-          add(kind,nx,h,nz,height*(.54+rng()*.46),reeds ? .8 : 1.04);
+      add('stone', x, y, z, meters(.22 + rng() * .68), 1.15);
+      continue;
+    }
+
+    // Immediate lakeside shrub border closing bare-ground edges right down to water's edge
+    if (onBank && !reeds && bankM > .25 && bankM < 11 && y < meters(3.6) && rng() < .14) {
+      const yaw = waterAngle(x, z) + (rng() - .5) * .5;
+      add('shrubShore', x, y - meters(.04), z, meters(.88 + rng() * 1.05), 1.15 + rng() * .40, yaw);
+      continue;
+    }
+
+    // Moist slope / shaded hillside native ferns (贯众 / 狗脊蕨 / 芒萁)
+    if (!reeds && (y > meters(1.4) || (bankM > 4 && bankM < 22)) && rng() < .26) {
+      const fKind = y > meters(4.5)
+        ? FERN_KINDS[Math.floor(rng() * 3)]
+        : rng() < .58 ? 'fernWoodwardia' : 'fernCyrtomium';
+      const fHeight = meters(fKind === 'fernWoodwardia' ? .76 + rng() * .66 : .52 + rng() * .50);
+      add(fKind, x, y - meters(.02), z, fHeight, .95 + rng() * .32);
+      const companions = 1 + Math.floor(rng() * 2);
+      for (let t = 0; t < companions; t++) {
+        const nx = x + meters((rng() - .5) * 2.8), nz = z + meters((rng() - .5) * 2.8);
+        const ny = heightAt(nx, nz);
+        if (ny > meters(.12) && !waterAt(nx, nz)) {
+          add(fKind, nx, ny - meters(.02), nz, fHeight * (.66 + rng() * .42), .9 + rng() * .3);
         }
+      }
+      continue;
+    }
+
+    // Dense natural grass, 麦冬/沿阶草 clumps, and lakeside reeds
+    const kind = reeds ? 'reed' : (rng() < .46 ? 'herbOphiopogon' : 'grass');
+    const height = kind === 'reed'
+      ? meters(.68 + rng() * 1.02)
+      : kind === 'herbOphiopogon'
+        ? meters(.30 + rng() * .36)
+        : meters(.20 + rng() * (shore === coast ? .52 : .34));
+    const widthScale = kind === 'reed' ? .88 : kind === 'herbOphiopogon' ? 1.12 : 1.20;
+    add(kind, x, y - meters(.02), z, height, widthScale);
+    const offsets = reeds ? 2 : 1 + Math.round(Math.max(0, texture + .35) * 2.4);
+    for (let tuft = 0; tuft < offsets; tuft++) {
+      const nx = x + meters((rng() - .5) * 3.0), nz = z + meters((rng() - .5) * 2.8);
+      const h = heightAt(nx, nz);
+      if (h > meters(.04) && !waterAt(nx, nz)) {
+        add(kind, nx, h - meters(.02), nz, height * (.60 + rng() * .44), widthScale * (.92 + rng() * .16));
       }
     }
   }
 
   const tiles = [...ground.values()];
-  const lastView = new T.Vector3(Infinity,Infinity,Infinity);
-  const lastProjection=new T.Matrix4();
-  const projection=new T.Matrix4();
-  const frustum=new T.Frustum();
-  const envelope=new T.Box3();
-  const obstacles=new Map();
-  const obstacleTile=meters(5);
+  const lastView = new T.Vector3(Infinity, Infinity, Infinity);
+  const lastProjection = new T.Matrix4();
+  const projection = new T.Matrix4();
+  const frustum = new T.Frustum();
+  const envelope = new T.Box3();
+  const obstacles = new Map();
+  const obstacleTile = meters(5);
   let lastClear;
   function obstacleKeys(bounds) {
-    const keys=[];
-    for (let x=Math.floor(bounds.min.x/obstacleTile);x<=Math.floor(bounds.max.x/obstacleTile);x++) {
-      for (let z=Math.floor(bounds.min.z/obstacleTile);z<=Math.floor(bounds.max.z/obstacleTile);z++) keys.push(x+','+z);
+    const keys = [];
+    for (let x = Math.floor(bounds.min.x / obstacleTile); x <= Math.floor(bounds.max.x / obstacleTile); x++) {
+      for (let z = Math.floor(bounds.min.z / obstacleTile); z <= Math.floor(bounds.max.z / obstacleTile); z++) keys.push(x + ',' + z);
     }
     return keys;
   }
-  function hasGroundObstacle(bounds,stonesOnly=false) {
-    return obstacleKeys(bounds).some(key=>(obstacles.get(key)??[]).some(({box,kind})=>
-      (!stonesOnly || kind==='stone') && box.intersectsBox(bounds)));
+  function hasGroundObstacle(bounds, stonesOnly = false) {
+    return obstacleKeys(bounds).some(key => (obstacles.get(key) ?? []).some(({ box, kind }) =>
+      (!stonesOnly || kind === 'stone') && box.intersectsBox(bounds)));
   }
-  function fill(layer,clear,registerTrunk) {
-    const {batch,levels,instances,kind}=layer;
-    const local=kind==='stone' ? levels[0].boundingBox : inkBounds(kind);
-    const isTree=kind==='pine' || kind==='broad' || isEzWoodland(kind);
-    const crown=isTree ? inkCanopyBounds(kind) : undefined;
+  function fill(layer, clear, registerTrunk) {
+    const { batch, levels, instances, kind } = layer;
+    const local = kind === 'stone' ? levels[0].boundingBox : inkBounds(kind);
+    const isTree = kind === 'pine' || kind === 'broad' || isEzWoodland(kind);
+    const crown = isTree ? inkCanopyBounds(kind) : undefined;
+    const groundFlora = isHerbOrReed(kind) || isFern(kind);
     layer.bounds?.makeEmpty();
-    let count=0;
-    for (const {x,y,z,height,width,angle,wash} of instances) {
-      dummy.position.set(x,y,z);
-      dummy.rotation.y=angle;
-      dummy.scale.set(height*width,height,height*width);
+    let count = 0;
+    for (const { x, y, z, height, width, angle, wash } of instances) {
+      dummy.position.set(x, y, z);
+      dummy.rotation.y = angle;
+      dummy.scale.set(height * width, height, height * width);
       dummy.updateMatrix();
       envelope.copy(local).applyMatrix4(dummy.matrix).expandByScalar(meters(.055));
-      const trunk=isTree ? trunkBounds(x,y,z,height) : envelope;
-      if (clear && !clear(envelope,trunk,crown,dummy.matrix)) continue;
-      if ((kind==='stone' || kind==='grass' || kind==='reed') && hasGroundObstacle(envelope,kind!=='stone')) continue;
+      const trunk = isTree ? trunkBounds(x, y, z, height) : envelope;
+      if (clear && !clear(envelope, trunk, crown, dummy.matrix)) continue;
+      if ((kind === 'stone' || groundFlora) && hasGroundObstacle(envelope, kind !== 'stone')) continue;
       layer.bounds?.union(envelope);
-      if (kind==='shrub' || kind==='stone') {
-        const box=envelope.clone();
+      if (kind === 'shrub' || isUnderstoryShrub(kind) || kind === 'stone') {
+        const box = envelope.clone();
         for (const key of obstacleKeys(box)) {
-          if (!obstacles.has(key)) obstacles.set(key,[]);
-          obstacles.get(key).push({box,kind});
+          if (!obstacles.has(key)) obstacles.set(key, []);
+          obstacles.get(key).push({ box, kind });
         }
       }
-      batch.setMatrixAt(count,dummy.matrix);
-      const woody=batch.userData.treeDetail!==undefined;
-      const hue=woody ? Math.sin(angle*3.7)*.055 : 0;
-      batch.setColorAt(count++,tint.setRGB(wash+hue,wash,wash-hue));
+      batch.setMatrixAt(count, dummy.matrix);
+      const woody = batch.userData.treeDetail !== undefined || isNativeUnderstory(kind);
+      const hue = woody ? Math.sin(angle * 3.7 + x * 9.3 + z * 7.1) * .055 : 0;
+      batch.setColorAt(count++, tint.setRGB(wash + hue, wash, wash - hue));
       if (registerTrunk && isTree) registerTrunk(trunk);
     }
-    finishPlantBatch(batch,count,meters(1.8));
+    finishPlantBatch(batch, count, meters(1.8));
   }
-  const passes=[[],[],[]];
-  const distantPatches=new Map();
+  const passes = [[], [], []];
+  const distantPatches = new Map();
   for (const tile of tiles) {
     tile.layers = [];
-    for (const [kind,instances] of tile.patches) {
+    for (const [kind, instances] of tile.patches) {
       const levels = models[kind];
-      const isGroundCover = kind==='grass' || kind==='reed';
-      const batch = levels ? new T.InstancedMesh(levels.at(-1),kind==='stone' ? stoneMaterial : inkMaterial,instances.length)
-        : createInkTree(kind,instances.length);
-      const isTree = kind==='broad' || kind==='pine' || isEzWoodland(kind);
-      root.add(batch);
-      batch.userData.plantKind=kind;
-      batch.userData.plantGround=!isTree;
-      const layer={batch,levels,instances,kind,
-        range:isGroundCover ? 4.2 : kind==='stone' ? 7 : kind==='shrub' ? 22 : 76};
-      if (!levels) {
-        const x=Math.floor(tile.tx/distantTileSpan), z=Math.floor(tile.tz/distantTileSpan);
-        const key=`${kind}/${x}/${z}`;
-        if (!distantPatches.has(key)) distantPatches.set(key,{kind,members:[],bounds:new T.Box3(),range:layer.range});
-        layer.distant=distantPatches.get(key);
-        layer.distant.members.push(layer);
-        layer.bounds=new T.Box3();
+      const mat = kind === 'stone' ? stoneMaterial : isNativeUnderstory(kind) ? understoryMaterial : inkMaterial;
+      const batch = levels ? new T.InstancedMesh(levels.at(-1), mat, instances.length)
+        : createInkTree(kind, instances.length);
+      const isTree = kind === 'broad' || kind === 'pine' || isEzWoodland(kind);
+      if (levels && isNativeUnderstory(kind)) {
+        batch.receiveShadow = true;
+        batch.castShadow = false;
       }
-      passes[kind==='shrub' ? 0 : kind==='stone' ? 1 : 2].push(layer);
+      root.add(batch);
+      batch.userData.plantKind = kind;
+      batch.userData.plantGround = !isTree;
+      const range = isHerbOrReed(kind) ? 3.8
+        : isFern(kind) ? 5.8
+          : kind === 'stone' ? 7
+            : isUnderstoryShrub(kind) ? 15.5
+              : kind === 'shrub' ? 22 : 76;
+      const layer = { batch, levels, instances, kind, range };
+      // Merge both woody trees and mid-range native shrubs into 5x5 distant super-batches (slashes draw calls!)
+      if (!levels || isUnderstoryShrub(kind)) {
+        const x = Math.floor(tile.tx / distantTileSpan), z = Math.floor(tile.tz / distantTileSpan);
+        const key = `${kind}/${x}/${z}`;
+        if (!distantPatches.has(key)) {
+          distantPatches.set(key, { kind, levels, members: [], bounds: new T.Box3(), range: layer.range });
+        }
+        layer.distant = distantPatches.get(key);
+        layer.distant.members.push(layer);
+        layer.bounds = new T.Box3();
+      }
+      passes[(kind === 'shrub' || isUnderstoryShrub(kind)) ? 0 : kind === 'stone' ? 1 : 2].push(layer);
       tile.layers.push(layer);
     }
     tile.patches.clear();
   }
 
-  const distant=[...distantPatches.values()];
-  const matrix=new T.Matrix4();
+  const distant = [...distantPatches.values()];
+  const matrix = new T.Matrix4();
   for (const patch of distant) {
-    const capacity=patch.members.reduce((sum,{instances})=>sum+instances.length,0);
-    const batch=createInkTree(patch.kind,capacity);
+    const capacity = patch.members.reduce((sum, { instances }) => sum + instances.length, 0);
+    const batch = patch.levels
+      ? new T.InstancedMesh(patch.levels[0], understoryMaterial, capacity)
+      : createInkTree(patch.kind, capacity);
     // The source batches own placement checks. This render copy contains only accepted plants.
     delete batch.userData.plantKind;
-    batch.castShadow=batch.children[0].castShadow=false;
-    patch.batch=batch;
+    batch.castShadow = false;
+    batch.receiveShadow = true;
+    if (batch.children[0]) batch.children[0].castShadow = false;
+    patch.batch = batch;
     root.add(batch);
   }
 
-  function rebuild(clear,registerTrunk) {
-    for (const pass of passes) for (const layer of pass) fill(layer,clear,registerTrunk);
+  function rebuild(clear, registerTrunk) {
+    for (const pass of passes) for (const layer of pass) fill(layer, clear, registerTrunk);
     for (const patch of distant) {
       patch.bounds.makeEmpty();
-      let count=0;
+      let count = 0;
       for (const layer of patch.members) {
         patch.bounds.union(layer.bounds);
-        for (let i=0;i<layer.batch.count;i++) {
-          layer.batch.getMatrixAt(i,matrix);
-          layer.batch.getColorAt(i,tint);
-          patch.batch.setMatrixAt(count,matrix);
-          patch.batch.setColorAt(count++,tint);
+        for (let i = 0; i < layer.batch.count; i++) {
+          layer.batch.getMatrixAt(i, matrix);
+          layer.batch.getColorAt(i, tint);
+          patch.batch.setMatrixAt(count, matrix);
+          patch.batch.setColorAt(count++, tint);
         }
       }
-      finishPlantBatch(patch.batch,count,meters(1.8));
-      patch.batch.visible=false;
+      finishPlantBatch(patch.batch, count, meters(1.8));
+      patch.batch.visible = false;
     }
   }
   rebuild();
   return {
     root,
     hasGroundObstacle,
-    setClearance(clear,registerTrunk) {
-      if (clear===lastClear) return;
-      lastClear=clear;
+    setClearance(clear, registerTrunk) {
+      if (clear === lastClear) return;
+      lastClear = clear;
       obstacles.clear();
-      rebuild(clear,registerTrunk);
-      lastView.set(Infinity,Infinity,Infinity);
+      rebuild(clear, registerTrunk);
+      lastView.set(Infinity, Infinity, Infinity);
     },
     setSeason(theme) {
       setInkSeason(theme);
-      stoneMaterial.color.setHex(theme==='snow'?0xa1a19a:0x8b8a74);
+      stoneMaterial.color.setHex(theme === 'snow' ? 0xa1a19a : 0x8b8a74);
     },
-    update(position,camera) {
-      const moved=lastView.distanceToSquared(position)>=meters(5)**2;
+    update(position, camera) {
+      const moved = lastView.distanceToSquared(position) >= meters(5) ** 2;
       if (moved) {
         lastView.copy(position);
         for (const patch of distant) {
-          const distance=patch.bounds.distanceToPoint(position);
-          patch.useDistant=distance>meters(patch.useDistant ? 126 : 142);
-          patch.inRange=distance<patch.range;
+          const distance = patch.bounds.distanceToPoint(position);
+          patch.useDistant = distance > meters(patch.useDistant ? 126 : 142);
+          patch.inRange = distance < patch.range;
         }
         for (const tile of tiles) {
-          for (const {batch,levels,kind,range,distant} of tile.layers) {
+          for (const { batch, levels, kind, range, distant } of tile.layers) {
             if (distant?.useDistant) {
-              batch.visible=false;
+              batch.visible = false;
               continue;
             }
-            const {center,radius} = batch.boundingSphere;
-            const distance = Math.max(0,center.distanceTo(position)-radius);
+            const { center, radius } = batch.boundingSphere;
+            const distance = Math.max(0, center.distanceTo(position) - radius);
             batch.visible = distance < range;
             if (!batch.visible) continue;
             if (!levels) {
-              updateTreeLOD(batch,distance);
-              const cast = distance < meters(76);
+              updateTreeLOD(batch, distance);
+              const cast = distance < meters(72);
               if (batch.castShadow !== cast) batch.castShadow = batch.children[0].castShadow = cast;
+            } else if (isHerbOrReed(kind)) {
+              updateInkLOD(batch, levels, distance, 22, 56);
+            } else if (isFern(kind)) {
+              updateInkLOD(batch, levels, distance, 28, 76);
+            } else if (isUnderstoryShrub(kind)) {
+              updateInkLOD(batch, levels, distance, 42, 124);
             }
-            else if (kind==='grass' || kind==='reed') updateInkLOD(batch,levels,distance,29,68);
           }
         }
       }
-      projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       if (!moved && lastProjection.equals(projection)) return;
       lastProjection.copy(projection);
       frustum.setFromProjectionMatrix(projection);
       for (const patch of distant) {
-        patch.batch.visible=patch.useDistant && patch.inRange && frustum.intersectsBox(patch.bounds);
+        patch.batch.visible = patch.useDistant && patch.inRange && frustum.intersectsBox(patch.bounds);
       }
     },
   };

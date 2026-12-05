@@ -2,20 +2,36 @@ import * as T from 'three';
 import { meters } from './world.js';
 
 /**
- * Procedural realistic West Lake woodland generator built directly on the
- * @dgreenheck/ez-tree v1.1.0 recursive branching, quaternion growth force,
- * and double-billboard leaf-cluster algorithm, paired with @dgreenheck/ez-tree's
- * authentic bark and foliage textures stored under /assets/ez-tree/.
+ * Botanically authentic Hangzhou West Lake procedural woodland generator built on
+ * @dgreenheck/ez-tree v1.1.0 recursive branching, quaternion growth force, and
+ * double-billboard leaf-cluster geometry + authentic bark/leaf textures (/assets/ez-tree/).
  *
- * Node-safe (lazy texture loading) and 3-tier LOD instancing for 15,000+ dense
- * West Lake trees at 60-120+ FPS, with shared Ink-Wash distance darkening.
+ * West Lake Species Spectrum (错落多树种 + 亲水向湖倾斜饱满树冠):
+ *  - ezCamphor         (香樟 Cinnamomum camphora): massive evergreen broadleaf dome
+ *  - ezMetasequoia     (水杉/池杉 Metasequoia glyptostroboides): tall slender lakeside spire
+ *  - ezPine            (马尾松 Pinus massoniana): rugged mountain-ridge conifer
+ *  - ezMaple           (鸡爪槭/枫香 Acer palmatum / Liquidambar): graceful mid-tier warm olive-amber crown
+ *  - ezOsmanthus       (桂花 Osmanthus fragrans): compact dense low-mid understory evergreen
+ *  - ezShorePterocarya (滨水枫杨/亲水大乔): asymmetric +Z lake-leaning trunk & low-draping round lakeside dome
+ *  - ezShoreWillow     (滨水垂柳 Salix babylonica): graceful +Z lake-leaning weeping curtain skimming the bank
+ *  - ezAsh / ezAspen   (悬铃木/阔叶林): preserved for curated gardens & test compatibility
  */
 
 const TAU = Math.PI * 2;
 const UP = new T.Vector3(0, 1, 0);
 const X_AXIS = new T.Vector3(1, 0, 0);
 
-const EZ_SPECIES = new Set(['ezCamphor', 'ezAsh', 'ezPine', 'ezAspen']);
+const EZ_SPECIES = new Set([
+  'ezCamphor',
+  'ezAsh',
+  'ezPine',
+  'ezAspen',
+  'ezMetasequoia',
+  'ezMaple',
+  'ezOsmanthus',
+  'ezShorePterocarya',
+  'ezShoreWillow',
+]);
 const levelCache = new Map();
 const boundsCache = new Map();
 const canopyCache = new Map();
@@ -28,207 +44,307 @@ const frost = { value: 0 };
 const warmth = { value: 0 };
 const inkMix = { value: 1 };
 const viewer = { value: new T.Vector3() };
-const thresholds = { near: [42, 54], middle: [122, 148] };
+const thresholds = { near: [40, 52], middle: [115, 140] };
 
 export function isEzWoodland(kind) {
   return EZ_SPECIES.has(kind);
 }
 
-// Exact @dgreenheck/ez-tree seeded RNG (from node_modules/@dgreenheck/ez-tree/src/lib/rng.js)
+// Exact @dgreenheck/ez-tree seeded RNG
 class EzRNG {
   constructor(seed) {
-    this.m_w = 123456789;
-    this.m_z = 987654321;
-    this.mask = 0xffffffff;
-    this.m_w = (123456789 + seed) & this.mask;
-    this.m_z = (987654321 - seed) & this.mask;
+    this.m_w = (123456789 + seed) & 0xffffffff;
+    this.m_z = (987654321 - seed) & 0xffffffff;
   }
   random(max = 1, min = 0) {
-    this.m_z = (36969 * (this.m_z & 65535) + (this.m_z >> 16)) & this.mask;
-    this.m_w = (18000 * (this.m_w & 65535) + (this.m_w >> 16)) & this.mask;
+    this.m_z = (36969 * (this.m_z & 65535) + (this.m_z >> 16)) & 0xffffffff;
+    this.m_w = (18000 * (this.m_w & 65535) + (this.m_w >> 16)) & 0xffffffff;
     let result = ((this.m_z << 16) + (this.m_w & 65535)) >>> 0;
     result /= 4294967296;
     return (max - min) * result + min;
   }
 }
 
-// Presets adapted from @dgreenheck/ez-tree oak_medium, ash_medium, pine_medium, aspen_medium
-// Tuned for Hangzhou West Lake's dense broadleaf camphor, plane/ash, pine/metasequoia, and lakeside woods.
 const SPECIES_PRESETS = {
+  // 1. 香樟 (Cinnamomum camphora) — broad lush billowing evergreen dome
   ezCamphor: {
     seed: 35729,
     type: 'deciduous',
     barkType: 'oak',
     leafType: 'oak',
-    leafTint: 0x5c8442, // Rich lush Hangzhou camphor green
-    barkTint: 0x7b6a58,
-    alphaTest: 0.42,
-    widthBias: 1.16,
-    lods: [
-      // LOD 0 (far dense silhouette — ~48 tris/tree! Full lush crown volume)
-      {
-        levels: 0,
-        angle: {},
-        children: {},
-        force: { x: 0, y: 1, z: 0, strength: 0.006 },
-        gnarliness: { 0: 0.04 },
-        length: { 0: 27 },
-        radius: { 0: 1.42 },
-        sections: { 0: 3 },
-        segments: { 0: 4 },
-        start: {},
-        taper: { 0: 0.72 },
-        twist: { 0: 0.08 },
-        leaves: { angle: 56, count: 6, start: 0.44, size: 22.0, sizeVariance: 0.24 },
-      },
-      // LOD 1 (mid-range realistic branching — ~150 tris/tree)
-      {
-        levels: 1,
-        angle: { 1: 54 },
-        children: { 0: 5 },
-        force: { x: 0, y: 1, z: 0, strength: 0.006 },
-        gnarliness: { 0: 0.06, 1: 0.14 },
-        length: { 0: 27, 1: 14.5 },
-        radius: { 0: 1.44, 1: 0.68 },
-        sections: { 0: 4, 1: 3 },
-        segments: { 0: 5, 1: 3 },
-        start: { 1: 0.46 },
-        taper: { 0: 0.70, 1: 0.68 },
-        twist: { 0: -0.14, 1: 0.18 },
-        leaves: { angle: 46, count: 3, start: 0.18, size: 13.8, sizeVariance: 0.30 },
-      },
-      // LOD 2 (near full ez-tree 2-level branching & layered leaf cards — ~460 tris/tree)
-      {
-        levels: 2,
-        angle: { 1: 54, 2: 56 },
-        children: { 0: 6, 1: 3 },
-        force: { x: 0, y: 1, z: 0, strength: 0.005 },
-        gnarliness: { 0: 0.07, 1: 0.15, 2: 0.17 },
-        length: { 0: 29, 1: 13.8, 2: 9.6 },
-        radius: { 0: 1.46, 1: 0.72, 2: 0.62 },
-        sections: { 0: 6, 1: 4, 2: 2 },
-        segments: { 0: 6, 1: 4, 2: 3 },
-        start: { 1: 0.45, 2: 0.20 },
-        taper: { 0: 0.72, 1: 0.58, 2: 0.72 },
-        twist: { 0: -0.18, 1: 0.28, 2: 0 },
-        leaves: { angle: 44, count: 3, start: 0.14, size: 10.2, sizeVariance: 0.35 },
-      },
-    ],
-  },
-  ezAsh: {
-    seed: 51423,
-    type: 'deciduous',
-    barkType: 'willow',
-    leafType: 'ash',
-    leafTint: 0x678f49,
-    barkTint: 0x766959,
+    leafTint: 0x84ae68,
+    barkTint: 0x776654,
     alphaTest: 0.42,
     widthBias: 1.18,
     lods: [
       {
-        levels: 0,
-        angle: {},
-        children: {},
-        force: { x: 0, y: 1, z: 0, strength: 0.010 },
-        gnarliness: { 0: 0.05 },
-        length: { 0: 28 },
-        radius: { 0: 1.30 },
-        sections: { 0: 3 },
-        segments: { 0: 4 },
-        start: {},
-        taper: { 0: 0.70 },
-        twist: { 0: 0.10 },
-        leaves: { angle: 54, count: 6, start: 0.42, size: 22.8, sizeVariance: 0.26 },
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 1, z: 0, strength: 0.006 },
+        gnarliness: { 0: 0.04 }, length: { 0: 27 }, radius: { 0: 1.44 },
+        sections: { 0: 3 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.72 }, twist: { 0: 0.08 },
+        leaves: { angle: 56, count: 6, start: 0.36, size: 22.8, sizeVariance: 0.24 },
       },
       {
-        levels: 1,
-        angle: { 1: 52 },
-        children: { 0: 5 },
-        force: { x: 0, y: 1, z: 0, strength: 0.010 },
-        gnarliness: { 0: 0.06, 1: 0.13 },
-        length: { 0: 28, 1: 15.6 },
-        radius: { 0: 1.32, 1: 0.65 },
-        sections: { 0: 4, 1: 3 },
-        segments: { 0: 5, 1: 3 },
-        start: { 1: 0.42 },
-        taper: { 0: 0.70, 1: 0.68 },
-        twist: { 0: 0.15, 1: -0.14 },
-        leaves: { angle: 42, count: 3, start: 0.16, size: 14.4, sizeVariance: 0.32 },
+        levels: 1, angle: { 1: 54 }, children: { 0: 5 },
+        force: { x: 0, y: 1, z: 0, strength: 0.006 },
+        gnarliness: { 0: 0.06, 1: 0.14 }, length: { 0: 27, 1: 14.8 }, radius: { 0: 1.44, 1: 0.68 },
+        sections: { 0: 4, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.38 }, taper: { 0: 0.70, 1: 0.68 }, twist: { 0: -0.14, 1: 0.18 },
+        leaves: { angle: 46, count: 3, start: 0.16, size: 14.2, sizeVariance: 0.30 },
       },
       {
-        levels: 2,
-        angle: { 1: 50, 2: 54 },
-        children: { 0: 6, 1: 3 },
-        force: { x: 0, y: 1, z: 0, strength: 0.010 },
-        gnarliness: { 0: 0.07, 1: 0.14, 2: 0.16 },
-        length: { 0: 30, 1: 14.8, 2: 10.2 },
-        radius: { 0: 1.34, 1: 0.68, 2: 0.58 },
-        sections: { 0: 6, 1: 4, 2: 2 },
-        segments: { 0: 6, 1: 4, 2: 3 },
-        start: { 1: 0.40, 2: 0.18 },
-        taper: { 0: 0.72, 1: 0.60, 2: 0.74 },
-        twist: { 0: 0.20, 1: -0.20, 2: 0 },
-        leaves: { angle: 42, count: 3, start: 0.12, size: 10.8, sizeVariance: 0.36 },
+        levels: 2, angle: { 1: 54, 2: 56 }, children: { 0: 6, 1: 3 },
+        force: { x: 0, y: 1, z: 0, strength: 0.005 },
+        gnarliness: { 0: 0.07, 1: 0.15, 2: 0.17 }, length: { 0: 29, 1: 14.0, 2: 9.8 }, radius: { 0: 1.46, 1: 0.72, 2: 0.62 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.38, 2: 0.18 }, taper: { 0: 0.72, 1: 0.58, 2: 0.72 }, twist: { 0: -0.18, 1: 0.28, 2: 0 },
+        leaves: { angle: 44, count: 3, start: 0.12, size: 10.6, sizeVariance: 0.34 },
       },
     ],
   },
+
+  // 2. 水杉 / 池杉 (Metasequoia glyptostroboides) — tall slender feathery pyramidal spire
+  ezMetasequoia: {
+    seed: 64109,
+    type: 'evergreen',
+    barkType: 'pine',
+    leafType: 'pine',
+    leafTint: 0xa5be68, // Fresh warm feathered sage-olive green spires
+    barkTint: 0x7e5f48,
+    alphaTest: 0.36,
+    widthBias: 0.58,
+    lods: [
+      {
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 1, z: 0, strength: 0.004 },
+        gnarliness: { 0: 0.018 }, length: { 0: 54 }, radius: { 0: 1.12 },
+        sections: { 0: 4 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.80 }, twist: { 0: 0 },
+        leaves: { angle: 64, count: 8, start: 0.18, size: 22.0, sizeVariance: 0.20 },
+      },
+      {
+        levels: 1, angle: { 1: 82 }, children: { 0: 12 },
+        force: { x: 0, y: 1, z: 0, strength: 0.003 },
+        gnarliness: { 0: 0.02, 1: 0.04 }, length: { 0: 56, 1: 16.5 }, radius: { 0: 1.12, 1: 0.28 },
+        sections: { 0: 6, 1: 2 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.18 }, taper: { 0: 0.78, 1: 0.74 }, twist: { 0: 0, 1: 0 },
+        leaves: { angle: 34, count: 2, start: 0.14, size: 14.5, sizeVariance: 0.20 },
+      },
+      {
+        levels: 1, angle: { 1: 84 }, children: { 0: 22 },
+        force: { x: 0, y: 1, z: 0, strength: 0.003 },
+        gnarliness: { 0: 0.025, 1: 0.05 }, length: { 0: 58, 1: 18.0 }, radius: { 0: 1.15, 1: 0.30 },
+        sections: { 0: 8, 1: 3 }, segments: { 0: 6, 1: 3 }, start: { 1: 0.16 }, taper: { 0: 0.78, 1: 0.74 }, twist: { 0: 0, 1: 0 },
+        leaves: { angle: 34, count: 3, start: 0.10, size: 10.4, sizeVariance: 0.22 },
+      },
+    ],
+  },
+
+  // 3. 马尾松 (Pinus massoniana) — sculpted mountain-ridge umbrella/tiered pine
   ezPine: {
     seed: 13977,
     type: 'evergreen',
     barkType: 'pine',
     leafType: 'pine',
-    leafTint: 0x456d44,
+    leafTint: 0x6c8c68,
     barkTint: 0x6f5a4a,
     alphaTest: 0.36,
     widthBias: 0.94,
     lods: [
-      // LOD 0 (~56 tris/tree! Full layered evergreen silhouette)
       {
-        levels: 0,
-        angle: {},
-        children: {},
+        levels: 0, angle: {}, children: {},
         force: { x: 0, y: 1, z: 0, strength: -0.002 },
-        gnarliness: { 0: 0.03 },
-        length: { 0: 44 },
-        radius: { 0: 1.05 },
-        sections: { 0: 4 },
-        segments: { 0: 4 },
-        start: {},
-        taper: { 0: 0.74 },
-        twist: { 0: 0 },
+        gnarliness: { 0: 0.04 }, length: { 0: 44 }, radius: { 0: 1.05 },
+        sections: { 0: 4 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.74 }, twist: { 0: 0 },
         leaves: { angle: 66, count: 7, start: 0.26, size: 22.5, sizeVariance: 0.22 },
       },
-      // LOD 1 (~170 tris/tree)
       {
-        levels: 1,
-        angle: { 1: 98 },
-        children: { 0: 10 },
+        levels: 1, angle: { 1: 98 }, children: { 0: 10 },
         force: { x: 0, y: 1, z: 0, strength: -0.003 },
-        gnarliness: { 0: 0.04, 1: 0.06 },
-        length: { 0: 46, 1: 18.5 },
-        radius: { 0: 1.05, 1: 0.34 },
-        sections: { 0: 6, 1: 2 },
-        segments: { 0: 5, 1: 3 },
-        start: { 1: 0.24 },
-        taper: { 0: 0.72, 1: 0.72 },
-        twist: { 0: 0, 1: 0 },
+        gnarliness: { 0: 0.05, 1: 0.07 }, length: { 0: 46, 1: 18.5 }, radius: { 0: 1.05, 1: 0.34 },
+        sections: { 0: 6, 1: 2 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.24 }, taper: { 0: 0.72, 1: 0.72 }, twist: { 0: 0, 1: 0 },
         leaves: { angle: 38, count: 2, start: 0.16, size: 14.2, sizeVariance: 0.22 },
       },
-      // LOD 2 (~440 tris/tree)
       {
-        levels: 1,
-        angle: { 1: 102 },
-        children: { 0: 22 },
+        levels: 1, angle: { 1: 102 }, children: { 0: 22 },
         force: { x: 0, y: 1, z: 0, strength: -0.003 },
-        gnarliness: { 0: 0.05, 1: 0.08 },
-        length: { 0: 48, 1: 20.5 },
-        radius: { 0: 1.08, 1: 0.35 },
-        sections: { 0: 8, 1: 3 },
-        segments: { 0: 6, 1: 3 },
-        start: { 1: 0.22 },
-        taper: { 0: 0.72, 1: 0.72 },
-        twist: { 0: 0, 1: 0 },
+        gnarliness: { 0: 0.06, 1: 0.09 }, length: { 0: 48, 1: 20.5 }, radius: { 0: 1.08, 1: 0.35 },
+        sections: { 0: 8, 1: 3 }, segments: { 0: 6, 1: 3 }, start: { 1: 0.22 }, taper: { 0: 0.72, 1: 0.72 }, twist: { 0: 0, 1: 0 },
         leaves: { angle: 38, count: 3, start: 0.12, size: 10.2, sizeVariance: 0.24 },
+      },
+    ],
+  },
+
+  // 4. 鸡爪槭 / 枫香 / 无患子 (Acer palmatum / Liquidambar) — airy tiered warm olive-ochre seasonal accents
+  ezMaple: {
+    seed: 78431,
+    type: 'deciduous',
+    barkType: 'willow',
+    leafType: 'ash',
+    leafTint: 0xdfa854, // Warm sunlit tawny-ochre / golden-olive West Lake accent (matches real photo)
+    barkTint: 0x76675b,
+    alphaTest: 0.42,
+    widthBias: 1.24,
+    lods: [
+      {
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 1, z: 0, strength: 0.004 },
+        gnarliness: { 0: 0.08 }, length: { 0: 24 }, radius: { 0: 1.15 },
+        sections: { 0: 3 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.74 }, twist: { 0: 0.14 },
+        leaves: { angle: 62, count: 6, start: 0.30, size: 22.0, sizeVariance: 0.28 },
+      },
+      {
+        levels: 1, angle: { 1: 64 }, children: { 0: 5 },
+        force: { x: 0, y: 1, z: 0, strength: 0.004 },
+        gnarliness: { 0: 0.09, 1: 0.18 }, length: { 0: 25, 1: 15.2 }, radius: { 0: 1.16, 1: 0.62 },
+        sections: { 0: 4, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.32 }, taper: { 0: 0.72, 1: 0.70 }, twist: { 0: 0.16, 1: -0.14 },
+        leaves: { angle: 50, count: 3, start: 0.14, size: 13.8, sizeVariance: 0.32 },
+      },
+      {
+        levels: 2, angle: { 1: 62, 2: 58 }, children: { 0: 6, 1: 3 },
+        force: { x: 0, y: 1, z: 0, strength: 0.004 },
+        gnarliness: { 0: 0.10, 1: 0.18, 2: 0.20 }, length: { 0: 26, 1: 14.5, 2: 9.8 }, radius: { 0: 1.18, 1: 0.65, 2: 0.56 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.30, 2: 0.16 }, taper: { 0: 0.74, 1: 0.62, 2: 0.74 }, twist: { 0: 0.18, 1: -0.20, 2: 0 },
+        leaves: { angle: 46, count: 3, start: 0.10, size: 10.2, sizeVariance: 0.36 },
+      },
+    ],
+  },
+
+  // 5. 桂花 (Osmanthus fragrans) — compact low-branching dense rounded mid-understory evergreen
+  ezOsmanthus: {
+    seed: 91247,
+    type: 'deciduous',
+    barkType: 'oak',
+    leafType: 'aspen',
+    leafTint: 0x7ca662, // Deep glossy sweet-osmanthus evergreen
+    barkTint: 0x716457,
+    alphaTest: 0.42,
+    widthBias: 1.22,
+    lods: [
+      {
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 1, z: 0, strength: 0.006 },
+        gnarliness: { 0: 0.05 }, length: { 0: 20 }, radius: { 0: 1.18 },
+        sections: { 0: 3 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.70 }, twist: { 0: 0.10 },
+        leaves: { angle: 58, count: 6, start: 0.22, size: 22.0, sizeVariance: 0.24 },
+      },
+      {
+        levels: 1, angle: { 1: 56 }, children: { 0: 5 },
+        force: { x: 0, y: 1, z: 0, strength: 0.006 },
+        gnarliness: { 0: 0.07, 1: 0.14 }, length: { 0: 21, 1: 12.8 }, radius: { 0: 1.20, 1: 0.64 },
+        sections: { 0: 4, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.24 }, taper: { 0: 0.68, 1: 0.68 }, twist: { 0: 0.12, 1: -0.10 },
+        leaves: { angle: 48, count: 3, start: 0.12, size: 13.8, sizeVariance: 0.28 },
+      },
+      {
+        levels: 2, angle: { 1: 56, 2: 54 }, children: { 0: 6, 1: 3 },
+        force: { x: 0, y: 1, z: 0, strength: 0.005 },
+        gnarliness: { 0: 0.08, 1: 0.16, 2: 0.16 }, length: { 0: 22, 1: 12.4, 2: 8.6 }, radius: { 0: 1.22, 1: 0.66, 2: 0.56 },
+        sections: { 0: 5, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.22, 2: 0.14 }, taper: { 0: 0.70, 1: 0.62, 2: 0.72 }, twist: { 0: 0.15, 1: -0.15, 2: 0 },
+        leaves: { angle: 46, count: 3, start: 0.08, size: 10.2, sizeVariance: 0.30 },
+      },
+    ],
+  },
+
+  // 6. 滨水枫杨 / 亲水阔叶大乔 (Pterocarya stenoptera — Hydrophilic +Z lake-leaning, fuller lower lakeside dome!)
+  // Local +Z faces the open lake: trunk leans gently toward +Z and lakeside canopy drapes low to y=0.16 so no bare trunks show!
+  ezShorePterocarya: {
+    seed: 44183,
+    type: 'deciduous',
+    barkType: 'willow',
+    leafType: 'oak',
+    leafTint: 0x9ac662, // Vibrant luminous lakeside wingnut / camphor green
+    barkTint: 0x6f6152,
+    alphaTest: 0.40,
+    widthBias: 1.26,
+    lakeLean: { leanZ: 0.24, drapeDrop: 0.22, lakesideBoost: 1.30 },
+    lods: [
+      {
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 0.88, z: 0.46, strength: 0.042 },
+        gnarliness: { 0: 0.06 }, length: { 0: 25 }, radius: { 0: 1.40 },
+        sections: { 0: 4 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.70 }, twist: { 0: 0.06 },
+        leaves: { angle: 64, count: 7, start: 0.24, size: 23.5, sizeVariance: 0.24 },
+      },
+      {
+        levels: 1, angle: { 1: 58 }, children: { 0: 6 },
+        force: { x: 0, y: 0.86, z: 0.50, strength: 0.038 },
+        gnarliness: { 0: 0.07, 1: 0.15 }, length: { 0: 26, 1: 15.2 }, radius: { 0: 1.42, 1: 0.68 },
+        sections: { 0: 5, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.26 }, taper: { 0: 0.70, 1: 0.66 }, twist: { 0: -0.10, 1: 0.14 },
+        leaves: { angle: 54, count: 3, start: 0.12, size: 14.8, sizeVariance: 0.28 },
+      },
+      {
+        levels: 2, angle: { 1: 58, 2: 60 }, children: { 0: 6, 1: 3 },
+        force: { x: 0, y: 0.85, z: 0.52, strength: 0.034 },
+        gnarliness: { 0: 0.08, 1: 0.16, 2: 0.18 }, length: { 0: 27, 1: 14.8, 2: 10.4 }, radius: { 0: 1.45, 1: 0.70, 2: 0.60 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.24, 2: 0.15 }, taper: { 0: 0.72, 1: 0.60, 2: 0.72 }, twist: { 0: -0.12, 1: 0.18, 2: 0 },
+        leaves: { angle: 52, count: 3, start: 0.08, size: 11.2, sizeVariance: 0.32 },
+      },
+    ],
+  },
+
+  // 7. 滨水垂柳 (Salix babylonica — Hydrophilic +Z lake-leaning weeping willow draping down to the water's edge!)
+  ezShoreWillow: {
+    seed: 55813,
+    type: 'deciduous',
+    barkType: 'willow',
+    leafType: 'ash',
+    leafTint: 0xacd66e, // Fresh sunlit tender West Lake weeping-willow green
+    barkTint: 0x6d5f4e,
+    alphaTest: 0.38,
+    widthBias: 1.24,
+    lakeLean: { leanZ: 0.30, drapeDrop: 0.32, lakesideBoost: 1.38 },
+    lods: [
+      {
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 0.80, z: 0.60, strength: 0.055 },
+        gnarliness: { 0: 0.07 }, length: { 0: 24 }, radius: { 0: 1.26 },
+        sections: { 0: 4 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.68 }, twist: { 0: 0.08 },
+        leaves: { angle: 74, count: 8, start: 0.20, size: 22.8, sizeVariance: 0.26 },
+      },
+      {
+        levels: 1, angle: { 1: 68 }, children: { 0: 6 },
+        force: { x: 0, y: 0.76, z: 0.64, strength: 0.048 },
+        gnarliness: { 0: 0.08, 1: 0.16 }, length: { 0: 25, 1: 15.8 }, radius: { 0: 1.28, 1: 0.62 },
+        sections: { 0: 5, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.24 }, taper: { 0: 0.68, 1: 0.68 }, twist: { 0: 0.10, 1: -0.10 },
+        leaves: { angle: 66, count: 3, start: 0.10, size: 15.0, sizeVariance: 0.30 },
+      },
+      {
+        levels: 2, angle: { 1: 68, 2: 72 }, children: { 0: 6, 1: 3 },
+        force: { x: 0, y: 0.72, z: 0.68, strength: 0.044 },
+        gnarliness: { 0: 0.09, 1: 0.18, 2: 0.20 }, length: { 0: 26, 1: 15.0, 2: 11.4 }, radius: { 0: 1.30, 1: 0.64, 2: 0.52 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.22, 2: 0.14 }, taper: { 0: 0.70, 1: 0.62, 2: 0.76 }, twist: { 0: 0.12, 1: -0.14, 2: 0 },
+        leaves: { angle: 64, count: 3, start: 0.06, size: 11.4, sizeVariance: 0.34 },
+      },
+    ],
+  },
+
+  // Preserved curated garden species (悬铃木 / 阔叶林)
+  ezAsh: {
+    seed: 51423,
+    type: 'deciduous',
+    barkType: 'willow',
+    leafType: 'ash',
+    leafTint: 0x90b66a,
+    barkTint: 0x766959,
+    alphaTest: 0.42,
+    widthBias: 1.18,
+    lods: [
+      {
+        levels: 0, angle: {}, children: {},
+        force: { x: 0, y: 1, z: 0, strength: 0.010 },
+        gnarliness: { 0: 0.05 }, length: { 0: 28 }, radius: { 0: 1.30 },
+        sections: { 0: 3 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.70 }, twist: { 0: 0.10 },
+        leaves: { angle: 54, count: 6, start: 0.40, size: 22.8, sizeVariance: 0.26 },
+      },
+      {
+        levels: 1, angle: { 1: 52 }, children: { 0: 5 },
+        force: { x: 0, y: 1, z: 0, strength: 0.010 },
+        gnarliness: { 0: 0.06, 1: 0.13 }, length: { 0: 28, 1: 15.6 }, radius: { 0: 1.32, 1: 0.65 },
+        sections: { 0: 4, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.40 }, taper: { 0: 0.70, 1: 0.68 }, twist: { 0: 0.15, 1: -0.14 },
+        leaves: { angle: 42, count: 3, start: 0.16, size: 14.4, sizeVariance: 0.32 },
+      },
+      {
+        levels: 2, angle: { 1: 50, 2: 54 }, children: { 0: 6, 1: 3 },
+        force: { x: 0, y: 1, z: 0, strength: 0.010 },
+        gnarliness: { 0: 0.07, 1: 0.14, 2: 0.16 }, length: { 0: 30, 1: 14.8, 2: 10.2 }, radius: { 0: 1.34, 1: 0.68, 2: 0.58 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.38, 2: 0.18 }, taper: { 0: 0.72, 1: 0.60, 2: 0.74 }, twist: { 0: 0.20, 1: -0.20, 2: 0 },
+        leaves: { angle: 42, count: 3, start: 0.12, size: 10.8, sizeVariance: 0.36 },
       },
     ],
   },
@@ -237,54 +353,30 @@ const SPECIES_PRESETS = {
     type: 'deciduous',
     barkType: 'oak',
     leafType: 'aspen',
-    leafTint: 0x6f9446,
+    leafTint: 0x9ec06c,
     barkTint: 0x817262,
     alphaTest: 0.42,
     widthBias: 1.10,
     lods: [
       {
-        levels: 0,
-        angle: {},
-        children: {},
+        levels: 0, angle: {}, children: {},
         force: { x: 0, y: 1, z: 0, strength: 0.012 },
-        gnarliness: { 0: 0.04 },
-        length: { 0: 28 },
-        radius: { 0: 1.24 },
-        sections: { 0: 3 },
-        segments: { 0: 4 },
-        start: {},
-        taper: { 0: 0.72 },
-        twist: { 0: 0.08 },
-        leaves: { angle: 56, count: 6, start: 0.40, size: 21.5, sizeVariance: 0.25 },
+        gnarliness: { 0: 0.04 }, length: { 0: 28 }, radius: { 0: 1.24 },
+        sections: { 0: 3 }, segments: { 0: 4 }, start: {}, taper: { 0: 0.72 }, twist: { 0: 0.08 },
+        leaves: { angle: 56, count: 6, start: 0.38, size: 21.5, sizeVariance: 0.25 },
       },
       {
-        levels: 1,
-        angle: { 1: 55 },
-        children: { 0: 5 },
+        levels: 1, angle: { 1: 55 }, children: { 0: 5 },
         force: { x: 0, y: 1, z: 0, strength: 0.014 },
-        gnarliness: { 0: 0.06, 1: 0.13 },
-        length: { 0: 28, 1: 14.0 },
-        radius: { 0: 1.25, 1: 0.62 },
-        sections: { 0: 4, 1: 3 },
-        segments: { 0: 5, 1: 3 },
-        start: { 1: 0.38 },
-        taper: { 0: 0.72, 1: 0.68 },
-        twist: { 0: 0.14, 1: -0.12 },
+        gnarliness: { 0: 0.06, 1: 0.13 }, length: { 0: 28, 1: 14.0 }, radius: { 0: 1.25, 1: 0.62 },
+        sections: { 0: 4, 1: 3 }, segments: { 0: 5, 1: 3 }, start: { 1: 0.38 }, taper: { 0: 0.72, 1: 0.68 }, twist: { 0: 0.14, 1: -0.12 },
         leaves: { angle: 44, count: 3, start: 0.14, size: 13.4, sizeVariance: 0.30 },
       },
       {
-        levels: 2,
-        angle: { 1: 54, 2: 56 },
-        children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 54, 2: 56 }, children: { 0: 6, 1: 3 },
         force: { x: 0, y: 1, z: 0, strength: 0.012 },
-        gnarliness: { 0: 0.07, 1: 0.15, 2: 0.17 },
-        length: { 0: 30, 1: 13.8, 2: 9.5 },
-        radius: { 0: 1.28, 1: 0.66, 2: 0.58 },
-        sections: { 0: 6, 1: 4, 2: 2 },
-        segments: { 0: 6, 1: 4, 2: 3 },
-        start: { 1: 0.36, 2: 0.16 },
-        taper: { 0: 0.74, 1: 0.62, 2: 0.74 },
-        twist: { 0: 0.18, 1: -0.18, 2: 0 },
+        gnarliness: { 0: 0.07, 1: 0.15, 2: 0.17 }, length: { 0: 30, 1: 13.8, 2: 9.5 }, radius: { 0: 1.28, 1: 0.66, 2: 0.58 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.36, 2: 0.16 }, taper: { 0: 0.74, 1: 0.62, 2: 0.74 }, twist: { 0: 0.18, 1: -0.18, 2: 0 },
         leaves: { angle: 42, count: 3, start: 0.10, size: 10.0, sizeVariance: 0.34 },
       },
     ],
@@ -297,9 +389,9 @@ function generateEzTreeLOD(preset, lodConfig) {
   const lVerts = [], lNormals = [], lUvs = [], lIndices = [];
 
   const queue = [{
-    origin: new T.Vector3(0, -1.6, 0), // buried root foot so sloped hillsides never float
+    origin: new T.Vector3(0, -1.8, 0),
     orientation: new T.Euler(),
-    length: lodConfig.length[0] + 1.6,
+    length: lodConfig.length[0] + 1.8,
     radius: lodConfig.radius[0],
     level: 0,
     sectionCount: lodConfig.sections[0],
@@ -309,8 +401,8 @@ function generateEzTreeLOD(preset, lodConfig) {
   const qForceTarget = new T.Vector3(lodConfig.force.x, lodConfig.force.y, lodConfig.force.z).normalize();
   const qForce = new T.Quaternion().setFromUnitVectors(UP, qForceTarget);
 
-  const addLeaf = (origin, orientation) => {
-    const leafSize = lodConfig.leaves.size * (1 + rng.random(lodConfig.leaves.sizeVariance, -lodConfig.leaves.sizeVariance));
+  const addLeaf = (origin, orientation, sizeMult = 1) => {
+    const leafSize = lodConfig.leaves.size * sizeMult * (1 + rng.random(lodConfig.leaves.sizeVariance, -lodConfig.leaves.sizeVariance));
     const W = leafSize;
     const L = leafSize;
     let baseIdx = lVerts.length / 3;
@@ -326,8 +418,7 @@ function generateEzTreeLOD(preset, lodConfig) {
         c.applyEuler(eRot).applyEuler(orientation).add(origin);
         lVerts.push(c.x, c.y, c.z);
       }
-      // Outward spherical canopy normal blends smoothly across double billboards
-      const n = origin.clone().sub(new T.Vector3(0, lodConfig.length[0] * 0.55, 0)).normalize();
+      const n = origin.clone().sub(new T.Vector3(0, lodConfig.length[0] * 0.52, 0)).normalize();
       if (n.lengthSq() < 0.01) n.set(0, 1, 0);
       for (let k = 0; k < 4; k++) lNormals.push(n.x, n.y, n.z);
       lUvs.push(0, 1, 0, 0, 1, 0, 1, 1);
@@ -404,7 +495,6 @@ function generateEzTreeLOD(preset, lodConfig) {
       }
     }
 
-    // Terminal shoot / crown cap
     if (preset.type === 'deciduous') {
       const last = sections[sections.length - 1];
       if (branch.level < lodConfig.levels) {
@@ -421,9 +511,8 @@ function generateEzTreeLOD(preset, lodConfig) {
         addLeaf(last.origin, last.orientation);
       }
     } else if (branch.level === 0) {
-      // Conifer top crown needles
       const top = sections[sections.length - 1];
-      addLeaf(top.origin, top.orientation);
+      addLeaf(top.origin, top.orientation, 0.72);
     }
 
     if (branch.level === lodConfig.levels) {
@@ -443,7 +532,9 @@ function generateEzTreeLOD(preset, lodConfig) {
         const q2 = new T.Quaternion().setFromAxisAngle(UP, radialAngle);
         const q3 = new T.Quaternion().setFromEuler(parentOri);
         const leafOri = new T.Euler().setFromQuaternion(q3.multiply(q2.multiply(q1)));
-        addLeaf(leafOrigin, leafOri);
+        // Taper conifer spires naturally toward the apex
+        const spireMult = preset.type === 'evergreen' ? (1.16 - 0.64 * leafStart) : 1.0;
+        addLeaf(leafOrigin, leafOri, spireMult);
       }
     } else {
       const childCount = lodConfig.children[branch.level] ?? 4;
@@ -479,12 +570,31 @@ function generateEzTreeLOD(preset, lodConfig) {
     }
   }
 
-  // Normalize tree geometry to unit height [y=0..1] (with buried root down to -0.04)
+  // Hydrophilic lakeside low-skirting canopy clusters (+Z faces open lake!):
+  // Adds lush, rounded, water-skimming outer foliage puffs on the lakeside so shore trees
+  // shade passersby and form a continuous green curtain without exposed bare trunks!
+  if (preset.lakeLean) {
+    const baseH = lodConfig.length[0];
+    const puffCount = lodConfig.levels === 0 ? 3 : lodConfig.levels === 1 ? 5 : 7;
+    for (let i = 0; i < puffCount; i++) {
+      const f = (i + 0.5) / puffCount;
+      const az = (f - 0.5) * Math.PI * 1.15; // fan cleanly across the +Z lake-facing hemisphere
+      const rad = baseH * (0.34 + 0.20 * Math.sin(f * Math.PI));
+      const px = Math.sin(az) * rad;
+      const pz = Math.cos(az) * rad + baseH * 0.16;
+      const py = baseH * (0.20 + 0.24 * Math.sin(f * Math.PI) + rng.random(0.08, -0.04));
+      const drapeOri = new T.Euler(0.45 + rng.random(0.28, -0.10), az, rng.random(0.18, -0.18));
+      addLeaf(new T.Vector3(px, py, pz), drapeOri, lodConfig.levels === 0 ? 1.08 : 1.24);
+    }
+  }
+
+  // Normalize tree geometry to unit height [y=0..1] (with buried root foot down to -0.05)
   let maxY = 1;
   for (let i = 1; i < lVerts.length; i += 3) if (lVerts[i] > maxY) maxY = lVerts[i];
   for (let i = 1; i < bVerts.length; i += 3) if (bVerts[i] > maxY) maxY = bVerts[i];
   const invH = 1 / maxY;
   const wScale = invH * (preset.widthBias ?? 1);
+  const lean = preset.lakeLean;
 
   const normalizeBuf = (verts, isLeaf) => {
     const pos = new Float32Array(verts.length);
@@ -492,9 +602,20 @@ function generateEzTreeLOD(preset, lodConfig) {
     const flex = new Float32Array((verts.length / 3) * 2);
     let maxR = 0.01;
     for (let i = 0; i < verts.length; i += 3) {
-      const x = verts[i] * wScale;
-      const y = verts[i + 1] * invH;
-      const z = verts[i + 2] * wScale;
+      let x = verts[i] * wScale;
+      let y = verts[i + 1] * invH;
+      let z = verts[i + 2] * wScale;
+      if (lean) {
+        const hPos = Math.max(0, y);
+        // Gentle hydrophilic trunk & crown arch leaning gracefully toward +Z (open lake)
+        z += lean.leanZ * Math.pow(hPos, 1.35);
+        if (isLeaf && z > 0) {
+          // Fuller, rounder lakeside canopy draping lower toward water
+          const lakeFactor = Math.min(1, z * 2.1);
+          z *= 1 + (lean.lakesideBoost - 1) * lakeFactor * 0.55;
+          y = Math.max(0.09, y - lean.drapeDrop * lakeFactor * (1.05 - 0.55 * hPos));
+        }
+      }
       pos[i] = x; pos[i + 1] = y; pos[i + 2] = z;
       const r = Math.hypot(x, z);
       if (r > maxR) maxR = r;
@@ -504,9 +625,8 @@ function generateEzTreeLOD(preset, lodConfig) {
       const h = Math.max(0, y);
       const rNorm = Math.min(1, Math.hypot(x, z) / maxR);
       if (isLeaf) {
-        // Rich internal canopy AO (darker inside core, warm sunlit outer crown)
-        const ao = 0.62 + 0.24 * Math.min(1, h) + 0.18 * rNorm;
-        col[i] = ao; col[i + 1] = ao * 1.03; col[i + 2] = ao * 0.96;
+        const ao = 0.68 + 0.30 * Math.min(1, h) + 0.20 * rNorm;
+        col[i] = ao; col[i + 1] = ao * 1.04; col[i + 2] = ao * 0.96;
         flex[vi] = 0.022 * h * (0.55 + 0.45 * rNorm);
         flex[vi + 1] = 0.014 * (0.4 + 0.6 * rNorm);
       } else {
@@ -588,7 +708,6 @@ function injectEzWindAndInk(shader, isLeaf) {
     `);
 
   if (isLeaf) {
-    // Preserve leaf card density at mip distances so dense hills never thin out
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', canopyNormals)
       .replace('#include <lights_lambert_pars_fragment>', leafBackscatter)
@@ -605,8 +724,6 @@ function injectEzWindAndInk(shader, isLeaf) {
       outgoingLight = mix(outgoingLight, vec3(ezLum), 0.12 + 0.48 * uPlantFrost);
       outgoingLight += vec3(0.020, 0.028, 0.040) * uPlantFrost;
       outgoingLight *= mix(vec3(1.0), vec3(1.16, 1.03, 0.78), uPlantWarmth);
-      // Issue #5: Keep near trees richly textured (never solid pitch black), gently darken distant woods
-      // (90m -> 420m) into velvety charcoal-sepia ink (微微发黑) while keeping a gentle green tag for post-pass blur.
       float ezFar = smoothstep(${meters(92)}, ${meters(420)}, vEzDist) * uTreeInkMix;
       vec3 deepWoodInk = vec3(ezLum * 0.72, ezLum * 0.88, ezLum * 0.66);
       outgoingLight = mix(outgoingLight, deepWoodInk, ezFar * 0.52);

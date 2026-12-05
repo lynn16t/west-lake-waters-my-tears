@@ -428,15 +428,19 @@ function mound(parent, material, x, z, rx, rz, top, bottom = -.22, seed = 3) {
   return mesh(parent, geometry, material, x, 0, z);
 }
 
-export function tree(parent, x, y, z, scale, kind, seed) {
+export function tree(parent, x, y, z, scale, kind, seed, yaw) {
   const rng = randomizer(seed);
   const plant = createInkTree(kind);
   plant.position.set(x,y,z);
   parent.add(plant);
-  const height = meters((kind === 'plum' ? 6.5 : 9.2) * scale);
-  const width=.86+rng()*.27;
-  plant.rotation.y = rng()*TAU;
-  plant.scale.set(height*width,height,height*(.91+rng()*.18));
+  const baseMeters = kind === 'plum' ? 6.5
+    : kind === 'ezOsmanthus' ? 5.8
+      : kind === 'ezMetasequoia' ? 14.5
+        : kind === 'ezMaple' ? 8.2 : 9.6;
+  const height = meters(baseMeters * scale);
+  const width=.88+rng()*.26;
+  plant.rotation.y = yaw ?? rng()*TAU;
+  plant.scale.set(height*width,height,height*(.92+rng()*.18));
   plant.userData.tint = new T.Color().setRGB(.84+rng()*.16,.88+rng()*.14,.80+rng()*.18);
   return plant;
 }
@@ -681,8 +685,15 @@ function causeway(parent, path, width, palette, options) {
     if (options.clearing && Math.hypot(x - options.clearing[0], z - options.clearing[2]) < meters(15)) continue;
     const light = options.modern && (i % 4 >= 2);
     const edgeHeight = (options.deck ?? deckHeight) * .61;
+    // Causeway trees lean gracefully outward over the lake, shading the walkway and framing the bank
+    const lakeYaw = Math.atan2(-tangent.z * Math.sign(side), tangent.x * Math.sign(side)) + (rng() - .5) * .36;
+    const causewayKind = options.growing
+      ? (light ? 'plum' : 'willow')
+      : light
+        ? (i % 8 === 6 ? 'ezMaple' : 'plum')
+        : (i % 5 === 0 ? 'ezShorePterocarya' : 'ezShoreWillow');
     const crown = tree(options.growing ? parent : foliage,
-      x,edgeHeight,z,.48+rng()*.68,light?'plum':'willow',i+options.seed);
+      x,edgeHeight,z,.62+rng()*.62,causewayKind,i+options.seed,lakeYaw);
     if (options.growing) state.tail.push({ object:crown, start:t, kind:'tree' });
   }
   if (!options.growing) batchTrees(parent,foliage);
@@ -1299,22 +1310,35 @@ export function batchTrees(root, trees) {
 function shoreTrees(root, shore, seed, elevation, clearing,modern) {
   const trees = new T.Group();
   const rng = randomizer(seed);
-  for (let i = 0; i < 420; i++) {
-    const at = i / 420;
+  for (let i = 0; i < 480; i++) {
+    const at = i / 480;
     const point = shore.getPointAt(at);
     const tangent = shore.getTangentAt(at);
     const east = point.x > 16 && point.z < 23;
     if (east && i % 3 === 0) continue;
-    const out = meters(8 + rng() * 34);
+    const frontRow = i % 2 === 0;
+    const out = meters(frontRow ? 3.2 + rng() * 10.5 : 12.5 + rng() * 22);
     const side = modern && modernBankDistance(point.x+tangent.z*.25,point.z-tangent.x*.25)<0 ? -1 : 1;
     const x = point.x + tangent.z * out * side;
     const z = point.z - tangent.x * out * side;
     if (clearing && Math.hypot(x-clearing[0], z-clearing[2]) < meters(12)) continue;
     const y = elevation(x,z);
-    if (y < meters(.25)) continue;
-    const scale = east ? .65+rng()*.58 : .85+rng()*.95;
-    const kind = i % 5 === 0 ? 'willow' : i % 3 === 0 ? 'ezAsh' : i % 3 === 1 ? 'ezCamphor' : 'ezAspen';
-    tree(trees,x,y,z,scale,kind,i*19+seed);
+    if (y < meters(.20)) continue;
+    // Outward normal pointing straight back toward open lake water
+    const lakeYaw = Math.atan2(-tangent.z * side, tangent.x * side) + (rng() - .5) * .40;
+    let kind, scale, yaw;
+    if (frontRow) {
+      const r = rng();
+      kind = r < .46 ? 'ezShorePterocarya' : r < .84 ? 'ezShoreWillow' : 'ezMaple';
+      scale = east ? .78 + rng() * .48 : .96 + rng() * .62;
+      yaw = lakeYaw;
+    } else {
+      const r = rng();
+      kind = r < .18 ? 'ezMetasequoia' : r < .52 ? 'ezCamphor' : r < .76 ? 'ezMaple' : 'ezOsmanthus';
+      scale = east ? .72 + rng() * .56 : .88 + rng() * .82;
+      yaw = undefined;
+    }
+    tree(trees,x,y,z,scale,kind,i*19+seed,yaw);
   }
   batchTrees(root, trees);
 }
@@ -1338,16 +1362,23 @@ export function scenery(chapter, elevation, audit) {
   const shore = shoreline(modern);
   shoreTrees(root, shore, 29, elevation, chapter.position,modern);
   const islandTrees = new T.Group();
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 165; i++) {
     const a = rng() * TAU;
     const r = Math.sqrt(rng()) * 5.6;
     const plum = chapter.id === 'plum' && i < 16;
     const x = geography.gushan[0] + Math.cos(a)*r;
     const z = geography.gushan[1] + Math.sin(a)*r*.68;
     const y = elevation(x,z);
-    if (y <= meters(.4) || chapter.id === 'plum' && Math.hypot(x-chapter.position[0], z-chapter.position[2]) < meters(11)) continue;
-    const kind = plum ? 'plum' : i % 4 === 0 ? 'ezPine' : i % 2 === 0 ? 'ezCamphor' : 'ezAsh';
-    tree(islandTrees,x,y,z,.82+rng()*.88,kind,i+50);
+    if (y <= meters(.35) || chapter.id === 'plum' && Math.hypot(x-chapter.position[0], z-chapter.position[2]) < meters(11)) continue;
+    const rim = r > 4.2 && y < meters(4.2);
+    const yaw = rim ? Math.atan2(x - geography.gushan[0], z - geography.gushan[1]) + (rng() - .5) * .4 : undefined;
+    const kind = plum ? 'plum'
+      : rim ? (i % 2 === 0 ? 'ezShorePterocarya' : 'ezShoreWillow')
+        : i % 7 === 0 ? 'ezMetasequoia'
+          : i % 5 === 0 ? 'ezPine'
+            : i % 4 === 0 ? 'ezMaple'
+              : i % 3 === 0 ? 'ezOsmanthus' : 'ezCamphor';
+    tree(islandTrees,x,y,z,.84+rng()*.86,kind,i+50,yaw);
   }
   batchTrees(root,islandTrees);
   const bridgeAt = (path,center) => {

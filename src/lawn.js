@@ -2,11 +2,11 @@ import * as T from 'three';
 import { inkBounds, inkGeometry, lawnMaterial } from './ink-flora.js';
 import { meters } from './world.js';
 
-const spacing=meters(.60);
+const spacing=meters(.36);
 const cells=16;
 const tileSize=cells*spacing;
-const range=meters(24);
-const budget=4800;
+const range=meters(26);
+const budget=11500;
 const noise=(x,z)=>{
   const n=Math.imul(x,0x9e3779b1)^Math.imul(z,0x85ebca6b);
   return (Math.imul(n^(n>>>16),0x21f0aaad)>>>0)/4294967296;
@@ -53,16 +53,16 @@ export function lakesideLawn() {
       const field=patchNoise(x/meters(12),z/meters(12));
       const bank=shore(x,z);
       if (bank<meters(.10) && y<meters(.56)) continue;
-      const damp=(1-smoothstep(bank,meters(1.4),meters(8)))*(1-smoothstep(y,meters(.8),meters(2.1)));
-      const frost=season==='snow' ? .37 : season==='winter' ? .73 : 1;
-      const density=(.08+.78*smoothstep(tuft+field*.32,.35,1.07)+damp*.14)*frost;
+      const damp=(1-smoothstep(bank,meters(1.2),meters(11)))*(1-smoothstep(y,meters(.8),meters(2.6)));
+      const frost=season==='snow' ? .42 : season==='winter' ? .76 : 1;
+      const density=Math.min(.98,(.44+.56*smoothstep(tuft+field*.32,.14,.92)+damp*.26)*frost);
       const variation=noise(a+441,b-935);
       if (variation>density) continue;
       const dx=heightAt(x+meters(.66),z)-y,dz=heightAt(x,z+meters(.66))-y;
-      if (Math.hypot(dx,dz)>meters(.57)) continue;
-      const high=smoothstep(noise(a-21,b+91),.42,.94);
-      const height=meters((.085+seed*.13+high*(.24+damp*.30))*(.72+tuft*.42));
-      const width=meters(.18+seed*.30+high*.11);
+      if (Math.hypot(dx,dz)>meters(.72)) continue;
+      const high=smoothstep(noise(a-21,b+91),.32,.90);
+      const height=meters((.13+seed*.17+high*(.30+damp*.36))*(.78+tuft*.44));
+      const width=meters(.28+seed*.38+high*.18);
       pose.position.set(x,y-meters(.024),z);
       pose.rotation.set(dz/meters(3.7),seed*2*Math.PI,-dx/meters(3.7),'YXZ');
       pose.scale.set(width,height,width*(.68+variation*.72));
@@ -90,7 +90,7 @@ export function lakesideLawn() {
     },
     update(camera) {
       const {x,z}=camera;
-      if (camera.y-heightAt(x,z)>meters(22)) {
+      if (camera.y-heightAt(x,z)>meters(26)) {
         mesh.visible=false;
         return;
       }

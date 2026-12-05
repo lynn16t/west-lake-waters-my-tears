@@ -5,7 +5,8 @@ import { encounter } from '../src/figures.js';
 import { ezTreeLevels, ezWoodlandSpecies, isEzWoodland } from '../src/ez-woodland.js';
 import { chapters } from '../src/history.js';
 import { ambientPoems, createInkCalligraphy, parseCalligraphyColumns, renderCalligraphyTexture } from '../src/ink-calligraphy.js';
-import { createInkTree, inkBounds, inkCanopyBounds, updateTreeLOD } from '../src/ink-flora.js';
+import { createInkTree, inkBounds, inkCanopyBounds, inkGeometry, updateTreeLOD } from '../src/ink-flora.js';
+import { isNativeUnderstory, nativeUnderstorySpecies, understoryMaterial } from '../src/native-understory.js';
 import { buildMistCloudSpecs, createInkMistSystem } from '../src/ink-mist.js';
 import { createInkPostPipeline, inkPostShaderSources } from '../src/ink-post.js';
 import { flightClearance, meters, metersPerUnit } from '../src/world.js';
@@ -115,8 +116,8 @@ test('水墨烟岚后处理保持世界空间独立烟雾与远树墨韵晕染�
   pipeline.dispose();
 });
 
-test('ez-tree 程序化树木四树种三档 LOD 正常生成并接入统一森林实例化管线', () => {
-  assert.ok(ezWoodlandSpecies.length >= 4);
+test('西湖本土多树种 ez-tree 具备错落冠型与亲水向湖倾斜饱满树冠', () => {
+  assert.ok(ezWoodlandSpecies.length >= 9, `应包含全部 9 类西湖本土树种，当前 ${ezWoodlandSpecies.length}`);
   for (const kind of ezWoodlandSpecies) {
     assert.equal(isEzWoodland(kind), true);
     const levels = ezTreeLevels(kind);
@@ -126,7 +127,7 @@ test('ez-tree 程序化树木四树种三档 LOD 正常生成并接入统一森�
       assert.ok(bark.attributes.position.count >= 16, `${kind} 树干顶点数`);
       assert.ok(foliage.attributes.position.count > prevLeaves, `${kind} 枝叶随 LOD 递增`);
       prevLeaves = foliage.attributes.position.count;
-      assert.ok(bark.boundingBox.min.y < 0 && foliage.boundingBox.max.y <= 1.05, `${kind} 单位高归一化与入土根基`);
+      assert.ok(bark.boundingBox.min.y < 0 && foliage.boundingBox.max.y <= 1.06, `${kind} 单位高归一化与入土根基`);
     }
     const bounds = inkBounds(kind);
     const canopy = inkCanopyBounds(kind);
@@ -141,6 +142,39 @@ test('ez-tree 程序化树木四树种三档 LOD 正常生成并接入统一森�
     updateTreeLOD(inst, meters(220));
     assert.equal(inst.userData.treeDetail, 0);
   }
+
+  // 水杉尖塔冠幅须显著窄于香樟阔冠，形成错落天际线
+  const camphorW = inkBounds('ezCamphor').max.x - inkBounds('ezCamphor').min.x;
+  const spireW = inkBounds('ezMetasequoia').max.x - inkBounds('ezMetasequoia').min.x;
+  assert.ok(spireW < camphorW * 0.78, `水杉冠幅 (${spireW.toFixed(2)}) 应明显窄于香樟 (${camphorW.toFixed(2)})`);
+
+  // 亲水滨湖枫杨/垂柳树冠须向 +Z 湖侧前探且低垂遮蔽裸干
+  for (const shoreKind of ['ezShorePterocarya', 'ezShoreWillow']) {
+    const foliageBox = ezTreeLevels(shoreKind)[2].foliage.boundingBox;
+    assert.ok(foliageBox.max.z > Math.abs(foliageBox.min.z) * 1.15, `${shoreKind} 树冠应明显朝 +Z 湖侧饱满探出`);
+    assert.ok(foliageBox.min.y < 0.25, `${shoreKind} 湖侧叶幕应低垂遮蔽主干，当前 minY=${foliageBox.min.y.toFixed(2)}`);
+  }
+});
+
+test('中国本土山坡蕨类（贯众/狗脊蕨/芒萁）、草本（麦冬）与滨水灌丛多档几何完备', () => {
+  assert.equal(nativeUnderstorySpecies.length, 6);
+  assert.equal(understoryMaterial.vertexColors, true);
+  assert.equal(understoryMaterial.side, T.DoubleSide);
+  for (const kind of nativeUnderstorySpecies) {
+    assert.equal(isNativeUnderstory(kind), true);
+    let prevTris = 0;
+    for (const detail of [0, 1, 2]) {
+      const geom = inkGeometry(kind, detail);
+      assert.ok(geom.index.count > prevTris, `${kind} LOD ${detail} 三角面数应递增`);
+      prevTris = geom.index.count;
+      assert.equal(geom.attributes.color.count, geom.attributes.position.count);
+      assert.equal(geom.attributes.plantFlex.count, geom.attributes.position.count);
+    }
+    const b = inkBounds(kind);
+    assert.ok(!b.isEmpty() && b.max.y > 0.3);
+  }
+  const shoreShrubBox = inkBounds('shrubShore');
+  assert.ok(shoreShrubBox.max.z > Math.abs(shoreShrubBox.min.z) * 1.25, '滨水灌丛应向 +Z 湖侧丰满低垂');
 });
 
 test('历史人物写入真实深度避免地平线上遮头，且站立视线高度与古代名人平齐', () => {

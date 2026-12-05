@@ -1111,20 +1111,24 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
   gardenWall(moon,palette,{width:10,height:2.86,depth:.31,z:1.73,moon:true,roof:false});
   batchMasonry(moon);
   stele(root,{...mark,position:island.stelePoint},elevation,palette,6,island.level);
-  // Dense lush outer-ring woodland on Xiaoyingzhou (三潭印月, matching real aerial photo Image 3)
+  // Dense staggered outer-ring woodland on Xiaoyingzhou (三潭印月, matching real aerial photo):
+  // Outer band leans gracefully out over West Lake hiding bare trunks; inner band mixes 水杉/香樟/鸡爪槭/桂花!
   const islandTrack=new T.CatmullRomCurve3(xiaoyingShore.map(([x,z])=>new T.Vector3(x,0,z)),true);
   for (let i=0;i<260;i++) {
     const at=islandTrack.getPointAt(i/260), tangent=islandTrack.getTangentAt(i/260);
     for (const band of [0,1]) {
       for (const side of [-1,1]) {
-        const offset=band===0 ? (.07+rng()*.18) : (.22+rng()*.26);
+        const offset=band===0 ? (.06+rng()*.16) : (.21+rng()*.26);
         const x=at.x+tangent.z*offset*side,z=at.z-tangent.x*offset*side;
         const y=elevation(x,z);
-        if (modernBankDistance(x,z)<.035 || y<meters(.12)) continue;
+        if (modernBankDistance(x,z)<.030 || y<meters(.12)) continue;
         if (Math.hypot(x-mark.position[0],z-mark.position[1])<meters(11) ||
             Math.hypot(x-island.stelePoint[0],z-island.stelePoint[1])<meters(6.5)) continue;
-        const kind = i%7===0 ? 'willow' : i%11===0 ? 'plum' : (i+band)%3===0 ? 'ezAsh' : (i+band)%3===1 ? 'ezCamphor' : 'ezAspen';
-        tree(gardenTrees,x,y,z,.82+rng()*.62,kind,i*13+band*7);
+        const lakeYaw = band===0 ? Math.atan2(-tangent.z*side, tangent.x*side) + (rng()-.5)*.4 : undefined;
+        const kind = band===0
+          ? (i%5===0 ? 'ezMaple' : i%2===0 ? 'ezShorePterocarya' : 'ezShoreWillow')
+          : (i%9===0 ? 'ezMetasequoia' : i%7===0 ? 'plum' : i%4===0 ? 'ezMaple' : i%3===0 ? 'ezOsmanthus' : 'ezCamphor');
+        tree(gardenTrees,x,y,z,band===0 ? .92+rng()*.52 : .84+rng()*.72,kind,i*13+band*7,lakeYaw);
         break;
       }
     }

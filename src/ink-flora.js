@@ -5,6 +5,10 @@ import {
   createEzTree, ezBounds, ezCanopyBounds, isEzWoodland,
   setEzTreeInkMix, setEzTreeSeason, setEzTreeWind, updateEzTreeLOD,
 } from './ez-woodland.js';
+import {
+  isNativeUnderstory, setUnderstoryInkMix, setUnderstorySeason, setUnderstoryWind,
+  understoryBounds, understoryGeometry,
+} from './native-understory.js';
 
 const tau = Math.PI * 2;
 const up = new T.Vector3(0,1,0);
@@ -122,6 +126,7 @@ function grass(mesh,reed,short = false) {
 }
 
 export function inkGeometry(kind,detail = 1) {
+  if (isNativeUnderstory(kind)) return understoryGeometry(kind,detail);
   if (isWoodland(kind)) return inkTreeLevels(kind)[detail].bark;
   const key = `${kind}/${detail}`;
   if (!geometryCache.has(key)) {
@@ -168,6 +173,7 @@ function windBounds(geometries) {
 
 export function inkBounds(kind) {
   if (isEzWoodland(kind)) return ezBounds(kind);
+  if (isNativeUnderstory(kind)) return understoryBounds(kind);
   if (isWoodland(kind)) inkTreeLevels(kind);
   else if (!boundsCache.has(kind)) boundsCache.set(kind,windBounds(partsOf(kind)));
   return boundsCache.get(kind);
@@ -229,7 +235,7 @@ function bendInk(shader,lawn=false) {
       float flutter = sin(uPlantTime*5.8+phase+position.y*13.-.68);
       transformed.x += bend*plantFlex.x + flutter*plantFlex.y;
       transformed.z += (cos(t*.84)*plantFlex.x + flutter*plantFlex.y)*.39;
-      ${lawn ? `transformed *= 1.-smoothstep(${meters(13)},${meters(22)},distance(seed,cameraPosition));` : ''}
+      ${lawn ? `transformed *= 1.-smoothstep(${meters(16)},${meters(26)},distance(seed,cameraPosition));` : ''}
     `);
 }
 
@@ -409,15 +415,18 @@ export function setInkWind(time,position) {
   breeze.value=time;
   if (position) viewer.value.copy(position);
   setEzTreeWind(time,position);
+  setUnderstoryWind(time);
 }
 
 export function setInkSeason(theme) {
   frost.value = theme==='snow' ? 1 : theme==='winter' ? .25 : 0;
   warmth.value = theme==='amber' ? .63 : theme==='winter' ? .35 : 0;
   setEzTreeSeason(theme);
+  setUnderstorySeason(theme);
 }
 
 export function setInkFloraStyleMix(value) {
   styleInkMix.value = value;
   setEzTreeInkMix(value);
+  setUnderstoryInkMix(value);
 }

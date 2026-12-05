@@ -471,7 +471,11 @@ export class LakeScene {
       this.terrainHeight=(modern ? this.terrain.modern : this.terrain.historic).heightAt;
       if (this.vegetation) this.vegetation.root.visible=false;
       if (!this.vegetationModes.has(modern)) {
-        const plants=vegetation(this.terrainHeight,modern ? {shore:closedRing(modernCoast),waterAt:(x,z)=>modernBankDistance(x,z)<0} : {});
+        const plants=vegetation(this.terrainHeight,modern ? {
+          shore:closedRing(modernCoast),
+          waterAt:(x,z)=>modernBankDistance(x,z)<0,
+          bankDistance:modernBankDistance,
+        } : { bankDistance:historicBankDistance });
         this.stage.add(plants.root);
         this.vegetationModes.set(modern,plants);
       }
