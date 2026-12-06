@@ -44,7 +44,7 @@ const frost = { value: 0 };
 const warmth = { value: 0 };
 const inkMix = { value: 1 };
 const viewer = { value: new T.Vector3() };
-const thresholds = { near: [40, 52], middle: [115, 140] };
+const thresholds = { near: [22, 29], middle: [72, 88] };
 
 export function isEzWoodland(kind) {
   return EZ_SPECIES.has(kind);
@@ -92,11 +92,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 46, count: 3, start: 0.16, size: 14.2, sizeVariance: 0.30 },
       },
       {
-        levels: 2, angle: { 1: 54, 2: 56 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 54, 2: 56 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 1, z: 0, strength: 0.005 },
-        gnarliness: { 0: 0.07, 1: 0.15, 2: 0.17 }, length: { 0: 29, 1: 14.0, 2: 9.8 }, radius: { 0: 1.46, 1: 0.72, 2: 0.62 },
-        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.38, 2: 0.18 }, taper: { 0: 0.72, 1: 0.58, 2: 0.72 }, twist: { 0: -0.18, 1: 0.28, 2: 0 },
-        leaves: { angle: 44, count: 3, start: 0.12, size: 10.6, sizeVariance: 0.34 },
+        gnarliness: { 0: 0.08, 1: 0.17, 2: 0.19 }, length: { 0: 29, 1: 14.5, 2: 10.2 }, radius: { 0: 1.50, 1: 0.72, 2: 0.60 },
+        sections: { 0: 7, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.36, 2: 0.16 }, taper: { 0: 0.72, 1: 0.60, 2: 0.74 }, twist: { 0: -0.18, 1: 0.28, 2: 0.10 },
+        leaves: { angle: 44, count: 3, start: 0.08, size: 9.8, sizeVariance: 0.36 },
       },
     ],
   },
@@ -127,11 +127,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 34, count: 2, start: 0.14, size: 14.5, sizeVariance: 0.20 },
       },
       {
-        levels: 1, angle: { 1: 84 }, children: { 0: 22 },
+        levels: 1, angle: { 1: 84 }, children: { 0: 24 }, starLeaves: true,
         force: { x: 0, y: 1, z: 0, strength: 0.003 },
-        gnarliness: { 0: 0.025, 1: 0.05 }, length: { 0: 58, 1: 18.0 }, radius: { 0: 1.15, 1: 0.30 },
-        sections: { 0: 8, 1: 3 }, segments: { 0: 6, 1: 3 }, start: { 1: 0.16 }, taper: { 0: 0.78, 1: 0.74 }, twist: { 0: 0, 1: 0 },
-        leaves: { angle: 34, count: 3, start: 0.10, size: 10.4, sizeVariance: 0.22 },
+        gnarliness: { 0: 0.025, 1: 0.06 }, length: { 0: 58, 1: 18.2 }, radius: { 0: 1.22, 1: 0.30 },
+        sections: { 0: 8, 1: 3 }, segments: { 0: 7, 1: 3 }, start: { 1: 0.15 }, taper: { 0: 0.78, 1: 0.74 }, twist: { 0: 0, 1: 0 },
+        leaves: { angle: 34, count: 3, start: 0.08, size: 9.6, sizeVariance: 0.24 },
       },
     ],
   },
@@ -162,11 +162,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 38, count: 2, start: 0.16, size: 14.2, sizeVariance: 0.22 },
       },
       {
-        levels: 1, angle: { 1: 102 }, children: { 0: 22 },
+        levels: 1, angle: { 1: 102 }, children: { 0: 24 }, starLeaves: true,
         force: { x: 0, y: 1, z: 0, strength: -0.003 },
-        gnarliness: { 0: 0.06, 1: 0.09 }, length: { 0: 48, 1: 20.5 }, radius: { 0: 1.08, 1: 0.35 },
-        sections: { 0: 8, 1: 3 }, segments: { 0: 6, 1: 3 }, start: { 1: 0.22 }, taper: { 0: 0.72, 1: 0.72 }, twist: { 0: 0, 1: 0 },
-        leaves: { angle: 38, count: 3, start: 0.12, size: 10.2, sizeVariance: 0.24 },
+        gnarliness: { 0: 0.07, 1: 0.11 }, length: { 0: 48, 1: 21.0 }, radius: { 0: 1.14, 1: 0.36 },
+        sections: { 0: 8, 1: 3 }, segments: { 0: 7, 1: 3 }, start: { 1: 0.20 }, taper: { 0: 0.72, 1: 0.72 }, twist: { 0: 0, 1: 0 },
+        leaves: { angle: 38, count: 3, start: 0.10, size: 9.6, sizeVariance: 0.26 },
       },
     ],
   },
@@ -197,11 +197,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 50, count: 3, start: 0.14, size: 13.8, sizeVariance: 0.32 },
       },
       {
-        levels: 2, angle: { 1: 62, 2: 58 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 62, 2: 58 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 1, z: 0, strength: 0.004 },
-        gnarliness: { 0: 0.10, 1: 0.18, 2: 0.20 }, length: { 0: 26, 1: 14.5, 2: 9.8 }, radius: { 0: 1.18, 1: 0.65, 2: 0.56 },
-        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.30, 2: 0.16 }, taper: { 0: 0.74, 1: 0.62, 2: 0.74 }, twist: { 0: 0.18, 1: -0.20, 2: 0 },
-        leaves: { angle: 46, count: 3, start: 0.10, size: 10.2, sizeVariance: 0.36 },
+        gnarliness: { 0: 0.11, 1: 0.20, 2: 0.22 }, length: { 0: 26, 1: 15.0, 2: 10.2 }, radius: { 0: 1.22, 1: 0.65, 2: 0.56 },
+        sections: { 0: 7, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.28, 2: 0.14 }, taper: { 0: 0.74, 1: 0.62, 2: 0.74 }, twist: { 0: 0.18, 1: -0.20, 2: 0.12 },
+        leaves: { angle: 46, count: 3, start: 0.08, size: 9.4, sizeVariance: 0.38 },
       },
     ],
   },
@@ -232,11 +232,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 48, count: 3, start: 0.12, size: 13.8, sizeVariance: 0.28 },
       },
       {
-        levels: 2, angle: { 1: 56, 2: 54 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 56, 2: 54 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 1, z: 0, strength: 0.005 },
-        gnarliness: { 0: 0.08, 1: 0.16, 2: 0.16 }, length: { 0: 22, 1: 12.4, 2: 8.6 }, radius: { 0: 1.22, 1: 0.66, 2: 0.56 },
-        sections: { 0: 5, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.22, 2: 0.14 }, taper: { 0: 0.70, 1: 0.62, 2: 0.72 }, twist: { 0: 0.15, 1: -0.15, 2: 0 },
-        leaves: { angle: 46, count: 3, start: 0.08, size: 10.2, sizeVariance: 0.30 },
+        gnarliness: { 0: 0.09, 1: 0.18, 2: 0.18 }, length: { 0: 22, 1: 12.8, 2: 8.8 }, radius: { 0: 1.26, 1: 0.66, 2: 0.56 },
+        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.20, 2: 0.12 }, taper: { 0: 0.70, 1: 0.62, 2: 0.72 }, twist: { 0: 0.15, 1: -0.15, 2: 0.08 },
+        leaves: { angle: 46, count: 3, start: 0.06, size: 9.6, sizeVariance: 0.32 },
       },
     ],
   },
@@ -269,11 +269,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 54, count: 3, start: 0.12, size: 14.8, sizeVariance: 0.28 },
       },
       {
-        levels: 2, angle: { 1: 58, 2: 60 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 58, 2: 60 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 0.85, z: 0.52, strength: 0.034 },
-        gnarliness: { 0: 0.08, 1: 0.16, 2: 0.18 }, length: { 0: 27, 1: 14.8, 2: 10.4 }, radius: { 0: 1.45, 1: 0.70, 2: 0.60 },
-        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.24, 2: 0.15 }, taper: { 0: 0.72, 1: 0.60, 2: 0.72 }, twist: { 0: -0.12, 1: 0.18, 2: 0 },
-        leaves: { angle: 52, count: 3, start: 0.08, size: 11.2, sizeVariance: 0.32 },
+        gnarliness: { 0: 0.09, 1: 0.18, 2: 0.20 }, length: { 0: 27, 1: 15.2, 2: 10.8 }, radius: { 0: 1.50, 1: 0.70, 2: 0.60 },
+        sections: { 0: 7, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.22, 2: 0.14 }, taper: { 0: 0.72, 1: 0.60, 2: 0.72 }, twist: { 0: -0.12, 1: 0.18, 2: 0.10 },
+        leaves: { angle: 52, count: 3, start: 0.06, size: 10.2, sizeVariance: 0.34 },
       },
     ],
   },
@@ -305,11 +305,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 66, count: 3, start: 0.10, size: 15.0, sizeVariance: 0.30 },
       },
       {
-        levels: 2, angle: { 1: 68, 2: 72 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 68, 2: 72 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 0.72, z: 0.68, strength: 0.044 },
-        gnarliness: { 0: 0.09, 1: 0.18, 2: 0.20 }, length: { 0: 26, 1: 15.0, 2: 11.4 }, radius: { 0: 1.30, 1: 0.64, 2: 0.52 },
-        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.22, 2: 0.14 }, taper: { 0: 0.70, 1: 0.62, 2: 0.76 }, twist: { 0: 0.12, 1: -0.14, 2: 0 },
-        leaves: { angle: 64, count: 3, start: 0.06, size: 11.4, sizeVariance: 0.34 },
+        gnarliness: { 0: 0.10, 1: 0.20, 2: 0.22 }, length: { 0: 26, 1: 15.4, 2: 11.8 }, radius: { 0: 1.35, 1: 0.64, 2: 0.52 },
+        sections: { 0: 7, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.20, 2: 0.12 }, taper: { 0: 0.70, 1: 0.62, 2: 0.76 }, twist: { 0: 0.12, 1: -0.14, 2: 0.08 },
+        leaves: { angle: 64, count: 3, start: 0.05, size: 10.4, sizeVariance: 0.36 },
       },
     ],
   },
@@ -340,11 +340,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 42, count: 3, start: 0.16, size: 14.4, sizeVariance: 0.32 },
       },
       {
-        levels: 2, angle: { 1: 50, 2: 54 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 50, 2: 54 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 1, z: 0, strength: 0.010 },
-        gnarliness: { 0: 0.07, 1: 0.14, 2: 0.16 }, length: { 0: 30, 1: 14.8, 2: 10.2 }, radius: { 0: 1.34, 1: 0.68, 2: 0.58 },
-        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.38, 2: 0.18 }, taper: { 0: 0.72, 1: 0.60, 2: 0.74 }, twist: { 0: 0.20, 1: -0.20, 2: 0 },
-        leaves: { angle: 42, count: 3, start: 0.12, size: 10.8, sizeVariance: 0.36 },
+        gnarliness: { 0: 0.08, 1: 0.16, 2: 0.18 }, length: { 0: 30, 1: 15.2, 2: 10.6 }, radius: { 0: 1.38, 1: 0.68, 2: 0.58 },
+        sections: { 0: 7, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.36, 2: 0.16 }, taper: { 0: 0.72, 1: 0.60, 2: 0.74 }, twist: { 0: 0.20, 1: -0.20, 2: 0.10 },
+        leaves: { angle: 42, count: 3, start: 0.08, size: 9.8, sizeVariance: 0.36 },
       },
     ],
   },
@@ -373,11 +373,11 @@ const SPECIES_PRESETS = {
         leaves: { angle: 44, count: 3, start: 0.14, size: 13.4, sizeVariance: 0.30 },
       },
       {
-        levels: 2, angle: { 1: 54, 2: 56 }, children: { 0: 6, 1: 3 },
+        levels: 2, angle: { 1: 54, 2: 56 }, children: { 0: 6, 1: 3 }, starLeaves: true, innerLeaves: 1,
         force: { x: 0, y: 1, z: 0, strength: 0.012 },
-        gnarliness: { 0: 0.07, 1: 0.15, 2: 0.17 }, length: { 0: 30, 1: 13.8, 2: 9.5 }, radius: { 0: 1.28, 1: 0.66, 2: 0.58 },
-        sections: { 0: 6, 1: 4, 2: 2 }, segments: { 0: 6, 1: 4, 2: 3 }, start: { 1: 0.36, 2: 0.16 }, taper: { 0: 0.74, 1: 0.62, 2: 0.74 }, twist: { 0: 0.18, 1: -0.18, 2: 0 },
-        leaves: { angle: 42, count: 3, start: 0.10, size: 10.0, sizeVariance: 0.34 },
+        gnarliness: { 0: 0.08, 1: 0.17, 2: 0.19 }, length: { 0: 30, 1: 14.2, 2: 9.8 }, radius: { 0: 1.32, 1: 0.66, 2: 0.58 },
+        sections: { 0: 7, 1: 4, 2: 2 }, segments: { 0: 7, 1: 4, 2: 3 }, start: { 1: 0.34, 2: 0.14 }, taper: { 0: 0.74, 1: 0.62, 2: 0.74 }, twist: { 0: 0.18, 1: -0.18, 2: 0.08 },
+        leaves: { angle: 42, count: 3, start: 0.08, size: 9.4, sizeVariance: 0.34 },
       },
     ],
   },
@@ -406,8 +406,8 @@ function generateEzTreeLOD(preset, lodConfig) {
     const W = leafSize;
     const L = leafSize;
     let baseIdx = lVerts.length / 3;
-    const emitQuad = (rotY) => {
-      const eRot = new T.Euler(0, rotY, 0);
+    const emitQuad = (rotY, tiltX = 0) => {
+      const eRot = new T.Euler(tiltX, rotY, 0);
       const corners = [
         new T.Vector3(-W / 2, L, 0),
         new T.Vector3(-W / 2, 0, 0),
@@ -425,8 +425,15 @@ function generateEzTreeLOD(preset, lodConfig) {
       lIndices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
       baseIdx += 4;
     };
-    emitQuad(0);
-    emitQuad(Math.PI / 2);
+    if (lodConfig.starLeaves) {
+      // Hero LOD 2: 3 star-crossed slightly pitched cards look rich & volumetric from every angle
+      emitQuad(0, 0.14);
+      emitQuad(Math.PI / 3, -0.10);
+      emitQuad((Math.PI * 2) / 3, 0.12);
+    } else {
+      emitQuad(0);
+      emitQuad(Math.PI / 2);
+    }
   };
 
   while (queue.length > 0) {
@@ -438,21 +445,28 @@ function generateEzTreeLOD(preset, lodConfig) {
     const sections = [];
 
     for (let i = 0; i <= branch.sectionCount; i++) {
+      const progress = i / branch.sectionCount;
       let sectionRadius = branch.radius;
       if (i === branch.sectionCount && branch.level === lodConfig.levels) {
         sectionRadius = 0.05;
       } else if (preset.type === 'deciduous') {
-        sectionRadius *= 1 - (lodConfig.taper[branch.level] ?? 0.7) * (i / branch.sectionCount);
+        sectionRadius *= 1 - (lodConfig.taper[branch.level] ?? 0.7) * progress;
       } else {
-        sectionRadius *= 1 - 0.92 * (i / branch.sectionCount);
+        sectionRadius *= 1 - 0.92 * progress;
       }
-      sectionRadius = Math.max(0.05, sectionRadius);
+      // Sculpted organic root buttress flare at base of main trunk (Hero LOD 2 & Mid LOD 1)
+      const rootFlare = branch.level === 0 && lodConfig.levels >= 1
+        ? 1 + 0.44 * Math.exp(-progress * 5.6) : 1;
+      sectionRadius = Math.max(0.05, sectionRadius * rootFlare);
 
       let firstV, firstN, firstUv;
       for (let j = 0; j < branch.segmentCount; j++) {
         const angle = (TAU * j) / branch.segmentCount;
+        // Subtle organic buttress fluting near ground on detailed trunks
+        const flute = branch.level === 0 && branch.segmentCount >= 7
+          ? 1 + 0.09 * Math.exp(-progress * 4.5) * Math.sin(angle * 4 + 0.5) : 1;
         const radial = new T.Vector3(Math.cos(angle), 0, Math.sin(angle));
-        const vertex = radial.clone().multiplyScalar(sectionRadius).applyEuler(sectionOrientation).add(sectionOrigin);
+        const vertex = radial.clone().multiplyScalar(sectionRadius * flute).applyEuler(sectionOrientation).add(sectionOrigin);
         const normal = radial.clone().applyEuler(sectionOrientation).normalize();
         const u = j / branch.segmentCount;
         const v = (i % 2 === 0) ? 0 : 1;
@@ -540,6 +554,14 @@ function generateEzTreeLOD(preset, lodConfig) {
       const childCount = lodConfig.children[branch.level] ?? 4;
       const nextLevel = branch.level + 1;
       const radialOffset = rng.random();
+      // Add nested interior foliage tufts along primary boughs at Hero LOD 2 for lush canopy depth
+      if (lodConfig.innerLeaves && branch.level === 1 && sections.length >= 3) {
+        for (let k = 0; k < lodConfig.innerLeaves; k++) {
+          const midIdx = Math.min(sections.length - 1, 1 + Math.floor(((k + 0.5) / lodConfig.innerLeaves) * (sections.length - 1)));
+          const sec = sections[midIdx];
+          addLeaf(sec.origin, sec.orientation, 0.88);
+        }
+      }
       for (let i = 0; i < childCount; i++) {
         const childStart = rng.random(1.0, lodConfig.start[nextLevel] ?? 0.35);
         const sIdx = Math.min(sections.length - 1, Math.floor(childStart * (sections.length - 1)));
@@ -575,16 +597,16 @@ function generateEzTreeLOD(preset, lodConfig) {
   // shade passersby and form a continuous green curtain without exposed bare trunks!
   if (preset.lakeLean) {
     const baseH = lodConfig.length[0];
-    const puffCount = lodConfig.levels === 0 ? 3 : lodConfig.levels === 1 ? 5 : 7;
+    const puffCount = lodConfig.levels === 0 ? 3 : lodConfig.levels === 1 ? 5 : 9;
     for (let i = 0; i < puffCount; i++) {
       const f = (i + 0.5) / puffCount;
       const az = (f - 0.5) * Math.PI * 1.15; // fan cleanly across the +Z lake-facing hemisphere
       const rad = baseH * (0.34 + 0.20 * Math.sin(f * Math.PI));
       const px = Math.sin(az) * rad;
       const pz = Math.cos(az) * rad + baseH * 0.16;
-      const py = baseH * (0.20 + 0.24 * Math.sin(f * Math.PI) + rng.random(0.08, -0.04));
+      const py = baseH * (0.19 + 0.24 * Math.sin(f * Math.PI) + rng.random(0.08, -0.04));
       const drapeOri = new T.Euler(0.45 + rng.random(0.28, -0.10), az, rng.random(0.18, -0.18));
-      addLeaf(new T.Vector3(px, py, pz), drapeOri, lodConfig.levels === 0 ? 1.08 : 1.24);
+      addLeaf(new T.Vector3(px, py, pz), drapeOri, lodConfig.levels === 0 ? 1.08 : lodConfig.starLeaves ? 1.10 : 1.24);
     }
   }
 
@@ -867,3 +889,87 @@ export function setEzTreeInkMix(value) {
 }
 
 export const ezWoodlandSpecies = [...EZ_SPECIES];
+
+// Ultra-lightweight distant mountain forest impostors (strictly for unreachable outer mountains beyond the Air Wall):
+// Only 6 triangles per tree (3 star-crossed sculpted canopy cards), single shared draw call, ZERO bark sub-mesh,
+// ZERO shadow casting, and built-in painterly smoky-ink softening so unreachable outer peaks look misty & run effortlessly!
+const farGeomCache = new Map();
+const farMatCache = new Map();
+
+export function farMountainGeometry(kind) {
+  if (!farGeomCache.has(kind)) {
+    const isPine = kind === 'farPine';
+    const pos = [], norm = [], uv = [], col = [], flex = [], idx = [];
+    const baseW = isPine ? 0.40 : 0.66;
+    const topW = isPine ? 0.08 : 0.44;
+    const y0 = -0.08;
+    const y1 = 1.0;
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI) / 3;
+      const c = Math.cos(a), s = Math.sin(a);
+      const b = pos.length / 3;
+      // Tapered upright canopy card (billowing dome for broadleaf, slender spire for pine)
+      pos.push(
+        -c * baseW, y0, -s * baseW,
+         c * baseW, y0,  s * baseW,
+         c * topW,  y1,  s * topW,
+        -c * topW,  y1, -s * topW,
+      );
+      norm.push(0, 0.72, 0.68, 0, 0.72, 0.68, 0, 0.96, 0.28, 0, 0.96, 0.28);
+      uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+      // Darker grounded base → sunlit misty crown top
+      col.push(0.56, 0.58, 0.54, 0.56, 0.58, 0.54, 0.98, 1.02, 0.94, 0.98, 1.02, 0.94);
+      flex.push(0, 0, 0, 0, 0.015, 0.006, 0.015, 0.006);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    const geom = new T.BufferGeometry();
+    geom.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geom.setAttribute('normal', new T.Float32BufferAttribute(norm, 3));
+    geom.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    geom.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    geom.setAttribute('plantFlex', new T.Float32BufferAttribute(flex, 2));
+    geom.setIndex(idx);
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+    geom.userData.shared = true;
+    farGeomCache.set(kind, geom);
+  }
+  return farGeomCache.get(kind);
+}
+
+export function farMountainMaterial(kind) {
+  if (!farMatCache.has(kind)) {
+    const isPine = kind === 'farPine';
+    const map = loadEzTexture(`leaves/${isPine ? 'pine' : 'oak'}_color.png`, { color: true });
+    const mat = new T.MeshLambertMaterial({
+      map,
+      color: isPine ? 0x628060 : 0x7b9e62,
+      alphaTest: 0.34,
+      side: T.DoubleSide,
+      vertexColors: true,
+    });
+    mat.userData.shared = true;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPlantFrost = frost;
+      shader.uniforms.uPlantWarmth = warmth;
+      shader.uniforms.uTreeInkMix = inkMix;
+      shader.fragmentShader = `uniform float uPlantFrost, uPlantWarmth, uTreeInkMix;\n` + shader.fragmentShader
+        .replace('#include <normal_fragment_begin>', canopyNormals)
+        .replace('#include <lights_lambert_pars_fragment>', leafBackscatter)
+        .replace('#include <opaque_fragment>', `
+          float flum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+          outgoingLight = mix(outgoingLight, vec3(flum), 0.18 + 0.45 * uPlantFrost);
+          outgoingLight += vec3(0.020, 0.028, 0.040) * uPlantFrost;
+          outgoingLight *= mix(vec3(1.0), vec3(1.14, 1.02, 0.80), uPlantWarmth);
+          // Heavier smoky-ink wash on unreachable distant outer mountain forests
+          vec3 farMistInk = vec3(flum * 0.70, flum * 0.84, flum * 0.64);
+          outgoingLight = mix(outgoingLight, farMistInk, 0.68 * uTreeInkMix);
+          outgoingLight *= 1.0 - 0.16 * uTreeInkMix;
+          #include <opaque_fragment>
+        `);
+    };
+    mat.customProgramCacheKey = () => `ez-far-mountain-${kind}`;
+    farMatCache.set(kind, mat);
+  }
+  return farMatCache.get(kind);
+}

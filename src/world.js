@@ -36,9 +36,17 @@ export function suConstruction(seconds) {
   };
   return { earth:ease(5,17.4), bridges:ease(9,19.2) };
 }
-export const flightBounds = { west: -74, east: 63, north: -73, south: 67 };
+// Playable West Lake scenic basin Air Wall: encloses all Ten Scenes, gardens, Baochu, Jingci,
+// Hongchun Bridge (Twin Peaks viewpoint) and historical chapters while keeping outer mountain rings unreachable.
+export const flightBounds = { west: -58, east: 46, north: -53, south: 46 };
+// Inner 3D woodland extends ~200m (5 units) BEYOND the Air Wall on every side so players
+// standing right against the boundary always see real grounded 3D trees, never close impostor cards.
+export const innerForestBounds = { west: -63, east: 51, north: -58, south: 51 };
 export const flightCeiling = meters(850);
 export const flightClearance = meters(1.68);
+export const isAtFlightBoundary = (x, z, margin = 0.12) =>
+  x <= flightBounds.west + margin || x >= flightBounds.east - margin ||
+  z <= flightBounds.north + margin || z >= flightBounds.south - margin;
 export const compassNames = ['北', '西北', '西', '西南', '南', '东南', '东', '东北'];
 export const regions = [
   { title: '湖滨东岸', ids: ['wells'] },

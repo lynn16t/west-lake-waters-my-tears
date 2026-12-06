@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
 import { encounter } from '../src/figures.js';
-import { ezTreeLevels, ezWoodlandSpecies, isEzWoodland } from '../src/ez-woodland.js';
+import { ezTreeLevels, ezWoodlandSpecies, farMountainGeometry, farMountainMaterial, isEzWoodland } from '../src/ez-woodland.js';
 import { chapters } from '../src/history.js';
 import { ambientPoems, createInkCalligraphy, parseCalligraphyColumns, renderCalligraphyTexture } from '../src/ink-calligraphy.js';
 import { createInkTree, inkBounds, inkCanopyBounds, inkGeometry, updateTreeLOD } from '../src/ink-flora.js';
 import { isNativeUnderstory, nativeUnderstorySpecies, understoryMaterial } from '../src/native-understory.js';
 import { buildMistCloudSpecs, createInkMistSystem } from '../src/ink-mist.js';
 import { createInkPostPipeline, inkPostShaderSources } from '../src/ink-post.js';
-import { flightClearance, meters, metersPerUnit } from '../src/world.js';
+import { modernSites } from '../src/modern-sites.js';
+import { clampFlight, flightBounds, flightClearance, innerForestBounds, isAtFlightBoundary, meters, metersPerUnit } from '../src/world.js';
 
 test('高空三维塑形水墨流云单次 InstancedMesh 合批，无超低空贴图云且与视线旋转无关', () => {
   const heightAt = (x, z) => meters(Math.max(0, Math.hypot(x, z) * 0.6));
@@ -183,4 +184,37 @@ test('历史人物写入真实深度避免地平线上遮头，且站立视线�
   const portraitMesh = figure.hit[0];
   assert.equal(portraitMesh.material.depthWrite, true, '人物立绘必须写入深度缓冲，防止地平线之上头部被误判为天空遮罩');
   assert.match(portraitMesh.material.fragmentShader, /if\s*\(\s*c\.a\s*<\s*\.16\s*\)\s*discard/, '透明边缘须剔除后再写入深度');
+});
+
+test('场景空气墙完整包络西湖全景点并拦截外围空山，远山剪影仅 6 三角面且具重度晕染', () => {
+  for (const site of modernSites) {
+    const [x, z] = site.position;
+    assert.ok(x > flightBounds.west && x < flightBounds.east && z > flightBounds.north && z < flightBounds.south,
+      `景点 ${site.name} (${x.toFixed(1)}, ${z.toFixed(1)}) 须位于空气墙内`);
+  }
+  for (const ch of chapters) {
+    const [x, , z] = ch.position;
+    assert.ok(x > flightBounds.west && x < flightBounds.east && z > flightBounds.north && z < flightBounds.south,
+      `历史人物 ${ch.person} 须位于空气墙内`);
+  }
+  const clamped = clampFlight(-90, meters(50), 80, () => 0);
+  assert.equal(clamped[0], flightBounds.west);
+  assert.equal(clamped[2], flightBounds.south);
+  assert.equal(isAtFlightBoundary(clamped[0], clamped[2]), true);
+  assert.equal(isAtFlightBoundary(0, 0), false);
+  assert.ok(innerForestBounds.west < flightBounds.west && innerForestBounds.east > flightBounds.east &&
+    innerForestBounds.north < flightBounds.north && innerForestBounds.south > flightBounds.south,
+    '内林真三维树群须外扩包覆空气墙至少 200 米，防止近距离贴脸看到远山剪影卡片');
+
+  // 远山超轻量剪影每株严格 6 三角面 (18 索引)，单材质渲染
+  for (const farKind of ['farBroad', 'farPine']) {
+    const geom = farMountainGeometry(farKind);
+    assert.equal(geom.index.count, 18, `${farKind} 应为 6 三角面超轻量剪影`);
+    assert.equal(farMountainMaterial(farKind).alphaTest > 0.2, true);
+  }
+  // 近景精细化香樟 LOD 2 具备丰富枝干与三向立体叶簇
+  const camphorHero = ezTreeLevels('ezCamphor')[2];
+  assert.ok(camphorHero.bark.attributes.position.count >= 400, '近景香樟主干与多级枝杈顶点数应显著精细化');
+  assert.ok(camphorHero.foliage.index.count >= 1200, '近景香樟三向立体叶簇面数应充实饱满');
+  assert.match(inkPostShaderSources.inkCompositeFragment, /farMountainWash/, '远端不可达山体须应用更强水墨晕染');
 });

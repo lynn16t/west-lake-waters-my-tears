@@ -17,7 +17,7 @@ import { setInkFloraStyleMix, setInkWind } from './ink-flora.js';
 import { lakesideLawn } from './lawn.js';
 import { vegetation } from './vegetation.js';
 import { wildlife } from './wildlife.js';
-import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightClearance, gazeScore, headingTo, inspectionPoint, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
+import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightClearance, gazeScore, headingTo, inspectionPoint, isAtFlightBoundary, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
 
 const lakeThemes = {
   spring: { fog: 0xc9d9ce, near: 0x629e94, far: 0xb4cdca, sky: 0xffebca, bank: 0xa0b18a, air:0xa8c9d4 },
@@ -348,9 +348,10 @@ export class LakeScene {
     this.handlers = handlers;
     this.renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0xffffee, 0);
-    this.maximumPixelRatio = Math.min(devicePixelRatio, 2);
+    this.maximumPixelRatio = Math.min(devicePixelRatio, 1.5);
     this.renderer.setPixelRatio(this.maximumPixelRatio);
-    this.frameBudget = { time: 0, frames: 0 };
+    this.frameBudget = { time: 0, frames: 0, lowStreak: 0, highStreak: 0 };
+    this.atBoundary = false;
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = .96;
@@ -1397,6 +1398,10 @@ export class LakeScene {
       }
     }
     const goal=vectors.cameraGoal.set(...clampFlight(position.x, position.y, position.z, (x,z) => this.floor(x,z)));
+    // Smooth Air-Wall slide: zero out blocked axis velocity when reaching the West Lake scenic perimeter
+    if (Math.abs(goal.x - position.x) > 1e-6) this.velocity.x = 0;
+    if (Math.abs(goal.z - position.z) > 1e-6) this.velocity.z = 0;
+    this.atBoundary = isAtFlightBoundary(goal.x, goal.z);
     if (!goal.equals(start) && this.structures.move(start,goal,position) && this.route) {
       goal.copy(position);
       goal.y+=dt*meters(29);
@@ -1527,6 +1532,7 @@ export class LakeScene {
       heading: compassName(this.yaw),
       height: Math.round(this.camera.position.y * metersPerUnit),
       clearance: Math.round((this.camera.position.y - this.floor(x,z)) * metersPerUnit),
+      atBoundary: this.atBoundary,
     });
   }
 
@@ -1681,8 +1687,8 @@ export class LakeScene {
     this.camera.updateMatrixWorld();
     this.handlers.audio?.update(this.camera);
     this.vegetation.update(this.camera.position,this.camera);
-    this.lawn.update(this.camera.position);
-    this.world.updateVegetation(this.camera.position);
+    this.lawn.update(this.camera.position, this.velocity.length() * metersPerUnit);
+    this.world.updateVegetation(this.camera.position, this.camera);
     this.world.animate(this.handlers.reduced ? 0 : this.clock,this.camera.position,this.handlers.reduced);
     this.wildlife.update(this.clock,this.camera.position);
     this.updateLocalShadow();
@@ -1714,12 +1720,24 @@ export class LakeScene {
       budget.time += Math.min(interval,.11);
       budget.frames++;
     }
-    if (budget.time < 1.7) return;
+    if (budget.time < 4.5) return;
     const ratio = this.renderer.getPixelRatio();
     const average = budget.time / budget.frames;
-    const desired = average > .018 ? Math.max(Math.min(.75,this.maximumPixelRatio), ratio - .25)
-      : average < .0145 ? Math.min(this.maximumPixelRatio, ratio + .25) : ratio;
-    if (desired !== ratio) this.renderer.setPixelRatio(desired);
+    if (average > .023) {
+      budget.lowStreak++;
+      budget.highStreak = 0;
+    } else if (average < .0135) {
+      budget.highStreak++;
+      budget.lowStreak = 0;
+    } else {
+      budget.lowStreak = budget.highStreak = 0;
+    }
+    const desired = budget.lowStreak >= 2 ? Math.max(Math.min(.85,this.maximumPixelRatio), ratio - .20)
+      : budget.highStreak >= 3 ? Math.min(this.maximumPixelRatio, ratio + .20) : ratio;
+    if (desired !== ratio) {
+      this.renderer.setPixelRatio(desired);
+      budget.lowStreak = budget.highStreak = 0;
+    }
     budget.time = budget.frames = 0;
   }
 }

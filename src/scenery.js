@@ -1290,6 +1290,8 @@ export function batchTrees(root, trees) {
   for (const plant of trees.children) {
     const {plantKind} = plant.userData;
     const {x,z} = plant.position;
+    // Merge shore, causeway, Gushan, and Xiaoyingzhou trees into 200m x 200m blocks (5 world units)
+    // balancing lean draw calls with frustum culling and 30m dynamic shadow cutoff!
     const key = `${plantKind}/${Math.floor(x/5)}/${Math.floor(z/5)}`;
     if (!patches.has(key)) patches.set(key,[]);
     patches.get(key).push(plant);
@@ -1510,19 +1512,54 @@ export function scenery(chapter, elevation, audit) {
     closeDetails.push({part,sphere});
   });
   const lastView = new T.Vector3(Infinity,Infinity,Infinity);
+  const lastProj = new T.Matrix4();
+  const proj = new T.Matrix4();
+  const frustum = new T.Frustum();
   return {
     root,state,sites,
     animate(time,camera,reduced) { landscape?.update(time,camera,reduced); },
-    updateVegetation(position) {
-      if (lastView.distanceToSquared(position)<meters(5)**2) return;
-      lastView.copy(position);
-      for (const {part,sphere} of closeDetails) part.visible=sphere.distanceToPoint(position)<meters(35);
-      for (const batch of treeBatches) {
-        const {center,radius} = batch.boundingSphere;
-        updateTreeLOD(batch,Math.max(0,center.distanceTo(position)-radius));
+    updateVegetation(position,camera) {
+      const moved = lastView.distanceToSquared(position)>=meters(6.5)**2;
+      let projChanged = false;
+      if (camera) {
+        proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+        projChanged = !lastProj.equals(proj);
+        if (projChanged) {
+          lastProj.copy(proj);
+          frustum.setFromProjectionMatrix(proj);
+        }
       }
-      for (const {part,position:anchor} of specimenTrees) {
-        if (part.parent) updateTreeLOD(part,anchor.distanceTo(position));
+      if (!moved && !projChanged) return;
+      if (moved) {
+        lastView.copy(position);
+        for (const {part,sphere} of closeDetails) part.visible=sphere.distanceToPoint(position)<meters(35);
+      }
+      for (const batch of treeBatches) {
+        const sphere = batch.boundingSphere;
+        const wasVisible = batch.visible;
+        if (camera) {
+          const inFrustum = frustum.intersectsSphere(sphere);
+          if (!inFrustum) {
+            batch.visible = false;
+            continue;
+          }
+          batch.visible = true;
+        }
+        if (moved || !wasVisible) {
+          const dist = Math.max(0,sphere.center.distanceTo(position)-sphere.radius);
+          updateTreeLOD(batch,dist);
+          const cast = dist < meters(30);
+          if (batch.castShadow !== cast) batch.castShadow = batch.children[0].castShadow = cast;
+        }
+      }
+      if (moved) {
+        for (const {part,position:anchor} of specimenTrees) {
+          if (!part.parent) continue;
+          const dist = anchor.distanceTo(position);
+          updateTreeLOD(part,dist);
+          const cast = dist < meters(30);
+          if (part.castShadow !== cast) part.castShadow = part.children[0].castShadow = cast;
+        }
       }
     },
     update(progress, masonry) {

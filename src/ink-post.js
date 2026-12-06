@@ -158,14 +158,22 @@ void main() {
   float redAccent = clamp((rawLinear.r - max(rawLinear.g, rawLinear.b)) * 2.6, 0.0, 1.0);
   float greenExcess = clamp((rawLinear.g - max(rawLinear.r, rawLinear.b)) * 3.8, 0.0, 1.0);
 
-  // Issue #5: Separate distant foliage (soft dark-ink wash blur, 微微发黑) from crisp architecture & bridges
+  // Issue #5 + Air-Wall Outer Mountains:
+  // Separate distant foliage & unreachable outer mountains (soft dark-ink wash blur, 晕染加深) from crisp inner architecture
+  float outW = max(0.0, -56.0 - worldPos.x);
+  float outE = max(0.0, worldPos.x - 44.0);
+  float outN = max(0.0, -51.0 - worldPos.z);
+  float outS = max(0.0, worldPos.z - 44.0);
+  float beyondWallM = length(vec2(max(outW, outE), max(outN, outS))) * ${metersPerUnit.toFixed(6)};
+  float farMountainWash = smoothstep(20.0, 360.0, beyondWallM) * smoothstep(2.0, 14.0, worldHeightM) * smoothstep(140.0, 440.0, euclidDistM);
+
   float foliageMask = smoothstep(0.012, 0.085, greenExcess) * smoothstep(0.35, 1.45, worldHeightM);
-  float distTreeWash = foliageMask * smoothstep(78.0, 340.0, euclidDistM);
+  float distTreeWash = clamp(foliageMask * smoothstep(78.0, 320.0, euclidDistM) + farMountainWash * 0.92, 0.0, 1.0);
   vec3 gradedRaw = rawLinear;
   if (!isSky && distTreeWash > 0.02) {
-    float rPx = 1.65 + 2.35 * smoothstep(78.0, 360.0, euclidDistM);
-    vec3 blurAccum = rawLinear * 0.24;
-    float wSum = 0.24;
+    float rPx = 1.65 + 2.25 * smoothstep(78.0, 340.0, euclidDistM) + 2.35 * farMountainWash;
+    vec3 blurAccum = rawLinear * 0.22;
+    float wSum = 0.22;
     vec2 taps[6];
     taps[0] = vec2( 1.0,  0.25);
     taps[1] = vec2(-1.0, -0.25);
@@ -179,14 +187,14 @@ void main() {
       if (sd >= 0.999999) continue;
       vec3 sc = texture2D(tScene, suv).rgb;
       float sg = sc.g - max(sc.r, sc.b);
-      float sFol = smoothstep(0.008, 0.060, sg);
+      float sFol = clamp(smoothstep(0.008, 0.060, sg) + farMountainWash * 0.85, 0.0, 1.0);
       float sDist = length(reconstructWorld(suv, sd) - uCameraPos) * ${metersPerUnit.toFixed(6)};
-      float dMatch = 1.0 - smoothstep(0.08, 0.26, abs(sDist - euclidDistM) / max(euclidDistM, 8.0));
-      float w = 0.16 * sFol * dMatch;
+      float dMatch = 1.0 - smoothstep(0.10, 0.34, abs(sDist - euclidDistM) / max(euclidDistM, 8.0));
+      float w = 0.165 * sFol * dMatch;
       blurAccum += sc * w;
       wSum += w;
     }
-    gradedRaw = mix(rawLinear, blurAccum / wSum, distTreeWash * 0.92);
+    gradedRaw = mix(rawLinear, blurAccum / wSum, distTreeWash * 0.95);
   }
   float gradedLum = dot(gradedRaw, vec3(0.2126, 0.7152, 0.0722));
   // Subtle world-space dry-brush Cunfa (皴法) on hills & masonry (never on calm lake or sky)
@@ -244,12 +252,13 @@ void main() {
     float worldValleyMist = outsideLake * valleyBand * mistField * pathScale * 0.48 * uMistDensity;
 
     // True physical Euclidean exponential aerial perspective (independent of look rotation!)
-    // Preserves crisp foreground & midground lake/gardens (< 650m), dissolves far hills smoothly into warm Xuan void
-    float opticalDepth = max(0.0, euclidDistM - 620.0) * 0.00058 * uMistDensity;
-    float peakHold = mix(1.0, 0.62, smoothstep(28.0, 145.0, max(0.0, worldHeightM)));
-    float aerialInk = (1.0 - exp(-opticalDepth * peakHold)) * 0.84;
+    // Preserves crisp foreground & midground lake/gardens (< 600m), strongly washes unreachable outer mountains into Song-Yuan ink mist
+    float opticalDepth = max(0.0, euclidDistM - 560.0) * 0.00062 * uMistDensity;
+    float peakHold = mix(1.0, 0.64, smoothstep(28.0, 145.0, max(0.0, worldHeightM)));
+    float aerialInk = (1.0 - exp(-opticalDepth * peakHold)) * 0.86;
+    float outerWash = farMountainWash * 0.34 * uMistDensity;
 
-    totalMist = clamp(worldValleyMist + aerialInk, 0.0, 0.86);
+    totalMist = clamp(worldValleyMist + aerialInk + outerWash, 0.0, 0.88);
     vec3 mistCol = mix(valleyMistCol, xuanAir, clamp(aerialInk / max(0.001, totalMist), 0.0, 1.0));
     inkCol = mix(inkCol, mistCol, totalMist);
   }

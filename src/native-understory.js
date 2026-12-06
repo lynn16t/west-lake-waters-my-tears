@@ -185,15 +185,15 @@ function buildUnderstoryGeometry(kind, detail) {
   if (kind === 'fernCyrtomium') {
     // 贯众 / 鳞毛蕨: compact shady forest-floor rosette of feathery dark-emerald pinnate fronds
     const rand = seeded(3101 + detail * 7);
-    const fronds = detail === 2 ? 15 : detail === 1 ? 10 : 6;
-    const segs = detail === 2 ? 12 : detail === 1 ? 8 : 4;
+    const fronds = detail === 2 ? 11 : detail === 1 ? 7 : 4;
+    const segs = detail === 2 ? 10 : detail === 1 ? 6 : 3;
     for (let i = 0; i < fronds; i++) {
       const inner = i >= Math.ceil(fronds * 0.62);
       const az = (i * 2.39996) + (rand() - 0.5) * 0.35;
       b.addPinnateFrond({
         azimuth: az,
         length: inner ? 0.62 + rand() * 0.22 : 0.94 + rand() * 0.28,
-        maxWidth: inner ? 0.20 + rand() * 0.05 : 0.27 + rand() * 0.06,
+        maxWidth: inner ? 0.22 + rand() * 0.05 : 0.29 + rand() * 0.06,
         archHeight: inner ? 0.64 + rand() * 0.15 : 0.44 + rand() * 0.15,
         droop: inner ? 0.14 : 0.28,
         segs,
@@ -205,15 +205,15 @@ function buildUnderstoryGeometry(kind, detail) {
   } else if (kind === 'fernWoodwardia') {
     // 狗脊蕨 / 凤尾蕨: tall sweeping feathery fountain fern thriving on moist West Lake hillsides
     const rand = seeded(4217 + detail * 11);
-    const fronds = detail === 2 ? 14 : detail === 1 ? 9 : 6;
-    const segs = detail === 2 ? 12 : detail === 1 ? 8 : 4;
+    const fronds = detail === 2 ? 10 : detail === 1 ? 6 : 4;
+    const segs = detail === 2 ? 10 : detail === 1 ? 6 : 3;
     for (let i = 0; i < fronds; i++) {
       const az = (i * 2.39996) + (rand() - 0.5) * 0.28;
       const tier = i / fronds;
       b.addPinnateFrond({
         azimuth: az,
         length: 1.05 + (1 - tier) * 0.38 + rand() * 0.18,
-        maxWidth: 0.24 + rand() * 0.07,
+        maxWidth: 0.26 + rand() * 0.07,
         archHeight: 0.68 + tier * 0.28 + rand() * 0.12,
         droop: 0.44 + (1 - tier) * 0.18,
         segs,
@@ -225,14 +225,14 @@ function buildUnderstoryGeometry(kind, detail) {
   } else if (kind === 'fernBracken') {
     // 芒萁: forked spreading subtropical hillside fern mat
     const rand = seeded(5381 + detail * 13);
-    const stems = detail === 2 ? 12 : detail === 1 ? 8 : 5;
-    const segs = detail === 2 ? 10 : detail === 1 ? 6 : 4;
+    const stems = detail === 2 ? 9 : detail === 1 ? 6 : 4;
+    const segs = detail === 2 ? 8 : detail === 1 ? 5 : 3;
     for (let i = 0; i < stems; i++) {
       const az = (i * TAU) / stems + (rand() - 0.5) * 0.42;
       b.addPinnateFrond({
         azimuth: az,
         length: 0.88 + rand() * 0.36,
-        maxWidth: 0.34 + rand() * 0.10,
+        maxWidth: 0.36 + rand() * 0.10,
         archHeight: 0.52 + rand() * 0.22,
         droop: 0.24 + rand() * 0.12,
         segs,
@@ -244,14 +244,14 @@ function buildUnderstoryGeometry(kind, detail) {
   } else if (kind === 'herbOphiopogon') {
     // 麦冬 / 沿阶草 / 蝴蝶花: lush dense fountain-clump evergreen groundcover
     const rand = seeded(6197 + detail * 17);
-    const blades = detail === 2 ? 17 : detail === 1 ? 11 : 7;
-    const segs = detail === 2 ? 5 : detail === 1 ? 4 : 3;
+    const blades = detail === 2 ? 12 : detail === 1 ? 8 : 5;
+    const segs = detail === 2 ? 4 : detail === 1 ? 3 : 2;
     for (let i = 0; i < blades; i++) {
       const az = (i * 2.39996) + (rand() - 0.5) * 0.4;
       b.addPinnateFrond({
         azimuth: az,
         length: 0.65 + rand() * 0.45,
-        maxWidth: 0.11 + rand() * 0.04,
+        maxWidth: 0.13 + rand() * 0.04,
         archHeight: 0.56 + rand() * 0.34,
         droop: 0.48 + rand() * 0.22,
         segs,
@@ -261,9 +261,9 @@ function buildUnderstoryGeometry(kind, detail) {
       });
     }
   } else if (kind === 'shrubAzalea') {
-    // 杜鹃 / 山茶 / 林下常绿灌木: lush multi-cushion evergreen woodland shrub (1.0 - 2.2m)
+    // 杜鹃 / 山茶 / 林下常绿灌木: lush multi-cushion evergreen woodland shrub (4x-10x leaner tris!)
     const rand = seeded(7411 + detail * 19);
-    const icoDetail = detail === 2 ? 2 : 1;
+    const icoDetail = detail === 0 ? 0 : 1;
     const cushions = [
       [0.00, 0.52, 0.00, 0.58, 0.44, 0.54],
       [-0.36, 0.36, 0.22, 0.42, 0.34, 0.40],
@@ -271,7 +271,7 @@ function buildUnderstoryGeometry(kind, detail) {
       [0.12, 0.34, 0.38, 0.38, 0.30, 0.38],
       [-0.22, 0.34, -0.34, 0.40, 0.32, 0.38],
     ];
-    const count = detail === 0 ? 3 : cushions.length;
+    const count = detail === 2 ? cushions.length : 3;
     for (let i = 0; i < count; i++) {
       const [cx, cy, cz, rx, ry, rz] = cushions[i];
       b.addFoliageCushion(cx, cy, cz, rx, ry, rz, icoDetail, [0.12, 0.26, 0.10], [0.28, 0.48, 0.18], rand, 0.025);
@@ -279,7 +279,7 @@ function buildUnderstoryGeometry(kind, detail) {
   } else if (kind === 'shrubShore') {
     // 滨水海桐 / 迎春灌丛: wide asymmetrical lakeside shrub (+Z leans gently toward open lake!)
     const rand = seeded(8527 + detail * 23);
-    const icoDetail = detail === 2 ? 2 : 1;
+    const icoDetail = detail === 0 ? 0 : 1;
     const cushions = [
       [0.00, 0.50, 0.14, 0.68, 0.44, 0.62],
       [-0.46, 0.36, 0.26, 0.48, 0.34, 0.48],
@@ -287,7 +287,7 @@ function buildUnderstoryGeometry(kind, detail) {
       [0.08, 0.26, 0.54, 0.52, 0.30, 0.44], // lakeside low drape puff
       [-0.24, 0.40, -0.24, 0.42, 0.34, 0.38],
     ];
-    const count = detail === 0 ? 3 : cushions.length;
+    const count = detail === 2 ? cushions.length : 3;
     for (let i = 0; i < count; i++) {
       const [cx, cy, cz, rx, ry, rz] = cushions[i];
       b.addFoliageCushion(cx, cy, cz, rx, ry, rz, icoDetail, [0.14, 0.30, 0.10], [0.32, 0.54, 0.19], rand, 0.028);

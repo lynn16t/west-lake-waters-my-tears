@@ -327,7 +327,9 @@ function renderNavigation(info) {
     returnButton.setAttribute('aria-label',returnLabel);
   }
   const position = choose('#position-tag span');
-  const altitude = `${info.site?.name ?? episode?.place ?? info.region} · 湖面上 ${info.height} 米`;
+  const altitude = info.atBoundary
+    ? `已至游览边界 · 远山云深不可入`
+    : `${info.site?.name ?? episode?.place ?? info.region} · 湖面上 ${info.height} 米`;
   if (position.textContent !== altitude) position.textContent = altitude;
   if (!sidePlay.hidden) sidePlay.disabled = !scene?.actor?.support?.hittable();
   if (!episode && theater.dataset.playback === 'roam') performanceState('roam');
