@@ -110,8 +110,8 @@ function atmosphere() {
 }
 
 function shoreDistanceField(rings) {
-  const resolution = 4096;
-  const reach = meters(7);
+  const resolution = 2048;
+  const reach = meters(26);
   const low = new T.Vector2(Infinity,Infinity), high = low.clone().negate();
   for (const ring of rings) for (const [x,z] of ring) {
     low.set(Math.min(low.x,x),Math.min(low.y,z));
@@ -179,68 +179,101 @@ function water() {
       uniform sampler2D uShore;
       uniform vec4 uShoreBounds;
       varying vec3 vLake;
+      vec2 hash2(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
+      }
+      // C2 aperiodic 2D gradient noise returning vec3(height, dh/dx, dh/dy) — zero periodic stripes, zero moire
+      vec3 gradNoise(vec2 x) {
+        vec2 i = floor(x);
+        vec2 f = fract(x);
+        vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+        vec2 ga = hash2(i);
+        vec2 gb = hash2(i + vec2(1.0, 0.0));
+        vec2 gc = hash2(i + vec2(0.0, 1.0));
+        vec2 gd = hash2(i + vec2(1.0, 1.0));
+        float va = dot(ga, f);
+        float vb = dot(gb, f - vec2(1.0, 0.0));
+        float vc = dot(gc, f - vec2(0.0, 1.0));
+        float vd = dot(gd, f - vec2(1.0, 1.0));
+        float k = va - vb - vc + vd;
+        float v = va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k;
+        vec2 d = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd)
+               + du * (u.yx * k + vec2(vb - va, vc - va));
+        return vec3(v, d);
+      }
+      // Dual-phase flow-advected aperiodic water octave along local random-direction current vector
+      vec3 flowOctave(vec2 pos, vec2 flowDir, float freq, float rate, float flowSpan) {
+        float ph0 = fract(uTime * rate);
+        float ph1 = fract(uTime * rate + 0.5);
+        float blend = abs(2.0 * ph0 - 1.0);
+        vec3 a = gradNoise(pos * freq - flowDir * (ph0 * flowSpan));
+        vec3 b = gradNoise(pos * freq - flowDir * (ph1 * flowSpan) + vec2(17.3, 31.7));
+        return mix(a, b, blend);
+      }
       void main() {
         vec3 toEye=uEye-vLake;
         float range=length(toEye);
         vec3 view=toEye/max(range,.0001);
         vec2 p=vLake.xz*${metersPerUnit};
+        // Exact physical meters per screen pixel (analytical Nyquist anti-aliasing at ALL altitudes, 2m to 850m!)
+        float pxM = max(length(dFdx(p)), length(dFdy(p)));
+
+        // Sample 26m shore distance field & exact local inward-to-shore normal for ALL islands, causeways, & banks
         float bank=1.;
-        float shoreDetail=1.-smoothstep(${meters(125)},${meters(370)},range);
+        vec2 shoreInward=vec2(0.);
+        float shoreDetail=1.-smoothstep(${meters(220)},${meters(560)},range);
         if (shoreDetail>0.) {
           vec2 bankUV=(vLake.xz-uShoreBounds.xy)/uShoreBounds.zw;
           bank=textureLod(uShore,bankUV,0.).r;
+          if (bank<.995) {
+            float eps=1.5/2048.;
+            float bR=textureLod(uShore,bankUV+vec2(eps,0.),0.).r;
+            float bL=textureLod(uShore,bankUV-vec2(eps,0.),0.).r;
+            float bD=textureLod(uShore,bankUV+vec2(0.,eps),0.).r;
+            float bU=textureLod(uShore,bankUV-vec2(0.,eps),0.).r;
+            vec2 g=vec2(bR-bL,bD-bU);
+            float gLen=length(g);
+            if (gLen>1e-4) shoreInward=-g/gLen;
+          }
         }
-        float shoal=(1.-smoothstep(.04,.91,bank))*shoreDetail;
-        float wash=(1.-smoothstep(.06,.40,bank))*shoreDetail;
-        // Radial lake-center-to-shore wave field: waves radiate outward from open West Lake basin centers
-        // toward every surrounding shore, causeway, and island (zero fixed-direction parallel stripes!)
-        vec2 outerCenter = vec2(160.0, 40.0);    // 外西湖湖心 (x≈+4.0, z≈+1.0)
-        vec2 innerCenter = vec2(-1060.0, 40.0);  // 里西湖湖心 (苏堤西侧)
-        vec2 northCenter = vec2(-200.0, -1320.0);// 北里湖湖心 (白堤孤山北侧)
-        float wInner = smoothstep(-520.0, -820.0, p.x);
-        float wNorth = smoothstep(-760.0, -1040.0, p.y) * (1.0 - smoothstep(180.0, 520.0, p.x));
-        vec2 basinCenter = mix(mix(outerCenter, innerCenter, wInner), northCenter, wNorth);
+        // Preserve exact 6.5m shallow sandy shelf (shoal) and 2.8m shoreline calm edge (wash) under 26m field reach
+        float shoal=(1.-smoothstep(.01,.25,bank))*shoreDetail;
+        float wash=(1.-smoothstep(.015,.11,bank))*shoreDetail;
+        // 26m shoreline lapping belt surrounding ALL four sides of every island (三潭/湖心亭/阮公墩), causeway, & shore
+        float shoreWaveBand=(1.-smoothstep(.10,.96,bank))*smoothstep(.02,.13,bank)*shoreDetail;
 
-        // Three gently offset radial origins create natural ±14° intersecting outward wavelets with ZERO atan seam
-        vec2 v0 = p - basinCenter;
-        vec2 v1 = p - (basinCenter + vec2(135.0, -105.0));
-        vec2 v2 = p - (basinCenter + vec2(-115.0, 125.0));
-        float r0 = length(v0);
-        float r1 = length(v1);
-        float r2 = length(v2);
-        vec2 d0 = v0 / max(r0, 1.0);
-        vec2 d1 = v1 / max(r1, 1.0);
-        vec2 d2 = v2 / max(r2, 1.0);
+        // Open-lake divergence-free random-direction currents (curl of 140m C2 potential -> 360° meandering flow!)
+        vec3 currentPot = gradNoise(p * .0072 + vec2(uTime * .011, -uTime * .008));
+        vec2 randFlow = vec2(currentPot.z, -currentPot.y);
+        vec3 eddyPot = gradNoise(p * .0185 + vec2(-uTime * .016, uTime * .013) + vec2(41.2, -19.8));
+        vec2 localFlow = randFlow + vec2(eddyPot.z, -eddyPot.y) * .55;
 
-        // Organic 2D domain warp curves wave fronts softly like real wind-fetch swells (never rigid concentric rings)
-        float warpA = sin(p.x * .028 + p.y * .021 + uTime * .14) * 3.8
-                    + cos(p.x * .019 - p.y * .033 - uTime * .11) * 3.0;
-        float warpB = cos(p.x * .031 - p.y * .022 + uTime * .12) * 3.2
-                    + sin(p.x * .024 + p.y * .029 - uTime * .15) * 2.5;
-        float fetchScale = smoothstep(12.0, 85.0, r0);
+        // 3 aperiodic, golden-angle rotated water octaves strictly band-limited by pxM (mathematically ZERO moire!)
+        float w1 = (1. - smoothstep(4.5, 13.5, pxM)) * (1. - smoothstep(${meters(420)}, ${meters(1650)}, range));
+        float w2 = (1. - smoothstep(1.5, 4.8, pxM))  * (1. - smoothstep(${meters(150)}, ${meters(540)}, range));
+        float w3 = (1. - smoothstep(.52, 1.75, pxM)) * (1. - smoothstep(${meters(48)}, ${meters(190)}, range));
 
-        // Outward-traveling wave phases (r * k - uTime * omega -> every wave propagates from lake center toward shore!)
-        vec4 phase = vec4(
-          (r0 + warpA) * .30,
-          (r1 + warpB * .85) * .37,
-          (r2 - warpA * .72) * .48,
-          (r0 + warpB * .55) * .72 + sin(p.x * .11 - p.y * .13 + uTime * .35) * 1.4
-        ) - uTime * vec4(.95, 1.18, 1.44, 1.72);
-        phase.zw += sin(phase.xy) * vec2(.55, .48);
+        mat2 rot2 = mat2(.80, -.60, .60, .80);
+        mat2 rot3 = mat2(.52, .85, -.85, .52);
+        vec3 n1 = w1 > .001 ? flowOctave(p, localFlow, .045, .13, 1.45) : vec3(0.);
+        vec3 n2 = w2 > .001 ? flowOctave(rot2 * p, rot2 * localFlow, .118, .21, 1.65) : vec3(0.);
+        vec3 n3 = w3 > .001 ? flowOctave(rot3 * p, rot3 * localFlow, .31, .31, 1.85) : vec3(0.);
+        vec2 g1 = n1.yz;
+        vec2 g2 = n2.yz * rot2;
+        vec2 g3 = n3.yz * rot3;
 
-        // Strict pre-Nyquist derivative & range anti-aliasing eliminates all grazing-angle moire
-        vec4 deriv = fwidth(phase);
-        vec4 waveVisibility = (1. - smoothstep(vec4(.09), vec4(.46), deriv))
-          * vec4(1., 1., 1. - smoothstep(${meters(95)}, ${meters(360)}, range), 1. - smoothstep(${meters(55)}, ${meters(210)}, range));
-        float gust = .72 + .28 * sin(p.x * .022 - p.y * .031 + uTime * .18) * cos(p.x * .017 + p.y * .026 - uTime * .13);
-        vec4 swell = sin(phase);
-        vec4 crest = cos(phase) * waveVisibility * gust * (.28 + .72 * fetchScale);
+        // Shoreline inward-lapping waves along every island & land bank (+uTime pushes wave crests onto bank=0!)
+        float shoreWobble = n2.x * 1.15 + n1.x * .85;
+        float shorePhase = bank * 34.0 + shoreWobble + uTime * 1.38;
+        float shoreVis = (1. - smoothstep(.14, .52, fwidth(shorePhase))) * (1. - smoothstep(1.2, 4.2, pxM));
+        float shoreSlopeAmp = cos(shorePhase) * shoreWaveBand * shoreVis * .078;
+        float shoreCrest = pow(max(0., sin(shorePhase)), 4.5) * shoreWaveBand * shoreVis;
 
-        // World-space surface gradients strictly aligned with local outward radial propagation vectors d0, d1, d2
-        vec2 slope = d0 * (.068 * crest.x + .034 * crest.w)
-                   + d1 * (.056 * crest.y)
-                   + d2 * (.044 * crest.z);
-        slope *= 1. - wash * .68;
+        // Combine open-lake random-current slopes + all-shores inward-lapping wave slopes
+        vec2 openSlope = g1 * (.058 * w1) + g2 * (.048 * w2) + g3 * (.034 * w3);
+        vec2 slope = openSlope * (1. - wash * .72) + shoreInward * shoreSlopeAmp;
         slope *= 1. - uInkMix * .20;
         vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
         float facing = clamp(dot(view, normal), 0., 1.);
@@ -250,33 +283,30 @@ function water() {
         sky = mix(sky, uFar * .88, (1. - smoothstep(.01, .19, reflectedHeight)) * .65);
         float aerial = smoothstep(${meters(45)}, ${meters(2100)}, range);
         vec3 color = mix(uNear, uFar, aerial * .69);
-        float swellHeight = (swell.x * .56 + swell.y * .44) * waveVisibility.x * gust * (.35 + .65 * fetchScale);
+        float swellHeight = (n1.x * .62 * w1 + n2.x * .38 * w2) * 1.35 + sin(shorePhase) * shoreWaveBand * shoreVis * .32;
         if (uInkMix > .001) {
-          vec3 inkTrough = vec3(.47, .445, .402);
+          vec3 inkTrough = vec3(.49, .465, .422);
           vec3 inkCrest  = vec3(.65, .622, .568);
-          vec3 inkNear   = mix(inkTrough, inkCrest, clamp(.52 + swellHeight * .44, 0., 1.));
+          vec3 inkNear   = mix(inkTrough, inkCrest, clamp(.52 + swellHeight * .40, 0., 1.));
           vec3 inkFar    = vec3(.895, .865, .805);
           vec3 inkLake   = mix(inkNear, inkFar, clamp(aerial * .76 + fresnel * .40, 0., 1.));
           color = mix(color, inkLake, uInkMix * .88);
         }
         float waterDetail = 1. - smoothstep(${meters(110)}, ${meters(520)}, range);
-        color *= 1. + (dot(crest, vec4(.038, .030, .018, .012)) + swellHeight * .040) * (.30 + .70 * waterDetail);
-        // Short, natural broken crescent wave crests radiating outward from lake center (never long parallel zebra stripes!)
-        float primaryCrest = pow(max(0., swell.x * .5 + .5), 5.0);
-        float crossBreak = smoothstep(.15, .88, swell.y * .5 + .5) * smoothstep(.10, .82, swell.z * .5 + .5);
-        float packetMask = smoothstep(.22, .82, sin(p.x * .075 + p.y * .062 - uTime * .28) * cos(p.x * .058 - p.y * .084 + uTime * .22) * .5 + .5);
-        float tipFoam = primaryCrest * crossBreak * (.35 + .65 * packetMask) * waveVisibility.x * gust * fetchScale
-          * (1. - wash * .75) * (1. - smoothstep(${meters(130)}, ${meters(560)}, range));
+        color *= 1. + swellHeight * .062 * (.28 + .72 * waterDetail);
+        // Organic non-periodic wavelet glints + gentle shore-lapping foam crests around every island & land bank
+        float openCrest = smoothstep(.28, .82, n1.x * .55 + n2.x * .55 + .22) * w2 * (1. - wash * .85);
+        float tipFoam = clamp(openCrest * .45 + shoreCrest * .85, 0., 1.) * (1. - smoothstep(${meters(140)}, ${meters(560)}, range));
         vec3 crestTint = mix(vec3(.96, .96, .93), vec3(.98, .96, .91), uInkMix);
-        color = mix(color, crestTint, clamp(tipFoam * mix(.34, .26, uInkMix), 0., .32) * (1. - uMoonlight * .7));
+        color = mix(color, crestTint, clamp(tipFoam * mix(.30, .24, uInkMix), 0., .30) * (1. - uMoonlight * .7));
         if (shoal > 0.) {
           vec3 sand = mix(uNear * vec3(1.30, 1.10, .88), vec3(.48, .43, .25), .34);
           sand = mix(sand, vec3(.56, .52, .44), uInkMix * .75);
           color = mix(color, sand, shoal * .62);
-          // Shoreline ripples lap inward onto every bank (+uTime pushes constant phase toward bank=0)
-          float lap = sin(bank * 23. + crest.x * .36 + uTime * 1.05);
-          float foam = smoothstep(.66, .99, lap) * smoothstep(-.60, .72, crest.y);
-          color += uAir * foam * shoal * (1. - wash) * waveVisibility.x * .042;
+          // Fine white shoreline lap hugging the exact water's edge of every island, causeway, & bank
+          float lap = sin(bank * 78. + n2.x * .95 + uTime * 1.45);
+          float foam = smoothstep(.62, .98, lap) * (1. - smoothstep(.8, 2.8, pxM));
+          color += uAir * foam * shoal * (1. - wash * .65) * .055;
         }
         color = mix(color, sky, min(.82, fresnel * .74 + aerial * .22));
         vec3 halfSun=normalize(uSun+view);
@@ -287,8 +317,7 @@ function water() {
           vec2 toward=-toEye.xz;
           float alignment=dot(toward,normalize(uMoonDir.xz))/max(length(toward),.0001);
           float reflectionLine=pow(max(0.,alignment),38.);
-          // A dominant wind wave stretches the moon path into soft streaks at grazing angles.
-          float glints=crest.x*.72+crest.z*.17;
+          float glints=(n1.x*.65*w1+n2.x*.35*w2)*1.4;
           vec3 moonNormal=normalize(vec3(-.011*glints,1.,-.027*glints));
           float moon=pow(max(0.,dot(moonNormal,normalize(view+uMoonDir))),63.);
           float reflected=.12+moon*.23+(.5+.5*glints)*(.065+.095*waterDetail);
