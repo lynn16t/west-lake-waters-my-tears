@@ -129,23 +129,23 @@ export function vegetation(
   const pickInnerTree = (y, inland, patch, bankM) => {
     const r = rng();
     if (bankM > .6 && bankM < 20 && y < meters(6.5)) {
-      if (r < .45) return { kind: 'ezShorePterocarya', h: 9.8 + rng() * 5.8, w: 1.04 + rng() * .28, lean: true };
-      if (r < .78) return { kind: 'ezShoreWillow', h: 8.2 + rng() * 4.8, w: 1.00 + rng() * .26, lean: true };
+      if (r < .45) return { kind: 'ezShorePterocarya', h: 10.4 + rng() * 6.0, w: 1.14 + rng() * .30, lean: true };
+      if (r < .78) return { kind: 'ezShoreWillow', h: 8.8 + rng() * 5.0, w: 1.10 + rng() * .28, lean: true };
       if (r < .82) return { kind: 'ezMetasequoia', h: 15.2 + rng() * 7.5, w: .88 + rng() * .22, lean: false };
-      return { kind: 'ezMaple', h: 6.6 + rng() * 4.6, w: 1.06 + rng() * .26, lean: false };
+      return { kind: 'ezMaple', h: 7.2 + rng() * 4.8, w: 1.14 + rng() * .28, lean: false };
     }
     if (y > meters(17)) {
-      if (r < .10 || (patch > .46 && r < .15)) return { kind: 'ezPine', h: 14.5 + rng() * 8.0, w: .84 + rng() * .24, lean: false };
-      if (r < .62) return { kind: 'ezCamphor', h: 11.5 + rng() * 8.2, w: .96 + rng() * .32, lean: false };
-      if (r < .85) return { kind: 'ezMaple', h: 6.8 + rng() * 5.4, w: 1.04 + rng() * .26, lean: false };
-      return { kind: 'ezOsmanthus', h: 4.4 + rng() * 3.6, w: 1.04 + rng() * .28, lean: false };
+      if (r < .10 || (patch > .46 && r < .15)) return { kind: 'ezPine', h: 14.5 + rng() * 8.0, w: .86 + rng() * .24, lean: false };
+      if (r < .62) return { kind: 'ezCamphor', h: 12.2 + rng() * 8.4, w: 1.10 + rng() * .34, lean: false };
+      if (r < .85) return { kind: 'ezMaple', h: 7.4 + rng() * 5.6, w: 1.12 + rng() * .28, lean: false };
+      return { kind: 'ezOsmanthus', h: 4.8 + rng() * 3.8, w: 1.14 + rng() * .30, lean: false };
     }
     if (r < .035) return { kind: 'ezMetasequoia', h: 15.8 + rng() * 7.8, w: .86 + rng() * .22, lean: false };
-    if (r < .065 && patch > .22) return { kind: 'ezPine', h: 14.0 + rng() * 7.2, w: .84 + rng() * .24, lean: false };
-    if (r < .50) return { kind: 'ezCamphor', h: 11.2 + rng() * 8.4, w: .96 + rng() * .32, lean: false };
-    if (r < .75) return { kind: 'ezMaple', h: 6.8 + rng() * 5.6, w: 1.04 + rng() * .26, lean: false };
-    if (r < .82) return { kind: 'ezAsh', h: 9.8 + rng() * 6.2, w: 1.00 + rng() * .26, lean: false };
-    return { kind: 'ezOsmanthus', h: 4.2 + rng() * 3.6, w: 1.04 + rng() * .28, lean: false };
+    if (r < .065 && patch > .22) return { kind: 'ezPine', h: 14.0 + rng() * 7.2, w: .86 + rng() * .24, lean: false };
+    if (r < .50) return { kind: 'ezCamphor', h: 11.8 + rng() * 8.6, w: 1.10 + rng() * .34, lean: false };
+    if (r < .75) return { kind: 'ezMaple', h: 7.4 + rng() * 5.8, w: 1.14 + rng() * .28, lean: false };
+    if (r < .82) return { kind: 'ezAsh', h: 10.4 + rng() * 6.4, w: 1.10 + rng() * .28, lean: false };
+    return { kind: 'ezOsmanthus', h: 4.8 + rng() * 3.8, w: 1.14 + rng() * .30, lean: false };
   };
 
   const tryAddTree = (x, z, outer = false) => {
@@ -156,8 +156,9 @@ export function vegetation(
     if (slope >= .98) return false;
     const inland = T.MathUtils.smoothstep(y, meters(3.5), meters(42));
     const patch = Math.sin(x * .65 + z * .3) * .42 + Math.cos(z * .65 - x * .28) * .33 + Math.sin(x * 1.5 + z * 1.28) * .25;
-    const urbanEast = x > 18 && z < 22 ? .44 : 1;
-    const density = Math.min(1, (.76 + inland * .24 + patch * .22) * urbanEast);
+    // Let OSM road & building clearance handle urban cutouts naturally instead of thinning East Bank parks
+    const urbanEast = x > 18 && z < 22 ? .92 : 1;
+    const density = Math.min(1, (.88 + inland * .16 + patch * .18) * urbanEast);
     if (rng() >= density) return false;
 
     // Beyond the playable Air Wall: use ultra-light 6-tri distant mountain forest impostors!
@@ -190,9 +191,9 @@ export function vegetation(
       }
     }
 
-    if (density > .52 && slope < .84 && rng() < .64) {
+    if (density > .45 && slope < .86 && rng() < .82) {
       const ang = rng() * Math.PI * 2;
-      const dist = meters(4.8 + rng() * 4.0);
+      const dist = meters(3.8 + rng() * 3.6);
       const cx = x + Math.cos(ang) * dist, cz = z + Math.sin(ang) * dist;
       const cy = heightAt(cx, cz);
       if (cy >= meters(.42) && !waterAt(cx, cz) && !blocked(cx, cz, 23)) {
@@ -200,14 +201,14 @@ export function vegetation(
         let cKind, cH, cW, cYaw;
         if (cBankM > .5 && cBankM < 17 && cy < meters(5.8)) {
           cKind = rng() < .54 ? 'ezShoreWillow' : 'ezShorePterocarya';
-          cH = 7.2 + rng() * 4.8;
-          cW = 1.0 + rng() * .26;
+          cH = 7.8 + rng() * 5.0;
+          cW = 1.10 + rng() * .28;
           cYaw = waterAngle(cx, cz) + (rng() - .5) * .42;
         } else if (pick.h >= 12.5) {
-          const low = rng() < .54;
+          const low = rng() < .52;
           cKind = low ? 'ezOsmanthus' : 'ezMaple';
-          cH = low ? 3.8 + rng() * 3.4 : 6.4 + rng() * 4.8;
-          cW = 1.04 + rng() * .28;
+          cH = low ? 4.4 + rng() * 3.6 : 7.0 + rng() * 5.2;
+          cW = 1.14 + rng() * .30;
           cYaw = rng() * Math.PI * 2;
         } else {
           const r2 = rng();
@@ -216,10 +217,10 @@ export function vegetation(
               : r2 < .86 ? 'ezMaple' : 'ezAsh';
           cH = cKind === 'ezMetasequoia' ? 15.5 + rng() * 7.5
             : cKind === 'ezPine' ? 14.0 + rng() * 7.0
-              : cKind === 'ezMaple' ? 7.2 + rng() * 5.0
-                : cKind === 'ezAsh' ? 10.2 + rng() * 5.8 : 12.5 + rng() * 7.5;
-          cW = cKind === 'ezCamphor' ? .96 + rng() * .30
-            : (cKind === 'ezPine' || cKind === 'ezMetasequoia') ? .86 + rng() * .22 : 1.02 + rng() * .26;
+              : cKind === 'ezMaple' ? 7.6 + rng() * 5.2
+                : cKind === 'ezAsh' ? 10.6 + rng() * 6.0 : 12.8 + rng() * 7.8;
+          cW = cKind === 'ezCamphor' ? 1.10 + rng() * .32
+            : (cKind === 'ezPine' || cKind === 'ezMetasequoia') ? .86 + rng() * .22 : 1.12 + rng() * .28;
           cYaw = rng() * Math.PI * 2;
         }
         add(cKind, cx, cy - meters(.24), cz, meters(cH), cW, cYaw);
@@ -232,9 +233,9 @@ export function vegetation(
     return true;
   };
 
-  // Pass 1: Playable West Lake scenic basin (Hero multi-species 3D trees + native hillside ferns/shrubs/herbs)
+  // Pass 1: Playable West Lake scenic basin (Lush interlocking multi-species 3D woodland + understory)
   const { west: inW, east: inE, north: inN, south: inS } = innerForestBounds;
-  const innerStep = meters(11.8);
+  const innerStep = meters(9.2);
   for (let a = inW; a < inE; a += innerStep) {
     for (let b = inN; b < inS; b += innerStep) {
       const x = a + rng() * innerStep, z = b + rng() * innerStep;
@@ -257,7 +258,7 @@ export function vegetation(
   }
 
   // Pass 2: Unreachable outer West Lake mountain ridges beyond the Air Wall (6-tri ultra-light misty impostors!)
-  const outerStep = meters(19.5);
+  const outerStep = meters(15.5);
   for (let a = -83; a < 50; a += outerStep) {
     for (let b = -79; b < 77; b += outerStep) {
       const x = a + rng() * outerStep, z = b + rng() * outerStep;
@@ -284,7 +285,7 @@ export function vegetation(
     const y = heightAt(x, z);
     if (y < meters(.05) || waterAt(x, z)) continue;
     if (fits(x, z, geography.leifeng, 26) || fits(x, z, geography.baochu, 7)) continue;
-    if (onBank && x > 15 && z < 23 && rng() < .54) continue;
+    if (onBank && x > 15 && z < 23 && rng() < .12) continue;
     const edge = lineDistance(x, z, shore);
     const bankM = bankDistance(x, z) * metersPerUnit;
     const reeds = y < meters(1.25) && (edge < meters(12) || bankM < 9) && rng() < .34;

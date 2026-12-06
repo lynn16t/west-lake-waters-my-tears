@@ -1312,14 +1312,12 @@ export function batchTrees(root, trees) {
 function shoreTrees(root, shore, seed, elevation, clearing,modern) {
   const trees = new T.Group();
   const rng = randomizer(seed);
-  for (let i = 0; i < 480; i++) {
-    const at = i / 480;
+  for (let i = 0; i < 720; i++) {
+    const at = i / 720;
     const point = shore.getPointAt(at);
     const tangent = shore.getTangentAt(at);
-    const east = point.x > 16 && point.z < 23;
-    if (east && i % 3 === 0) continue;
     const frontRow = i % 2 === 0;
-    const out = meters(frontRow ? 3.2 + rng() * 10.5 : 12.5 + rng() * 22);
+    const out = meters(frontRow ? 3.2 + rng() * 10.5 : 12.0 + rng() * 22);
     const side = modern && modernBankDistance(point.x+tangent.z*.25,point.z-tangent.x*.25)<0 ? -1 : 1;
     const x = point.x + tangent.z * out * side;
     const z = point.z - tangent.x * out * side;
@@ -1332,12 +1330,12 @@ function shoreTrees(root, shore, seed, elevation, clearing,modern) {
     if (frontRow) {
       const r = rng();
       kind = r < .46 ? 'ezShorePterocarya' : r < .84 ? 'ezShoreWillow' : 'ezMaple';
-      scale = east ? .78 + rng() * .48 : .96 + rng() * .62;
+      scale = .96 + rng() * .64;
       yaw = lakeYaw;
     } else {
       const r = rng();
       kind = r < .045 ? 'ezMetasequoia' : r < .48 ? 'ezCamphor' : r < .76 ? 'ezMaple' : r < .84 ? 'ezAsh' : 'ezOsmanthus';
-      scale = east ? .72 + rng() * .56 : .88 + rng() * .82;
+      scale = .90 + rng() * .82;
       yaw = undefined;
     }
     tree(trees,x,y,z,scale,kind,i*19+seed,yaw);
