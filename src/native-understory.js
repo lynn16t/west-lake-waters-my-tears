@@ -345,9 +345,9 @@ understoryMaterial.onBeforeCompile = (shader) => {
       outgoingLight = mix(outgoingLight, vec3(uLum), 0.14 + 0.48 * uPlantFrost);
       outgoingLight += vec3(0.022, 0.030, 0.042) * uPlantFrost;
       outgoingLight *= mix(vec3(1.0), vec3(1.16, 1.03, 0.78), uPlantWarmth);
-      float uFar = smoothstep(${meters(72)}, ${meters(300)}, vUnderDist) * uTreeInkMix;
-      vec3 deepUnder = vec3(uLum * 0.74, uLum * 0.90, uLum * 0.68);
-      outgoingLight = mix(outgoingLight, deepUnder, uFar * 0.48);
+      float uFar = (1.0 - exp(-pow(vUnderDist / ${meters(360)}, 1.45))) * uTreeInkMix;
+      vec3 deepUnder = vec3(uLum * 0.72, uLum * 0.88, uLum * 0.66);
+      outgoingLight = mix(outgoingLight, deepUnder, uFar * 0.52);
       #include <opaque_fragment>
     `);
 };

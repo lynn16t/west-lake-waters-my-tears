@@ -254,9 +254,9 @@ function inkColor(shader,lawn=false,woody=false) {
       outgoingLight += vec3(.022,.03,.043)*uPlantFrost;
       outgoingLight *= mix(vec3(1.),vec3(1.18,1.04,.78),uPlantWarmth);
       ${woody ? `
-      float farInk = smoothstep(${meters(92)}, ${meters(420)}, vPlantViewDist) * uTreeInkMix;
+      float farInk = (1.0 - exp(-pow(vPlantViewDist / ${meters(360)}, 1.45))) * uTreeInkMix;
       vec3 deepWood = vec3(ink * 0.72, ink * 0.88, ink * 0.66);
-      outgoingLight = mix(outgoingLight, deepWood, farInk * 0.52);
+      outgoingLight = mix(outgoingLight, deepWood, farInk * 0.56);
       outgoingLight *= 1.0 - farInk * 0.14;` : ''}
       #include <opaque_fragment>
     `);

@@ -868,9 +868,9 @@ function injectEzWindAndInk(shader, isLeaf) {
       outgoingLight = mix(outgoingLight, vec3(ezLum), 0.12 + 0.48 * uPlantFrost);
       outgoingLight += vec3(0.020, 0.028, 0.040) * uPlantFrost;
       outgoingLight *= mix(vec3(1.0), vec3(1.16, 1.03, 0.78), uPlantWarmth);
-      float ezFar = smoothstep(${meters(92)}, ${meters(420)}, vEzDist) * uTreeInkMix;
+      float ezFar = (1.0 - exp(-pow(vEzDist / ${meters(360)}, 1.45))) * uTreeInkMix;
       vec3 deepWoodInk = vec3(ezLum * 0.72, ezLum * 0.88, ezLum * 0.66);
-      outgoingLight = mix(outgoingLight, deepWoodInk, ezFar * 0.52);
+      outgoingLight = mix(outgoingLight, deepWoodInk, ezFar * 0.56);
       outgoingLight *= 1.0 - ezFar * 0.14;
       #include <opaque_fragment>
     `);
@@ -1075,18 +1075,27 @@ export function farMountainMaterial(kind) {
       shader.uniforms.uPlantFrost = frost;
       shader.uniforms.uPlantWarmth = warmth;
       shader.uniforms.uTreeInkMix = inkMix;
-      shader.fragmentShader = `uniform float uPlantFrost, uPlantWarmth, uTreeInkMix;\n` + shader.fragmentShader
+      shader.vertexShader = `varying float vFarDist;\n` + shader.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec3 farSeed = modelMatrix[3].xyz;
+          #ifdef USE_INSTANCING
+          farSeed += mat3(modelMatrix) * instanceMatrix[3].xyz;
+          #endif
+          vFarDist = distance(farSeed, cameraPosition);
+        `);
+      shader.fragmentShader = `uniform float uPlantFrost, uPlantWarmth, uTreeInkMix;\nvarying float vFarDist;\n` + shader.fragmentShader
         .replace('#include <normal_fragment_begin>', canopyNormals)
         .replace('#include <lights_lambert_pars_fragment>', leafBackscatter)
         .replace('#include <opaque_fragment>', `
           float flum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-          outgoingLight = mix(outgoingLight, vec3(flum), 0.18 + 0.45 * uPlantFrost);
+          outgoingLight = mix(outgoingLight, vec3(flum), 0.12 + 0.48 * uPlantFrost);
           outgoingLight += vec3(0.020, 0.028, 0.040) * uPlantFrost;
-          outgoingLight *= mix(vec3(1.0), vec3(1.14, 1.02, 0.80), uPlantWarmth);
-          // Heavier smoky-ink wash on unreachable distant outer mountain forests
-          vec3 farMistInk = vec3(flum * 0.70, flum * 0.84, flum * 0.64);
-          outgoingLight = mix(outgoingLight, farMistInk, 0.68 * uTreeInkMix);
-          outgoingLight *= 1.0 - 0.16 * uTreeInkMix;
+          outgoingLight *= mix(vec3(1.0), vec3(1.16, 1.03, 0.78), uPlantWarmth);
+          // Identical continuous distance ink curve as inner 3D trees — zero brightness seam!
+          float farFade = (1.0 - exp(-pow(vFarDist / ${meters(360)}, 1.45))) * uTreeInkMix;
+          vec3 farMistInk = vec3(flum * 0.72, flum * 0.88, flum * 0.66);
+          outgoingLight = mix(outgoingLight, farMistInk, farFade * 0.56);
+          outgoingLight *= 1.0 - farFade * 0.14;
           #include <opaque_fragment>
         `);
     };

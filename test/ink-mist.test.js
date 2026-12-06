@@ -238,4 +238,6 @@ test('场景空气墙完整包络西湖全景点并拦截外围空山，远山�
   assert.ok(camphorHero.bark.attributes.position.count >= 400, '近景香樟主干与多级枝杈顶点数应显著精细化');
   assert.ok(camphorHero.foliage.index.count >= 1200, '近景香樟三向立体叶簇面数应充实饱满');
   assert.match(inkPostShaderSources.inkCompositeFragment, /farMountainWash/, '远端不可达山体须应用更强水墨晕染');
+  assert.match(inkPostShaderSources.inkCompositeFragment, /float rPx = distTreeWash \*/, '远树晕染半径须从 0px 随距离连续展开，不得硬起跳');
+  assert.match(inkPostShaderSources.inkCompositeFragment, /pow\(euclidDistM \/ 1180\.0/, '空气透视与远山晕染须采用无折点连续幂指数曲线');
 });

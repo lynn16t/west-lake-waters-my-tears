@@ -563,9 +563,9 @@ export class LakeScene {
     this.sky.uniforms.glow.value=theme.glow??0;
     if (ink > 0.001) {
       this.stage.fog.color.lerp(this.inkFogColor, ink * .92);
-      // Push linear scene fog back in ink mode so stratified mountain-waist mist controls depth layers
-      this.stage.fog.near = T.MathUtils.lerp(this.stage.fog.near, meters(480), ink);
-      this.stage.fog.far = T.MathUtils.lerp(this.stage.fog.far, chapter.id === 'snow' ? 115 : 265, ink);
+      // Keep linear background fog kink-free from 0m in ink mode so aerial ink diffusion is completely smooth
+      this.stage.fog.near = T.MathUtils.lerp(this.stage.fog.near, 0, ink);
+      this.stage.fog.far = T.MathUtils.lerp(this.stage.fog.far, chapter.id === 'snow' ? 120 : 285, ink);
       this.light.color.lerp(this.inkSunColor, ink * .72);
       this.ambient.groundColor.lerp(this.inkGroundColor, ink * .85);
       this.sky.uniforms.horizon.value.lerp(this.inkFogColor, ink * .82);
