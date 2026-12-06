@@ -129,22 +129,23 @@ export function vegetation(
   const pickInnerTree = (y, inland, patch, bankM) => {
     const r = rng();
     if (bankM > .6 && bankM < 20 && y < meters(6.5)) {
-      if (r < .42) return { kind: 'ezShorePterocarya', h: 9.8 + rng() * 5.8, w: 1.04 + rng() * .28, lean: true };
-      if (r < .72) return { kind: 'ezShoreWillow', h: 8.2 + rng() * 4.8, w: 1.00 + rng() * .26, lean: true };
-      if (r < .86) return { kind: 'ezMetasequoia', h: 15.8 + rng() * 8.2, w: .88 + rng() * .22, lean: false };
-      return { kind: 'ezMaple', h: 6.4 + rng() * 4.4, w: 1.06 + rng() * .26, lean: false };
+      if (r < .45) return { kind: 'ezShorePterocarya', h: 9.8 + rng() * 5.8, w: 1.04 + rng() * .28, lean: true };
+      if (r < .78) return { kind: 'ezShoreWillow', h: 8.2 + rng() * 4.8, w: 1.00 + rng() * .26, lean: true };
+      if (r < .82) return { kind: 'ezMetasequoia', h: 15.2 + rng() * 7.5, w: .88 + rng() * .22, lean: false };
+      return { kind: 'ezMaple', h: 6.6 + rng() * 4.6, w: 1.06 + rng() * .26, lean: false };
     }
     if (y > meters(17)) {
-      if (r < .30 || (patch > .32 && r < .48)) return { kind: 'ezPine', h: 14.5 + rng() * 8.2, w: .84 + rng() * .24, lean: false };
-      if (r < .68) return { kind: 'ezCamphor', h: 11.5 + rng() * 8.2, w: .96 + rng() * .32, lean: false };
-      if (r < .86) return { kind: 'ezMaple', h: 6.8 + rng() * 5.2, w: 1.04 + rng() * .26, lean: false };
-      return { kind: 'ezOsmanthus', h: 4.2 + rng() * 3.4, w: 1.04 + rng() * .28, lean: false };
+      if (r < .10 || (patch > .46 && r < .15)) return { kind: 'ezPine', h: 14.5 + rng() * 8.0, w: .84 + rng() * .24, lean: false };
+      if (r < .62) return { kind: 'ezCamphor', h: 11.5 + rng() * 8.2, w: .96 + rng() * .32, lean: false };
+      if (r < .85) return { kind: 'ezMaple', h: 6.8 + rng() * 5.4, w: 1.04 + rng() * .26, lean: false };
+      return { kind: 'ezOsmanthus', h: 4.4 + rng() * 3.6, w: 1.04 + rng() * .28, lean: false };
     }
-    if (r < .14) return { kind: 'ezMetasequoia', h: 16.5 + rng() * 8.5, w: .86 + rng() * .22, lean: false };
-    if (r < .24 && patch > .12) return { kind: 'ezPine', h: 14.2 + rng() * 7.5, w: .84 + rng() * .24, lean: false };
-    if (r < .60) return { kind: 'ezCamphor', h: 11.2 + rng() * 8.4, w: .96 + rng() * .32, lean: false };
-    if (r < .80) return { kind: 'ezMaple', h: 6.6 + rng() * 5.6, w: 1.04 + rng() * .26, lean: false };
-    return { kind: 'ezOsmanthus', h: 4.0 + rng() * 3.4, w: 1.04 + rng() * .28, lean: false };
+    if (r < .035) return { kind: 'ezMetasequoia', h: 15.8 + rng() * 7.8, w: .86 + rng() * .22, lean: false };
+    if (r < .065 && patch > .22) return { kind: 'ezPine', h: 14.0 + rng() * 7.2, w: .84 + rng() * .24, lean: false };
+    if (r < .50) return { kind: 'ezCamphor', h: 11.2 + rng() * 8.4, w: .96 + rng() * .32, lean: false };
+    if (r < .75) return { kind: 'ezMaple', h: 6.8 + rng() * 5.6, w: 1.04 + rng() * .26, lean: false };
+    if (r < .82) return { kind: 'ezAsh', h: 9.8 + rng() * 6.2, w: 1.00 + rng() * .26, lean: false };
+    return { kind: 'ezOsmanthus', h: 4.2 + rng() * 3.6, w: 1.04 + rng() * .28, lean: false };
   };
 
   const tryAddTree = (x, z, outer = false) => {
@@ -162,8 +163,8 @@ export function vegetation(
     // Beyond the playable Air Wall: use ultra-light 6-tri distant mountain forest impostors!
     // Renders lush staggered distant ridges at 1/15th the triangle cost and heavy misty ink wash!
     if (outer) {
-      const isPine = (patch + inland * .55) > .28 && rng() > .42;
-      const baseH = isPine ? 17.5 + rng() * 11.5 : 15.0 + rng() * 11.0;
+      const isPine = (patch + inland * .45) > .50 && rng() > .68;
+      const baseH = isPine ? 17.0 + rng() * 10.5 : 15.0 + rng() * 11.0;
       const width = isPine ? .95 + rng() * .30 : 1.18 + rng() * .38;
       add(isPine ? 'farPine' : 'farBroad', x, y - meters(.35), z, meters(baseH), width);
       return true;
@@ -210,9 +211,15 @@ export function vegetation(
           cYaw = rng() * Math.PI * 2;
         } else {
           const r2 = rng();
-          cKind = r2 < .28 ? (cy > meters(14) ? 'ezPine' : 'ezMetasequoia') : 'ezCamphor';
-          cH = cKind === 'ezMetasequoia' ? 16.0 + rng() * 8.0 : cKind === 'ezPine' ? 14.5 + rng() * 7.2 : 12.5 + rng() * 7.5;
-          cW = cKind === 'ezCamphor' ? .96 + rng() * .30 : .86 + rng() * .22;
+          cKind = r2 < .06 ? (cy > meters(14) ? 'ezPine' : 'ezMetasequoia')
+            : r2 < .66 ? 'ezCamphor'
+              : r2 < .86 ? 'ezMaple' : 'ezAsh';
+          cH = cKind === 'ezMetasequoia' ? 15.5 + rng() * 7.5
+            : cKind === 'ezPine' ? 14.0 + rng() * 7.0
+              : cKind === 'ezMaple' ? 7.2 + rng() * 5.0
+                : cKind === 'ezAsh' ? 10.2 + rng() * 5.8 : 12.5 + rng() * 7.5;
+          cW = cKind === 'ezCamphor' ? .96 + rng() * .30
+            : (cKind === 'ezPine' || cKind === 'ezMetasequoia') ? .86 + rng() * .22 : 1.02 + rng() * .26;
           cYaw = rng() * Math.PI * 2;
         }
         add(cKind, cx, cy - meters(.24), cz, meters(cH), cW, cYaw);

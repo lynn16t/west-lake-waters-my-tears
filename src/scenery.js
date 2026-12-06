@@ -1336,7 +1336,7 @@ function shoreTrees(root, shore, seed, elevation, clearing,modern) {
       yaw = lakeYaw;
     } else {
       const r = rng();
-      kind = r < .18 ? 'ezMetasequoia' : r < .52 ? 'ezCamphor' : r < .76 ? 'ezMaple' : 'ezOsmanthus';
+      kind = r < .045 ? 'ezMetasequoia' : r < .48 ? 'ezCamphor' : r < .76 ? 'ezMaple' : r < .84 ? 'ezAsh' : 'ezOsmanthus';
       scale = east ? .72 + rng() * .56 : .88 + rng() * .82;
       yaw = undefined;
     }
@@ -1376,8 +1376,8 @@ export function scenery(chapter, elevation, audit) {
     const yaw = rim ? Math.atan2(x - geography.gushan[0], z - geography.gushan[1]) + (rng() - .5) * .4 : undefined;
     const kind = plum ? 'plum'
       : rim ? (i % 2 === 0 ? 'ezShorePterocarya' : 'ezShoreWillow')
-        : i % 7 === 0 ? 'ezMetasequoia'
-          : i % 5 === 0 ? 'ezPine'
+        : i % 19 === 0 ? 'ezMetasequoia'
+          : i % 13 === 0 ? 'ezPine'
             : i % 4 === 0 ? 'ezMaple'
               : i % 3 === 0 ? 'ezOsmanthus' : 'ezCamphor';
     tree(islandTrees,x,y,z,.84+rng()*.86,kind,i+50,yaw);

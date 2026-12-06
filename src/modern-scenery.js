@@ -1127,7 +1127,7 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
         const lakeYaw = band===0 ? Math.atan2(-tangent.z*side, tangent.x*side) + (rng()-.5)*.4 : undefined;
         const kind = band===0
           ? (i%5===0 ? 'ezMaple' : i%2===0 ? 'ezShorePterocarya' : 'ezShoreWillow')
-          : (i%9===0 ? 'ezMetasequoia' : i%7===0 ? 'plum' : i%4===0 ? 'ezMaple' : i%3===0 ? 'ezOsmanthus' : 'ezCamphor');
+          : (i%23===0 ? 'ezMetasequoia' : i%7===0 ? 'plum' : i%4===0 ? 'ezMaple' : i%3===0 ? 'ezOsmanthus' : 'ezCamphor');
         tree(gardenTrees,x,y,z,band===0 ? .92+rng()*.52 : .84+rng()*.72,kind,i*13+band*7,lakeYaw);
         break;
       }
