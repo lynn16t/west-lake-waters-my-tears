@@ -44,7 +44,12 @@ const frost = { value: 0 };
 const warmth = { value: 0 };
 const inkMix = { value: 1 };
 const viewer = { value: new T.Vector3() };
-const thresholds = { near: [24, 32], middle: [92, 112] };
+// Progressive LOD swap thresholds (in meters) with safe hysteresis margin strictly OUTSIDE vertex-scale bloom windows
+// (including the 6.5m camera movement update step!), so geometry swaps are 100% invisible & dot-free:
+//  - LOD 0 <-> LOD 1 swaps at 110m / 124m while Tier 1.0 mid foliage & boughs bloom in at 102m -> 44m (scale=0 at >=102m!)
+//  - LOD 1 <-> LOD 2 swaps at  44m /  54m while Tier 2.0 hero twigs & extra leaves bloom in at 37m -> 10m (scale=0 at >=37m!)
+//  - Far soft scalloped canopy puffs (Tier -1.0) live in ALL 3 LODs and smoothly retract inward across 84m -> 36m
+const thresholds = { near: [44, 54], middle: [110, 124] };
 
 export function isEzWoodland(kind) {
   return EZ_SPECIES.has(kind);
@@ -572,16 +577,17 @@ function generateEzTreeAllLODs(preset) {
     }
   }
 
-  // Helper: emit a branch tube sampled strictly from masterSections (preserves exact curve & endpoints across LODs!)
-  const emitBranchTube = (bVerts, bNormals, bUvs, bIndices, branch, segCount, sampleIdx, useFlute) => {
+  // Helper: emit a branch tube sampled strictly from masterSections with per-vertex pivot & progressive bloom tier
+  const emitBranchTube = (bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, branch, segCount, sampleIdx, useFlute, detailTier, stagger) => {
     const indexOffset = bVerts.length / 3;
     const { sections, level } = branch;
+    const pivot = sections[0].origin;
     for (let r = 0; r < sampleIdx.length; r++) {
       const sec = sections[sampleIdx[r]];
       let firstV, firstN, firstUv;
       for (let j = 0; j < segCount; j++) {
         const angle = (TAU * j) / segCount;
-        const flute = useFlute && level === 0 && segCount >= 7
+        const flute = useFlute && level === 0 && segCount >= 5
           ? 1 + 0.09 * Math.exp(-sec.progress * 4.5) * Math.sin(angle * 4 + 0.5) : 1;
         const radial = new T.Vector3(Math.cos(angle), 0, Math.sin(angle));
         const vertex = radial.clone().multiplyScalar(sec.radius * flute).applyEuler(sec.orientation).add(sec.origin);
@@ -591,11 +597,15 @@ function generateEzTreeAllLODs(preset) {
         bVerts.push(vertex.x, vertex.y, vertex.z);
         bNormals.push(normal.x, normal.y, normal.z);
         bUvs.push(u, v);
+        bPivots.push(pivot.x, pivot.y, pivot.z);
+        bDetails.push(detailTier, stagger);
         if (j === 0) { firstV = vertex; firstN = normal; firstUv = v; }
       }
       bVerts.push(firstV.x, firstV.y, firstV.z);
       bNormals.push(firstN.x, firstN.y, firstN.z);
       bUvs.push(1, firstUv);
+      bPivots.push(pivot.x, pivot.y, pivot.z);
+      bDetails.push(detailTier, stagger);
     }
     const N = segCount + 1;
     for (let r = 0; r < sampleIdx.length - 1; r++) {
@@ -609,8 +619,9 @@ function generateEzTreeAllLODs(preset) {
     }
   };
 
-  const emitLeafCluster = (lVerts, lNormals, lUvs, lIndices, origin, orientation, width, starMode, height = width) => {
+  const emitLeafCluster = (lVerts, lNormals, lUvs, lPivots, lDetails, lIndices, origin, orientation, width, mode, detailTier, stagger, height = width, pivotOverride = null) => {
     let baseIdx = lVerts.length / 3;
+    const pivot = pivotOverride ?? origin;
     const n = origin.clone().sub(new T.Vector3(0, hero.length[0] * 0.52, 0)).normalize();
     if (n.lengthSq() < 0.01) n.set(0, 1, 0);
     const emitQuad = (rotY, tiltX = 0) => {
@@ -625,26 +636,75 @@ function generateEzTreeAllLODs(preset) {
         c.applyEuler(eRot).applyEuler(orientation).add(origin);
         lVerts.push(c.x, c.y, c.z);
       }
-      for (let k = 0; k < 4; k++) lNormals.push(n.x, n.y, n.z);
+      for (let k = 0; k < 4; k++) {
+        lNormals.push(n.x, n.y, n.z);
+        lPivots.push(pivot.x, pivot.y, pivot.z);
+        lDetails.push(detailTier, stagger);
+      }
       lUvs.push(0, 1, 0, 0, 1, 0, 1, 1);
       lIndices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
       baseIdx += 4;
     };
-    if (starMode) {
+    if (mode === 'star') {
       emitQuad(0, 0.14);
       emitQuad(Math.PI / 3, -0.10);
       emitQuad((Math.PI * 2) / 3, 0.12);
+    } else if (mode === 'extra') {
+      // Single extra angled plane sprouting at Tier 2.0 to enrich Tier 1.0 crossed cards into 3D star tufts
+      emitQuad(Math.PI / 4, 0.18);
     } else {
       emitQuad(0, 0);
       emitQuad(Math.PI / 2, 0);
     }
   };
 
-  // Group masterLeaves by boughId lobe for silhouette-preserving LOD 1 & LOD 0 simplification
+  // Group masterLeaves by boughId lobe and split cleanly into additive progressive tiers:
+  //  - farLobes (Tier -1.0): soft scalloped organic canopy clouds matching exact 3D lobe bounds (retracts inward 84m -> 36m)
+  //  - midLeaves (Tier 1.0): outer silhouette & primary leaf clusters (sprouts outward 102m -> 44m)
+  //  - heroLeaves (Tier 2.0): dense inner/twig leaves + extra volumetric 3rd planes (sprouts outward 37m -> 10m)
   const lobes = new Map();
   for (const leaf of masterLeaves) {
     if (!lobes.has(leaf.boughId)) lobes.set(leaf.boughId, []);
     lobes.get(leaf.boughId).push(leaf);
+  }
+
+  const farLobes = [];
+  const midLeaves = [];
+  const heroExtraLeaves = [];
+  let lobeIdx = 0;
+  for (const group of lobes.values()) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const leaf of group) {
+      const r = leaf.size * 0.50;
+      minX = Math.min(minX, leaf.center.x - r); maxX = Math.max(maxX, leaf.center.x + r);
+      minY = Math.min(minY, leaf.center.y - r); maxY = Math.max(maxY, leaf.center.y + r);
+      minZ = Math.min(minZ, leaf.center.z - r); maxZ = Math.max(maxZ, leaf.center.z + r);
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    // Slight 1.06x padding compensates for the organic scalloped edge mask so visible crown matches midLeaves 1:1
+    const cardW = Math.max(maxX - minX, maxZ - minZ) * 1.06;
+    const cardH = Math.max(hero.leaves.size * 1.02, (maxY - minY) * 1.06);
+    farLobes.push({
+      origin: new T.Vector3(cx, cy - cardH * 0.5, cz),
+      center: new T.Vector3(cx, cy, cz),
+      orientation: new T.Euler(0, lobeIdx * 0.55, 0),
+      width: cardW,
+      height: cardH,
+      stagger: ((lobeIdx++ * 0.6180339887) % 1) * 2 - 1,
+    });
+
+    const ranked = group.map((leaf) => ({
+      leaf,
+      reach: Math.hypot(leaf.center.x, leaf.center.z) + leaf.center.y * 0.35,
+    })).sort((a, b) => b.reach - a.reach);
+    const keepCount = Math.max(Math.min(2, group.length), Math.ceil(group.length * 0.56));
+    for (let i = 0; i < ranked.length; i++) {
+      if (i < keepCount) midLeaves.push(ranked[i].leaf);
+      else heroExtraLeaves.push(ranked[i].leaf);
+    }
   }
 
   const pickSectionIndices = (len, stride) => {
@@ -653,84 +713,69 @@ function generateEzTreeAllLODs(preset) {
     if (out[out.length - 1] !== len - 1) out.push(len - 1);
     return out;
   };
+  const hashStagger = (idx) => (((idx * 0.6180339887 + 0.173) % 1) * 2 - 1);
 
-  // Build raw un-normalized buffers for all 3 LODs from the single master skeleton
+  // Build Additive Progressive LODs [LOD 0, LOD 1, LOD 2] with per-vertex pivot & stagger for dot-free geometric bloom!
   const rawLODs = [0, 1, 2].map((detail) => {
-    const bVerts = [], bNormals = [], bUvs = [], bIndices = [];
-    const lVerts = [], lNormals = [], lUvs = [], lIndices = [];
+    const bVerts = [], bNormals = [], bUvs = [], bPivots = [], bDetails = [], bIndices = [];
+    const lVerts = [], lNormals = [], lUvs = [], lPivots = [], lDetails = [], lIndices = [];
 
-    // 1. Bark geometry strictly sampled from masterBranches
+    // 1. Bark geometry:
+    //    - Tier 0.0 (Core): exact same flared main trunk in ALL 3 LODs (~60-80 tris -> super lean far forests!)
+    //    - Tier 1.0 (Mid): primary Level-1 boughs sprout smoothly 102m -> 44m alongside mid foliage (LOD 1 & LOD 2)
+    //    - Tier 2.0 (Hero): fine Level-2 twigs & alternating conifer whorls sprout smoothly 37m -> 10m (LOD 2 only)
     let whorlIdx = 0;
+    let bIdx = 0;
     for (const branch of masterBranches) {
       const len = branch.sections.length;
-      if (detail === 2) {
-        const seg = branch.level === 0 ? (hero.segments[0] ?? 7) : branch.level === 1 ? (hero.segments[1] ?? 4) : (hero.segments[2] ?? 3);
-        emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, seg, pickSectionIndices(len, 1), true);
-      } else if (detail === 1) {
-        if (branch.level === 0) {
-          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 5, pickSectionIndices(len, 2), false);
-        } else if (branch.level === 1) {
-          if (preset.type === 'evergreen' && (whorlIdx++ % 2 !== 0)) continue;
-          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 3, [0, Math.floor((len - 1) / 2), len - 1], false);
+      const stag = hashStagger(bIdx++);
+      if (branch.level === 0) {
+        const seg = Math.min(5, hero.segments[0] ?? 5);
+        emitBranchTube(bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, branch, seg, pickSectionIndices(len, 1), true, 0, 0);
+      } else if (branch.level === 1) {
+        const isAltWhorl = preset.type === 'evergreen' && (whorlIdx++ % 2 !== 0);
+        if (isAltWhorl) {
+          if (detail === 2) {
+            emitBranchTube(bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, branch, 3, [0, Math.floor((len - 1) / 2), len - 1], false, 2, stag);
+          }
+        } else if (detail >= 1) {
+          const seg = preset.type === 'deciduous' ? 4 : 3;
+          emitBranchTube(bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, branch, seg, [0, Math.floor((len - 1) / 2), len - 1], false, 1, stag);
         }
-      } else {
-        if (branch.level === 0) {
-          const i1 = Math.max(1, Math.floor((len - 1) / 3));
-          const i2 = Math.max(i1 + 1, Math.floor((2 * (len - 1)) / 3));
-          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 4, [0, i1, Math.min(i2, len - 1), len - 1], false);
-        } else if (branch.level === 1 && preset.type === 'deciduous') {
-          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 3, [0, len - 1], false);
-        }
+      } else if (branch.level === 2 && detail === 2) {
+        const seg = hero.segments[2] ?? 3;
+        emitBranchTube(bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, branch, seg, pickSectionIndices(len, 1), false, 2, stag);
       }
     }
 
-    // 2. Foliage geometry strictly matching the master crown envelope!
+    // 2. Foliage geometry:
+    //    - Tier -1.0 (Far soft organic canopy clouds): in ALL 3 LODs (~28-40 tris), smoothly retracts inward 84m -> 36m
+    for (const lobe of farLobes) {
+      emitLeafCluster(lVerts, lNormals, lUvs, lPivots, lDetails, lIndices, lobe.origin, lobe.orientation, lobe.width, 'cross', -1, lobe.stagger, lobe.height, lobe.center);
+    }
+    //    - Tier 1.0 (Mid lush primary leaf clusters): in LOD 1 & LOD 2, smoothly sprouts outward 102m -> 44m
+    if (detail >= 1) {
+      for (let i = 0; i < midLeaves.length; i++) {
+        const leaf = midLeaves[i];
+        emitLeafCluster(lVerts, lNormals, lUvs, lPivots, lDetails, lIndices, leaf.origin, leaf.orientation, leaf.size * 1.04, 'cross', 1, hashStagger(i + 17));
+      }
+    }
+    //    - Tier 2.0 (Close hero volumetric lushness): in LOD 2 only, smoothly sprouts outward 37m -> 10m
     if (detail === 2) {
-      for (const leaf of masterLeaves) {
-        emitLeafCluster(lVerts, lNormals, lUvs, lIndices, leaf.origin, leaf.orientation, leaf.size, true);
+      for (let i = 0; i < midLeaves.length; i++) {
+        const leaf = midLeaves[i];
+        emitLeafCluster(lVerts, lNormals, lUvs, lPivots, lDetails, lIndices, leaf.origin, leaf.orientation, leaf.size * 1.02, 'extra', 2, hashStagger(i + 131));
       }
-    } else if (detail === 1) {
-      // Keep outermost boundary leaves of every lobe + alternating interior leaves so crown silhouette matches LOD 2 1:1
-      for (const group of lobes.values()) {
-        const ranked = group.map((leaf, idx) => ({
-          leaf,
-          idx,
-          reach: Math.hypot(leaf.center.x, leaf.center.z) + leaf.center.y * 0.35,
-        })).sort((a, b) => b.reach - a.reach);
-        const keepCount = Math.max(Math.min(2, group.length), Math.ceil(group.length * 0.55));
-        for (let i = 0; i < keepCount; i++) {
-          const { leaf } = ranked[i];
-          emitLeafCluster(lVerts, lNormals, lUvs, lIndices, leaf.origin, leaf.orientation, leaf.size * 1.05, false);
-        }
-      }
-    } else {
-      // LOD 0: One exact bounding-box matched crossed canopy cluster per primary bough / lakeside lobe / spire band!
-      // Preserves exact 3D width, height, centroid, and lakeside lean of LOD 2 at only ~40-52 foliage tris!
-      let lobeIndex = 0;
-      for (const group of lobes.values()) {
-        let minX = Infinity, minY = Infinity, minZ = Infinity;
-        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        for (const leaf of group) {
-          const r = leaf.size * 0.50;
-          minX = Math.min(minX, leaf.center.x - r); maxX = Math.max(maxX, leaf.center.x + r);
-          minY = Math.min(minY, leaf.center.y - r); maxY = Math.max(maxY, leaf.center.y + r);
-          minZ = Math.min(minZ, leaf.center.z - r); maxZ = Math.max(maxZ, leaf.center.z + r);
-        }
-        const cx = (minX + maxX) * 0.5;
-        const cy = (minY + maxY) * 0.5;
-        const cz = (minZ + maxZ) * 0.5;
-        const cardW = Math.max(maxX - minX, maxZ - minZ) * 0.96;
-        const cardH = Math.max(hero.leaves.size * 0.95, (maxY - minY) * 0.96);
-        const ori = new T.Euler(0, lobeIndex++ * 0.55, 0);
-        const orig = new T.Vector3(cx, cy - cardH * 0.5, cz);
-        emitLeafCluster(lVerts, lNormals, lUvs, lIndices, orig, ori, cardW, false, cardH);
+      for (let i = 0; i < heroExtraLeaves.length; i++) {
+        const leaf = heroExtraLeaves[i];
+        emitLeafCluster(lVerts, lNormals, lUvs, lPivots, lDetails, lIndices, leaf.origin, leaf.orientation, leaf.size, 'star', 2, hashStagger(i + 257));
       }
     }
 
-    return { bVerts, bNormals, bUvs, bIndices, lVerts, lNormals, lUvs, lIndices };
+    return { bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, lVerts, lNormals, lUvs, lPivots, lDetails, lIndices };
   });
 
-  // Compute ONE SHARED height/width normalization from Master Hero LOD 2 so all 3 LODs share exact scale & lean!
+  // Compute ONE SHARED height/width normalization across all 3 LODs so exact scale & lean never vary
   let maxY = 1;
   for (const raw of rawLODs) {
     for (let i = 1; i < raw.lVerts.length; i += 3) if (raw.lVerts[i] > maxY) maxY = raw.lVerts[i];
@@ -740,25 +785,33 @@ function generateEzTreeAllLODs(preset) {
   const wScale = invH * (preset.widthBias ?? 1);
   const lean = preset.lakeLean;
 
-  const normalizeBuf = (verts, isLeaf) => {
+  const transformPoint = (vx, vy, vz, isLeaf) => {
+    let x = vx * wScale;
+    let y = vy * invH;
+    let z = vz * wScale;
+    if (lean) {
+      const hPos = Math.max(0, y);
+      z += lean.leanZ * Math.pow(hPos, 1.35);
+      if (isLeaf && z > 0) {
+        const lakeFactor = Math.min(1, z * 2.1);
+        z *= 1 + (lean.lakesideBoost - 1) * lakeFactor * 0.55;
+        y = Math.max(0.09, y - lean.drapeDrop * lakeFactor * (1.05 - 0.55 * hPos));
+      }
+    }
+    return [x, y, z];
+  };
+
+  const normalizeBuf = (verts, pivots, isLeaf) => {
     const pos = new Float32Array(verts.length);
+    const piv = new Float32Array(pivots.length);
     const col = new Float32Array(verts.length);
     const flex = new Float32Array((verts.length / 3) * 2);
     let maxR = 0.01;
     for (let i = 0; i < verts.length; i += 3) {
-      let x = verts[i] * wScale;
-      let y = verts[i + 1] * invH;
-      let z = verts[i + 2] * wScale;
-      if (lean) {
-        const hPos = Math.max(0, y);
-        z += lean.leanZ * Math.pow(hPos, 1.35);
-        if (isLeaf && z > 0) {
-          const lakeFactor = Math.min(1, z * 2.1);
-          z *= 1 + (lean.lakesideBoost - 1) * lakeFactor * 0.55;
-          y = Math.max(0.09, y - lean.drapeDrop * lakeFactor * (1.05 - 0.55 * hPos));
-        }
-      }
+      const [x, y, z] = transformPoint(verts[i], verts[i + 1], verts[i + 2], isLeaf);
       pos[i] = x; pos[i + 1] = y; pos[i + 2] = z;
+      const [px, py, pz] = transformPoint(pivots[i], pivots[i + 1], pivots[i + 2], isLeaf);
+      piv[i] = px; piv[i + 1] = py; piv[i + 2] = pz;
       const r = Math.hypot(x, z);
       if (r > maxR) maxR = r;
     }
@@ -778,28 +831,32 @@ function generateEzTreeAllLODs(preset) {
         flex[vi + 1] = 0;
       }
     }
-    return { pos, col, flex };
+    return { pos, piv, col, flex };
   };
 
-  return rawLODs.map(({ bVerts, bNormals, bUvs, bIndices, lVerts, lNormals, lUvs, lIndices }) => {
-    const bNorm = normalizeBuf(bVerts, false);
+  return rawLODs.map(({ bVerts, bNormals, bUvs, bPivots, bDetails, bIndices, lVerts, lNormals, lUvs, lPivots, lDetails, lIndices }) => {
+    const bNorm = normalizeBuf(bVerts, bPivots, false);
     const bark = new T.BufferGeometry();
     bark.setAttribute('position', new T.BufferAttribute(bNorm.pos, 3));
     bark.setAttribute('normal', new T.BufferAttribute(new Float32Array(bNormals), 3));
     bark.setAttribute('uv', new T.BufferAttribute(new Float32Array(bUvs), 2));
     bark.setAttribute('color', new T.BufferAttribute(bNorm.col, 3));
     bark.setAttribute('plantFlex', new T.BufferAttribute(bNorm.flex, 2));
+    bark.setAttribute('plantPivot', new T.BufferAttribute(bNorm.piv, 3));
+    bark.setAttribute('plantDetail', new T.BufferAttribute(new Float32Array(bDetails), 2));
     bark.setIndex(bIndices);
     bark.computeBoundingBox();
     bark.userData.shared = true;
 
-    const lNorm = normalizeBuf(lVerts, true);
+    const lNorm = normalizeBuf(lVerts, lPivots, true);
     const foliage = new T.BufferGeometry();
     foliage.setAttribute('position', new T.BufferAttribute(lNorm.pos, 3));
     foliage.setAttribute('normal', new T.BufferAttribute(new Float32Array(lNormals), 3));
     foliage.setAttribute('uv', new T.BufferAttribute(new Float32Array(lUvs), 2));
     foliage.setAttribute('color', new T.BufferAttribute(lNorm.col, 3));
     foliage.setAttribute('plantFlex', new T.BufferAttribute(lNorm.flex, 2));
+    foliage.setAttribute('plantPivot', new T.BufferAttribute(lNorm.piv, 3));
+    foliage.setAttribute('plantDetail', new T.BufferAttribute(new Float32Array(lDetails), 2));
     foliage.setIndex(lIndices);
     foliage.computeBoundingBox();
     foliage.userData.shared = true;
@@ -829,40 +886,87 @@ const leafBackscatter = T.ShaderChunk.lights_lambert_pars_fragment.replace(
 );
 const canopyNormals = T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '');
 
-function injectEzWindAndInk(shader, isLeaf) {
+// AAA Dot-Free Geometric Pivot-Scale Progressive Bloom + Organic Scalloped Far Canopy + Wind Sway
+// Zero screen-door dither dots, zero pop, zero blocky corners, identical across BOTH color & shadow passes!
+function injectEzWindAndCrossfade(shader, isLeaf, isDepth = false) {
   shader.uniforms.uPlantTime = breeze;
-  shader.uniforms.uPlantFrost = frost;
-  shader.uniforms.uPlantWarmth = warmth;
-  shader.uniforms.uTreeInkMix = inkMix;
   shader.uniforms.uTreeViewer = viewer;
 
-  shader.vertexShader = `attribute vec2 plantFlex;\nuniform float uPlantTime;\nvarying float vEzDist;\n` + shader.vertexShader
+  shader.vertexShader = `attribute vec2 plantFlex;\nattribute vec3 plantPivot;\nattribute vec2 plantDetail;\nuniform float uPlantTime;\nuniform vec3 uTreeViewer;\nvarying float vEzDist;\nvarying float vEzFarLobe;\nvarying float vEzStagger;\n` + shader.vertexShader
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vec3 ezSeed = modelMatrix[3].xyz;
       #ifdef USE_INSTANCING
       ezSeed += mat3(modelMatrix) * instanceMatrix[3].xyz;
       #endif
+      vEzDist = distance(ezSeed, uTreeViewer);
+      float ezTier = plantDetail.x;
+      vEzStagger = plantDetail.y;
+      vEzFarLobe = ezTier < -0.5 ? 1.0 : 0.0;
+      float ezGrowth = 1.0;
+      if (ezTier < -0.5) {
+        // Far soft organic canopy cluster: 100% >= 84m, smoothly retracts inward 84m -> 36m inside bloomed foliage
+        float d = vEzDist + vEzStagger * ${meters(6)};
+        ezGrowth = smoothstep(${meters(42)}, ${meters(78)}, d);
+      } else if (ezTier > 1.5) {
+        // Hero close-up twigs & extra volumetric star-leaves: 0% >= 37m, smoothly sprouts outward 37m -> 10m
+        float d = vEzDist + vEzStagger * ${meters(4)};
+        ezGrowth = 1.0 - smoothstep(${meters(14)}, ${meters(33)}, d);
+      } else if (ezTier > 0.5) {
+        // Mid lush primary leaves & Level-1 boughs: 0% >= 102m, smoothly sprouts outward 102m -> 44m
+        float d = vEzDist + vEzStagger * ${meters(8)};
+        ezGrowth = 1.0 - smoothstep(${meters(52)}, ${meters(94)}, d);
+      }
+      transformed = mix(plantPivot, transformed, ezGrowth);
       float ezPhase = ezSeed.x * 11.3 + ezSeed.z * 7.9;
       float ezT = uPlantTime * 0.92 + ezPhase;
       float ezBend = sin(ezT) + 0.30 * sin(ezT * 0.47 + ezPhase * 0.13);
       float ezFlutter = sin(uPlantTime * 5.2 + ezPhase + position.y * 12.0);
-      transformed.x += ezBend * plantFlex.x + ezFlutter * plantFlex.y;
-      transformed.z += (cos(ezT * 0.82) * plantFlex.x + ezFlutter * plantFlex.y) * 0.42;
-      vEzDist = distance(ezSeed, cameraPosition);
+      transformed.x += (ezBend * plantFlex.x + ezFlutter * plantFlex.y) * ezGrowth;
+      transformed.z += ((cos(ezT * 0.82) * plantFlex.x + ezFlutter * plantFlex.y) * 0.42) * ezGrowth;
     `);
+
+  shader.fragmentShader = `varying float vEzDist;\nvarying float vEzFarLobe;\nvarying float vEzStagger;\n` + shader.fragmentShader;
+
+  if (isLeaf) {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          // Gentle mip softness on far lobes softens internal leaf noise without bleeding into quad corners
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv, vEzFarLobe * 0.95 );
+          #ifdef DECODE_VIDEO_TEXTURE
+            sampledDiffuseColor = sRGBTransferEOTF( sampledDiffuseColor );
+          #endif
+          diffuseColor *= sampledDiffuseColor;
+        #endif
+        if (vEzFarLobe > 0.5) {
+          // Organic scalloped cloud/canopy silhouette mask — billowing soft clusters afar, NEVER blocky square corners!
+          vec2 p = vMapUv * 2.0 - 1.0;
+          float r = length(p);
+          float ang = atan(p.y, p.x + 1e-5);
+          float scallop = 0.74 + 0.10 * sin(ang * 5.0 + vEzStagger * 6.2831) + 0.05 * cos(ang * 9.0 - vEzStagger * 4.7);
+          float cloudMask = smoothstep(scallop + 0.08, scallop - 0.34, r);
+          diffuseColor.a = mix(diffuseColor.a, max(diffuseColor.a, 0.76), 0.56) * cloudMask;
+        } else {
+          vec2 ezFp = vec2(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * 512.0;
+          float ezMip = log2(max(1.0, max(min(ezFp.x, ezFp.y), 0.25 * max(ezFp.x, ezFp.y))));
+          diffuseColor.a *= (1.0 + clamp(ezMip * 0.34, 0.0, 1.05));
+        }
+      `);
+  }
+
+  if (isDepth) return;
+
+  shader.uniforms.uPlantFrost = frost;
+  shader.uniforms.uPlantWarmth = warmth;
+  shader.uniforms.uTreeInkMix = inkMix;
 
   if (isLeaf) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', canopyNormals)
-      .replace('#include <lights_lambert_pars_fragment>', leafBackscatter)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        vec2 ezFp = vec2(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * 512.0;
-        float ezMip = log2(max(1.0, max(min(ezFp.x, ezFp.y), 0.25 * max(ezFp.x, ezFp.y))));
-        diffuseColor.a *= 1.0 + clamp(ezMip * 0.34, 0.0, 1.05);
-      `);
+      .replace('#include <lights_lambert_pars_fragment>', leafBackscatter);
   }
 
-  shader.fragmentShader = `uniform float uPlantFrost, uPlantWarmth, uTreeInkMix;\nvarying float vEzDist;\n` + shader.fragmentShader
+  shader.fragmentShader = `uniform float uPlantFrost, uPlantWarmth, uTreeInkMix;\n` + shader.fragmentShader
     .replace('#include <opaque_fragment>', `
       float ezLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
       outgoingLight = mix(outgoingLight, vec3(ezLum), 0.12 + 0.48 * uPlantFrost);
@@ -889,10 +993,12 @@ function getEzBarkMaterial(barkType, tint) {
       normalScale: new T.Vector2(0.55, 0.55),
     });
     mat.userData.shared = true;
-    mat.onBeforeCompile = (shader) => injectEzWindAndInk(shader, false);
-    mat.customProgramCacheKey = () => `ez-bark-${barkType}`;
+    mat.onBeforeCompile = (shader) => injectEzWindAndCrossfade(shader, false, false);
+    mat.customProgramCacheKey = () => `ez-bark-xfade-${barkType}`;
     const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
     depth.userData.shared = true;
+    depth.onBeforeCompile = (shader) => injectEzWindAndCrossfade(shader, false, true);
+    depth.customProgramCacheKey = () => `ez-bark-depth-xfade`;
     barkMaterials.set(key, { material: mat, depth });
   }
   return barkMaterials.get(key);
@@ -911,8 +1017,8 @@ function getEzLeafMaterial(leafType, tint, alphaTest) {
     });
     mat.shadowSide = T.DoubleSide;
     mat.userData.shared = true;
-    mat.onBeforeCompile = (shader) => injectEzWindAndInk(shader, true);
-    mat.customProgramCacheKey = () => `ez-leaf-${leafType}`;
+    mat.onBeforeCompile = (shader) => injectEzWindAndCrossfade(shader, true, false);
+    mat.customProgramCacheKey = () => `ez-leaf-xfade-${leafType}`;
     const depth = new T.MeshDepthMaterial({
       depthPacking: T.RGBADepthPacking,
       map,
@@ -920,6 +1026,8 @@ function getEzLeafMaterial(leafType, tint, alphaTest) {
       side: T.DoubleSide,
     });
     depth.userData.shared = true;
+    depth.onBeforeCompile = (shader) => injectEzWindAndCrossfade(shader, true, true);
+    depth.customProgramCacheKey = () => `ez-leaf-depth-xfade`;
     leafMaterials.set(key, { material: mat, depth });
   }
   return leafMaterials.get(key);

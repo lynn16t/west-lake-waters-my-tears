@@ -528,8 +528,8 @@ export function vegetation(
         lastView.copy(position);
         for (const patch of distant) {
           const distance = patch.bounds.distanceToPoint(position);
-          // Switch to 512m x 512m distant super-batches beyond 84-98m for minimal draw calls!
-          patch.useDistant = distance > meters(patch.useDistant ? 84 : 98);
+          // Switch to 512m x 512m distant super-batches strictly OUTSIDE the 102m Tier-1 bloom start (zero pop!)
+          patch.useDistant = distance > meters(patch.useDistant ? 114 : 130);
           patch.inRange = distance < patch.range;
         }
       }

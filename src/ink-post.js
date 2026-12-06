@@ -321,14 +321,9 @@ void main() {
   vec3 mapped = acesFilmic(combined * uExposure);
   vec3 srgb = linearToSrgb(mapped);
 
-  // 6. Composite Depth-Tested Crisp 3D Floating Calligraphy & Vermilion Seals
+  // 6. Subtle Xuan Rice Paper Fiber Grain + Restrained Poetic Scroll Vignette
+  // (Calligraphy is composited AFTER FXAA in Pass 5 so FXAA never smears fine brushstrokes!)
   if (uInkMix > 0.01) {
-    vec4 callig = texture2D(tCalligraphy, vUv);
-    vec3 calligRgb = callig.rgb / max(callig.a, 0.001);
-    float calligAlpha = clamp(callig.a * (1.0 - cloudAlpha * 0.22), 0.0, 0.96);
-    srgb = mix(srgb, calligRgb, calligAlpha);
-
-    // 7. Subtle Xuan Rice Paper Fiber Grain + Restrained Poetic Scroll Vignette
     float paper = xuanPaperGrain(vUv);
     float highlightWeight = 0.45 + 0.55 * smoothstep(0.35, 0.92, dot(srgb, vec3(0.3, 0.59, 0.11)));
     srgb += vec3(paper * 0.032, paper * 0.029, paper * 0.023) * highlightWeight * uPaperStrength * uInkMix;
@@ -345,10 +340,20 @@ void main() {
 const fxaaFragment = /* glsl */ `
 precision highp float;
 uniform sampler2D tInput;
+uniform sampler2D tCalligraphy;
+uniform float uInkMix;
 uniform vec2 uTexelSize;
 varying vec2 vUv;
 
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+vec3 compositeCalligraphy(vec3 baseCol) {
+  if (uInkMix <= 0.01) return baseCol;
+  vec4 callig = texture2D(tCalligraphy, vUv);
+  if (callig.a <= 0.002) return baseCol;
+  vec3 calligRgb = callig.rgb / max(callig.a, 0.001);
+  return mix(baseCol, calligRgb, clamp(callig.a, 0.0, 0.98));
+}
 
 void main() {
   vec3 rgbM  = texture2D(tInput, vUv).rgb;
@@ -368,7 +373,7 @@ void main() {
   float lumaRange = lumaMax - lumaMin;
 
   if (lumaRange < max(0.0312, lumaMax * 0.125)) {
-    gl_FragColor = vec4(rgbM, 1.0);
+    gl_FragColor = vec4(compositeCalligraphy(rgbM), 1.0);
     return;
   }
 
@@ -390,7 +395,7 @@ void main() {
   );
   float lumaB = luma(rgbB);
   vec3 outCol = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
-  gl_FragColor = vec4(outCol, 1.0);
+  gl_FragColor = vec4(compositeCalligraphy(outCol), 1.0);
 }
 `;
 
@@ -465,6 +470,8 @@ export function createInkPostPipeline(renderer) {
   const fxaaMat = new T.ShaderMaterial({
     uniforms: {
       tInput: { value: null },
+      tCalligraphy: { value: null },
+      uInkMix: { value: 1 },
       uTexelSize: { value: new T.Vector2(1 / 1280, 1 / 720) },
     },
     vertexShader: fullscreenVertex,
@@ -655,8 +662,10 @@ export function createInkPostPipeline(renderer) {
       renderer.setRenderTarget(compositeTarget);
       renderer.render(quadScene, ortho);
 
-      // Pass 5: Crisp FXAA to screen
+      // Pass 5: Crisp FXAA + post-FXAA razor-sharp calligraphy composite to screen
       fxaaMat.uniforms.tInput.value = compositeTarget.texture;
+      fxaaMat.uniforms.tCalligraphy.value = calligraphyTarget.texture;
+      fxaaMat.uniforms.uInkMix.value = inkMix;
       quadMesh.material = fxaaMat;
       renderer.setRenderTarget(null);
       renderer.render(quadScene, ortho);

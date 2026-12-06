@@ -152,8 +152,9 @@ float linearizeDepth(float depth) {
 }
 
 void main() {
-  vec4 tex = texture2D(uMap, vUv);
-  if (tex.a < 0.015) discard;
+  // Negative LOD bias keeps 2K calligraphy brushstrokes razor-sharp across mid & far sky distances
+  vec4 tex = texture2D(uMap, vUv, -0.75);
+  if (tex.a < 0.02) discard;
 
   // Soft depth occlusion against foreground mountains and pagodas
   float depthMask = 1.0;
@@ -171,14 +172,15 @@ void main() {
   float strokeProgress = columnOrder * 0.62 + (1.0 - vUv.y) * 0.38;
   float unfurl = smoothstep(strokeProgress - 0.14, strokeProgress + 0.06, uReveal * 1.18);
 
-  // Graceful presence across West Lake viewing distances (clear in mid/far sky, never blocking close walks)
-  float nearFade = smoothstep(uMinDistM, uMinDistM + 65.0, vCamDistM);
-  float farFade = 1.0 - smoothstep(uMaxDistM * 0.68, uMaxDistM, vCamDistM);
-  float breath = 0.88 + 0.12 * sin(uTime * 0.55 + uSeed * 9.0 + vUv.y * 2.2);
+  // Crisp stroke contrast curve so thin KaiTi strokes stay vivid & legible without muddy fringes
+  float crispAlpha = smoothstep(0.10, 0.58, tex.a);
+  float nearFade = smoothstep(uMinDistM, uMinDistM + 55.0, vCamDistM);
+  float farFade = 1.0 - smoothstep(uMaxDistM * 0.72, uMaxDistM, vCamDistM);
+  float breath = 0.92 + 0.08 * sin(uTime * 0.55 + uSeed * 9.0 + vUv.y * 2.2);
 
-  float alpha = tex.a * uOpacity * unfurl * depthMask * nearFade * farFade * breath;
+  float alpha = crispAlpha * uOpacity * unfurl * depthMask * nearFade * farFade * breath;
   if (alpha < 0.01) discard;
-  // Output premultiplied sRGB for crisp Porter-Duff compositing in ink-post
+  // Output premultiplied sRGB for post-FXAA crisp compositing in ink-post
   gl_FragColor = vec4(tex.rgb * alpha, alpha);
 }
 `;
@@ -198,8 +200,9 @@ export function renderCalligraphyTexture(lines, signature = '', seal = '西湖')
   const columns = parseCalligraphyColumns(lines, signature);
   const colCount = Math.max(1, columns.length);
   const maxChars = Math.max(4, ...columns.map(c => c.text.length));
-  const width = Math.min(1024, Math.max(320, colCount * 144 + 120));
-  const height = Math.min(1024, Math.max(512, maxChars * 82 + 190));
+  // 2x Ultra-HD canvas resolution (up to 2048px) for razor-sharp floating calligraphy & vermilion seals
+  const width = Math.min(2048, Math.max(640, colCount * 288 + 240));
+  const height = Math.min(2048, Math.max(1024, maxChars * 168 + 380));
 
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
     const tex = new T.Texture();
@@ -219,50 +222,54 @@ export function renderCalligraphyTexture(lines, signature = '', seal = '西湖')
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const padX = 72;
+  const padX = 148;
   const colStep = colCount > 1 ? (width - padX * 2) / (colCount - 1) : 0;
 
   // Traditional Chinese scroll order: right-to-left vertical columns
   columns.forEach((col, colIndex) => {
     const x = colCount === 1 ? width * 0.5 : width - padX - colIndex * colStep;
     const isSig = col.kind === 'signature';
-    const fontSize = isSig ? 44 : 68;
-    const stepY = isSig ? 56 : 78;
-    const startY = isSig ? height * 0.30 : 88;
+    const fontSize = isSig ? 92 : 146;
+    const stepY = isSig ? 116 : 162;
+    const startY = isSig ? height * 0.28 : 178;
     ctx.font = `${isSig ? 600 : 700} ${fontSize}px "STKaiti", "KaiTi", "FangSong", "Noto Serif SC", "Songti SC", serif`;
 
     const chars = Array.from(col.text);
     chars.forEach((ch, charIndex) => {
       const y = startY + charIndex * stepY;
-      const weight = 0.78 + 0.20 * Math.sin(colIndex * 2.1 + charIndex * 1.45);
-      const jitterX = Math.sin(colIndex * 3.7 + charIndex * 2.3) * 2.2;
-      // Soft outer warm-paper halo + ink wash bleed so dark strokes read cleanly against both sky and hill mist
-      ctx.fillStyle = `rgba(246, 240, 229, ${(weight * 0.30).toFixed(3)})`;
-      ctx.fillText(ch, x + jitterX - 1.5, y + 1.5);
-      ctx.fillStyle = `rgba(46, 38, 31, ${(weight * 0.32).toFixed(3)})`;
-      ctx.fillText(ch, x + jitterX + 1.6, y + 1.4);
-      ctx.fillStyle = `rgba(34, 28, 22, ${(weight * (isSig ? 0.84 : 0.94)).toFixed(3)})`;
+      const weight = 0.88 + 0.12 * Math.sin(colIndex * 2.1 + charIndex * 1.45);
+      const jitterX = Math.sin(colIndex * 3.7 + charIndex * 2.3) * 3.0;
+      // Clean micro warm-paper rim (no blurry double-offset ghost!) + razor-sharp deep Song ink stroke
+      if (ctx.strokeText) {
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = isSig ? 2.4 : 3.4;
+        ctx.strokeStyle = 'rgba(246, 240, 226, 0.22)';
+        ctx.strokeText(ch, x + jitterX, y);
+      }
+      ctx.fillStyle = isSig
+        ? `rgba(36, 30, 24, ${(weight * 0.94).toFixed(3)})`
+        : `rgba(22, 18, 14, ${(weight * 0.99).toFixed(3)})`;
       ctx.fillText(ch, x + jitterX, y);
     });
 
-    // Small square traditional vermilion seal (朱印) below signature column
+    // Crisp 2x high-resolution traditional vermilion seal (朱印) below signature column
     if (isSig && seal) {
-      const sealY = Math.min(height - 72, startY + chars.length * stepY + 34);
-      const box = 56;
+      const sealY = Math.min(height - 140, startY + chars.length * stepY + 68);
+      const box = 116;
       ctx.save?.();
       ctx.translate?.(x, sealY);
-      ctx.rotate?.(-0.05);
-      ctx.fillStyle = 'rgba(174, 46, 34, 0.92)';
+      ctx.rotate?.(-0.04);
+      ctx.fillStyle = 'rgba(176, 42, 30, 0.96)';
       ctx.fillRect(-box / 2, -box / 2, box, box);
-      ctx.strokeStyle = 'rgba(246, 236, 220, 0.80)';
-      ctx.lineWidth = 2.6;
-      ctx.strokeRect(-box / 2 + 4, -box / 2 + 4, box - 8, box - 8);
-      ctx.fillStyle = 'rgba(250, 244, 233, 0.96)';
-      ctx.font = '700 22px "Songti SC", "Noto Serif SC", serif';
+      ctx.strokeStyle = 'rgba(250, 242, 228, 0.88)';
+      ctx.lineWidth = 5.2;
+      ctx.strokeRect(-box / 2 + 8, -box / 2 + 8, box - 16, box - 16);
+      ctx.fillStyle = 'rgba(252, 247, 238, 0.98)';
+      ctx.font = '700 46px "Songti SC", "Noto Serif SC", serif';
       const sealChars = Array.from(seal).slice(0, 2);
       if (sealChars.length === 2) {
-        ctx.fillText(sealChars[0], 0, -12);
-        ctx.fillText(sealChars[1], 0, 12);
+        ctx.fillText(sealChars[0], 0, -24);
+        ctx.fillText(sealChars[1], 0, 24);
       } else if (sealChars.length === 1) {
         ctx.fillText(sealChars[0], 0, 0);
       }
@@ -271,8 +278,11 @@ export function renderCalligraphyTexture(lines, signature = '', seal = '西湖')
   });
 
   const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.NoColorSpace; // Output directly into post-tonemap sRGB composite target
-  texture.anisotropy = 4;
+  texture.colorSpace = T.NoColorSpace; // Output directly into post-FXAA sRGB screen composite
+  texture.minFilter = T.LinearMipmapLinearFilter;
+  texture.magFilter = T.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
   return { texture, aspect: width / height, columns };
 }
@@ -410,12 +420,12 @@ export function createInkCalligraphy(heightAt) {
       for (const item of ambientItems) {
         faceCameraHorizontally(item.mesh, camPos);
         item.material.uniforms.uTime.value = time;
-        item.material.uniforms.uOpacity.value = 0.74 * inkMix;
+        item.material.uniforms.uOpacity.value = 0.88 * inkMix;
       }
       if (activeHero) {
         faceCameraHorizontally(activeHero.mesh, camPos);
         activeHero.material.uniforms.uTime.value = time;
-        activeHero.material.uniforms.uOpacity.value = 0.92 * inkMix;
+        activeHero.material.uniforms.uOpacity.value = 0.96 * inkMix;
         activeHero.material.uniforms.uReveal.value = T.MathUtils.clamp(0.18 + activeProgress * 0.92, 0, 1);
       }
     },

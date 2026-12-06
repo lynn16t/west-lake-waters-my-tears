@@ -114,6 +114,7 @@ test('水墨烟岚后处理保持世界空间独立烟雾与远树墨韵晕染�
   assert.match(inkPostShaderSources.inkCompositeFragment, /tMist/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /tBloom/);
   assert.match(inkPostShaderSources.fxaaFragment, /lumaRange/);
+  assert.match(inkPostShaderSources.fxaaFragment, /compositeCalligraphy/, '浮空诗句须在 FXAA 之后叠加，防止笔画被抗锯齿抹糊');
   pipeline.dispose();
 });
 
@@ -124,8 +125,22 @@ test('西湖本土多树种 ez-tree 具备错落冠型与亲水向湖倾斜饱�
     const levels = ezTreeLevels(kind);
     assert.equal(levels.length, 3, `${kind} 应包含 3 档 LOD`);
     let prevLeaves = 0;
-    for (const { bark, foliage } of levels) {
+    for (const [lodIdx, { bark, foliage }] of levels.entries()) {
       assert.ok(bark.attributes.position.count >= 16, `${kind} 树干顶点数`);
+      assert.ok(bark.attributes.plantPivot && bark.attributes.plantPivot.count === bark.attributes.position.count,
+        `${kind} LOD ${lodIdx} 树干须携带 plantPivot 生长枢轴属性`);
+      assert.ok(foliage.attributes.plantPivot && foliage.attributes.plantPivot.count === foliage.attributes.position.count,
+        `${kind} LOD ${lodIdx} 枝叶须携带 plantPivot 生长枢轴属性`);
+      assert.ok(bark.attributes.plantDetail && bark.attributes.plantDetail.count === bark.attributes.position.count,
+        `${kind} LOD ${lodIdx} 树干须携带 plantDetail 渐进层级属性`);
+      assert.ok(foliage.attributes.plantDetail && foliage.attributes.plantDetail.count === foliage.attributes.position.count,
+        `${kind} LOD ${lodIdx} 枝叶须携带 plantDetail 渐进层级属性`);
+      const leafTiers = new Set();
+      for (let i = 0; i < foliage.attributes.plantDetail.count; i++) leafTiers.add(foliage.attributes.plantDetail.getX(i));
+      assert.ok(leafTiers.has(-1), `${kind} LOD ${lodIdx} 须保留远景柔和叶团 (-1) 用于无缝渐进生长`);
+      if (lodIdx >= 1) assert.ok(leafTiers.has(1), `${kind} LOD ${lodIdx} 须包含中景渐进叶簇 (+1)`);
+      if (lodIdx === 2) assert.ok(leafTiers.has(2), `${kind} LOD 2 须包含近景繁茂立体叶簇 (+2)`);
+      if (lodIdx === 0) assert.ok(bark.index.count / 3 <= 100, `${kind} LOD 0 树干面数须保持轻量 (${bark.index.count / 3} tris)`);
       assert.ok(foliage.attributes.position.count > prevLeaves, `${kind} 枝叶随 LOD 递增`);
       prevLeaves = foliage.attributes.position.count;
       assert.ok(bark.boundingBox.min.y < 0 && foliage.boundingBox.max.y <= 1.06, `${kind} 单位高归一化与入土根基`);
