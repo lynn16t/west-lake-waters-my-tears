@@ -192,32 +192,54 @@ function water() {
         }
         float shoal=(1.-smoothstep(.04,.91,bank))*shoreDetail;
         float wash=(1.-smoothstep(.06,.40,bank))*shoreDetail;
-        // Anisotropic wind-driven rolling swells (sleek horizontal wave bands, zero circular blotches, zero moire)
-        // Rotated along West Lake breeze direction with 3.8:1 crest-to-trough elongation + crisp sunlit wave crests (浪尖)
-        vec2 windUV = vec2(p.x * .86 + p.y * .51, -p.x * .51 + p.y * .86);
-        vec2 warp = vec2(
-          sin(windUV.x * .065 + windUV.y * .038 + uTime * .15) * 1.8,
-          cos(windUV.x * .042 - windUV.y * .072 - uTime * .12) * 1.4
-        );
-        vec2 pw = windUV + warp;
+        // Radial lake-center-to-shore wave field: waves radiate outward from open West Lake basin centers
+        // toward every surrounding shore, causeway, and island (zero fixed-direction parallel stripes!)
+        vec2 outerCenter = vec2(160.0, 40.0);    // 外西湖湖心 (x≈+4.0, z≈+1.0)
+        vec2 innerCenter = vec2(-1060.0, 40.0);  // 里西湖湖心 (苏堤西侧)
+        vec2 northCenter = vec2(-200.0, -1320.0);// 北里湖湖心 (白堤孤山北侧)
+        float wInner = smoothstep(-520.0, -820.0, p.x);
+        float wNorth = smoothstep(-760.0, -1040.0, p.y) * (1.0 - smoothstep(180.0, 520.0, p.x));
+        vec2 basinCenter = mix(mix(outerCenter, innerCenter, wInner), northCenter, wNorth);
+
+        // Three gently offset radial origins create natural ±14° intersecting outward wavelets with ZERO atan seam
+        vec2 v0 = p - basinCenter;
+        vec2 v1 = p - (basinCenter + vec2(135.0, -105.0));
+        vec2 v2 = p - (basinCenter + vec2(-115.0, 125.0));
+        float r0 = length(v0);
+        float r1 = length(v1);
+        float r2 = length(v2);
+        vec2 d0 = v0 / max(r0, 1.0);
+        vec2 d1 = v1 / max(r1, 1.0);
+        vec2 d2 = v2 / max(r2, 1.0);
+
+        // Organic 2D domain warp curves wave fronts softly like real wind-fetch swells (never rigid concentric rings)
+        float warpA = sin(p.x * .028 + p.y * .021 + uTime * .14) * 3.8
+                    + cos(p.x * .019 - p.y * .033 - uTime * .11) * 3.0;
+        float warpB = cos(p.x * .031 - p.y * .022 + uTime * .12) * 3.2
+                    + sin(p.x * .024 + p.y * .029 - uTime * .15) * 2.5;
+        float fetchScale = smoothstep(12.0, 85.0, r0);
+
+        // Outward-traveling wave phases (r * k - uTime * omega -> every wave propagates from lake center toward shore!)
         vec4 phase = vec4(
-          pw.x * .095 + pw.y * .38,
-          pw.x * -.11 + pw.y * .46,
-          pw.x * .22  + pw.y * .82,
-          pw.x * -.26 + pw.y * .96
-        );
-        phase += uTime * vec4(-.88, -1.12, -1.55, 1.34);
-        phase.zw += sin(phase.xy) * vec2(.62, .54);
+          (r0 + warpA) * .30,
+          (r1 + warpB * .85) * .37,
+          (r2 - warpA * .72) * .48,
+          (r0 + warpB * .55) * .72 + sin(p.x * .11 - p.y * .13 + uTime * .35) * 1.4
+        ) - uTime * vec4(.95, 1.18, 1.44, 1.72);
+        phase.zw += sin(phase.xy) * vec2(.55, .48);
+
         // Strict pre-Nyquist derivative & range anti-aliasing eliminates all grazing-angle moire
         vec4 deriv = fwidth(phase);
         vec4 waveVisibility = (1. - smoothstep(vec4(.09), vec4(.46), deriv))
-          * vec4(1., 1., 1. - smoothstep(${meters(85)}, ${meters(320)}, range), 1. - smoothstep(${meters(50)}, ${meters(190)}, range));
-        float gust = .72 + .28 * sin(windUV.x * .028 - windUV.y * .045 + uTime * .18);
+          * vec4(1., 1., 1. - smoothstep(${meters(95)}, ${meters(360)}, range), 1. - smoothstep(${meters(55)}, ${meters(210)}, range));
+        float gust = .72 + .28 * sin(p.x * .022 - p.y * .031 + uTime * .18) * cos(p.x * .017 + p.y * .026 - uTime * .13);
         vec4 swell = sin(phase);
-        vec4 crest = cos(phase) * waveVisibility * gust;
-        // Bold rolling wind-swell slopes
-        vec2 slope = vec2(.022, .076) * crest.x + vec2(-.026, .064) * crest.y
-          + vec2(.028, .052) * crest.z + vec2(-.024, .042) * crest.w;
+        vec4 crest = cos(phase) * waveVisibility * gust * (.28 + .72 * fetchScale);
+
+        // World-space surface gradients strictly aligned with local outward radial propagation vectors d0, d1, d2
+        vec2 slope = d0 * (.068 * crest.x + .034 * crest.w)
+                   + d1 * (.056 * crest.y)
+                   + d2 * (.044 * crest.z);
         slope *= 1. - wash * .68;
         slope *= 1. - uInkMix * .20;
         vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
@@ -228,7 +250,7 @@ function water() {
         sky = mix(sky, uFar * .88, (1. - smoothstep(.01, .19, reflectedHeight)) * .65);
         float aerial = smoothstep(${meters(45)}, ${meters(2100)}, range);
         vec3 color = mix(uNear, uFar, aerial * .69);
-        float swellHeight = (swell.x * .56 + swell.y * .44) * waveVisibility.x * gust;
+        float swellHeight = (swell.x * .56 + swell.y * .44) * waveVisibility.x * gust * (.35 + .65 * fetchScale);
         if (uInkMix > .001) {
           vec3 inkTrough = vec3(.47, .445, .402);
           vec3 inkCrest  = vec3(.65, .622, .568);
@@ -239,20 +261,22 @@ function water() {
         }
         float waterDetail = 1. - smoothstep(${meters(110)}, ${meters(520)}, range);
         color *= 1. + (dot(crest, vec4(.038, .030, .018, .012)) + swellHeight * .040) * (.30 + .70 * waterDetail);
-        // Sharp elongated horizontal sunlit wave crests (浪尖) broken naturally along wind lines
-        float ridgeLine = pow(max(0., 1. - abs(sin(phase.x * .5 + phase.y * .5))), 6.0);
-        float ridgeBreak = smoothstep(.18, .78, sin(pw.x * .24 + pw.y * .12 - uTime * .32) * .5 + .5);
-        float tipFoam = ridgeLine * ridgeBreak * waveVisibility.x * gust * (1. - wash * .75)
-          * (1. - smoothstep(${meters(110)}, ${meters(520)}, range));
+        // Short, natural broken crescent wave crests radiating outward from lake center (never long parallel zebra stripes!)
+        float primaryCrest = pow(max(0., swell.x * .5 + .5), 5.0);
+        float crossBreak = smoothstep(.15, .88, swell.y * .5 + .5) * smoothstep(.10, .82, swell.z * .5 + .5);
+        float packetMask = smoothstep(.22, .82, sin(p.x * .075 + p.y * .062 - uTime * .28) * cos(p.x * .058 - p.y * .084 + uTime * .22) * .5 + .5);
+        float tipFoam = primaryCrest * crossBreak * (.35 + .65 * packetMask) * waveVisibility.x * gust * fetchScale
+          * (1. - wash * .75) * (1. - smoothstep(${meters(130)}, ${meters(560)}, range));
         vec3 crestTint = mix(vec3(.96, .96, .93), vec3(.98, .96, .91), uInkMix);
-        color = mix(color, crestTint, clamp(tipFoam * mix(.42, .38, uInkMix), 0., .45) * (1. - uMoonlight * .7));
+        color = mix(color, crestTint, clamp(tipFoam * mix(.34, .26, uInkMix), 0., .32) * (1. - uMoonlight * .7));
         if (shoal > 0.) {
           vec3 sand = mix(uNear * vec3(1.30, 1.10, .88), vec3(.48, .43, .25), .34);
           sand = mix(sand, vec3(.56, .52, .44), uInkMix * .75);
           color = mix(color, sand, shoal * .62);
-          float lap = sin(bank * 23. + crest.x * .36 - uTime * .92);
+          // Shoreline ripples lap inward onto every bank (+uTime pushes constant phase toward bank=0)
+          float lap = sin(bank * 23. + crest.x * .36 + uTime * 1.05);
           float foam = smoothstep(.66, .99, lap) * smoothstep(-.60, .72, crest.y);
-          color += uAir * foam * shoal * (1. - wash) * waveVisibility.x * .037;
+          color += uAir * foam * shoal * (1. - wash) * waveVisibility.x * .042;
         }
         color = mix(color, sky, min(.82, fresnel * .74 + aerial * .22));
         vec3 halfSun=normalize(uSun+view);

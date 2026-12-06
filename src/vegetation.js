@@ -528,8 +528,8 @@ export function vegetation(
         lastView.copy(position);
         for (const patch of distant) {
           const distance = patch.bounds.distanceToPoint(position);
-          // Switch to 512m x 512m distant super-batches strictly OUTSIDE the 102m Tier-1 bloom start (zero pop!)
-          patch.useDistant = distance > meters(patch.useDistant ? 114 : 130);
+          // Switch to 512m x 512m distant super-batches strictly OUTSIDE the 158m Tier-1 bloom start (zero pop!)
+          patch.useDistant = distance > meters(patch.useDistant ? 174 : 194);
           patch.inRange = distance < patch.range;
         }
       }
@@ -564,11 +564,11 @@ export function vegetation(
               const cast = distance < meters(30);
               if (batch.castShadow !== cast) batch.castShadow = batch.children[0].castShadow = cast;
             } else if (isHerbOrReed(kind)) {
-              updateInkLOD(batch, levels, distance, 18, 44);
+              updateInkLOD(batch, levels, distance, 30, 64);
             } else if (isFern(kind)) {
-              updateInkLOD(batch, levels, distance, 18, 46);
+              updateInkLOD(batch, levels, distance, 35, 72);
             } else if (isUnderstoryShrub(kind)) {
-              updateInkLOD(batch, levels, distance, 30, 88);
+              updateInkLOD(batch, levels, distance, 55, 115);
             }
           }
         }

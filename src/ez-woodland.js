@@ -44,12 +44,12 @@ const frost = { value: 0 };
 const warmth = { value: 0 };
 const inkMix = { value: 1 };
 const viewer = { value: new T.Vector3() };
-// Progressive LOD swap thresholds (in meters) with safe hysteresis margin strictly OUTSIDE vertex-scale bloom windows
-// (including the 6.5m camera movement update step!), so geometry swaps are 100% invisible & dot-free:
-//  - LOD 0 <-> LOD 1 swaps at 110m / 124m while Tier 1.0 mid foliage & boughs bloom in at 102m -> 44m (scale=0 at >=102m!)
-//  - LOD 1 <-> LOD 2 swaps at  44m /  54m while Tier 2.0 hero twigs & extra leaves bloom in at 37m -> 10m (scale=0 at >=37m!)
-//  - Far soft scalloped canopy puffs (Tier -1.0) live in ALL 3 LODs and smoothly retract inward across 84m -> 36m
-const thresholds = { near: [44, 54], middle: [110, 124] };
+// Extended progressive LOD swap thresholds (in meters) aligned with 60 / 90 / 120m perceptual comfort bands:
+//  - Inside 60m, trees are already 100% lush Hero detail; all progressive growth occurs quietly out at 60-158m!
+//  - LOD 1 <-> LOD 2 swaps at 104m / 118m while Tier 2.0 hero twigs & star-leaves bloom in 95m -> 55m (scale=0 at >=95m!)
+//  - Far soft scalloped canopy clouds (Tier -1.0) retract smoothly inward across 126m -> 79m inside bloomed Tier 1.0
+//  - LOD 0 <-> LOD 1 swaps at 168m / 188m while Tier 1.0 mid foliage & boughs bloom in 158m -> 97m (scale=0 at >=158m!)
+const thresholds = { near: [104, 118], middle: [168, 188] };
 
 export function isEzWoodland(kind) {
   return EZ_SPECIES.has(kind);
@@ -904,17 +904,17 @@ function injectEzWindAndCrossfade(shader, isLeaf, isDepth = false) {
       vEzFarLobe = ezTier < -0.5 ? 1.0 : 0.0;
       float ezGrowth = 1.0;
       if (ezTier < -0.5) {
-        // Far soft organic canopy cluster: 100% >= 84m, smoothly retracts inward 84m -> 36m inside bloomed foliage
+        // Far soft organic canopy cloud: 100% >= 126m, smoothly retracts inward 120m -> 85m inside bloomed Tier 1.0
         float d = vEzDist + vEzStagger * ${meters(6)};
-        ezGrowth = smoothstep(${meters(42)}, ${meters(78)}, d);
+        ezGrowth = smoothstep(${meters(85)}, ${meters(120)}, d);
       } else if (ezTier > 1.5) {
-        // Hero close-up twigs & extra volumetric star-leaves: 0% >= 37m, smoothly sprouts outward 37m -> 10m
-        float d = vEzDist + vEzStagger * ${meters(4)};
-        ezGrowth = 1.0 - smoothstep(${meters(14)}, ${meters(33)}, d);
+        // Hero close-up twigs & extra volumetric star-leaves: 0% >= 95m, quietly blooms IN 90m -> 60m (100% full inside 60m!)
+        float d = vEzDist + vEzStagger * ${meters(5)};
+        ezGrowth = 1.0 - smoothstep(${meters(60)}, ${meters(90)}, d);
       } else if (ezTier > 0.5) {
-        // Mid lush primary leaves & Level-1 boughs: 0% >= 102m, smoothly sprouts outward 102m -> 44m
+        // Mid lush primary leaves & Level-1 boughs: 0% >= 158m, smoothly blooms IN 150m -> 105m
         float d = vEzDist + vEzStagger * ${meters(8)};
-        ezGrowth = 1.0 - smoothstep(${meters(52)}, ${meters(94)}, d);
+        ezGrowth = 1.0 - smoothstep(${meters(105)}, ${meters(150)}, d);
       }
       transformed = mix(plantPivot, transformed, ezGrowth);
       float ezPhase = ezSeed.x * 11.3 + ezSeed.z * 7.9;
