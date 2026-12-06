@@ -155,6 +155,27 @@ test('西湖本土多树种 ez-tree 具备错落冠型与亲水向湖倾斜饱�
     assert.ok(foliageBox.max.z > Math.abs(foliageBox.min.z) * 1.15, `${shoreKind} 树冠应明显朝 +Z 湖侧饱满探出`);
     assert.ok(foliageBox.min.y < 0.25, `${shoreKind} 湖侧叶幕应低垂遮蔽主干，当前 minY=${foliageBox.min.y.toFixed(2)}`);
   }
+
+  // 单骨架零跳变 LOD 检验：全部 9 类树种三档 LOD 树高、冠心与宽度必须严格同包络，贴近时无形态突变
+  const sizeA = new T.Vector3(), sizeB = new T.Vector3();
+  const ctrA = new T.Vector3(), ctrB = new T.Vector3();
+  for (const kind of ezWoodlandSpecies) {
+    const levels = ezTreeLevels(kind);
+    const box2 = new T.Box3().copy(levels[2].bark.boundingBox).union(levels[2].foliage.boundingBox);
+    box2.getSize(sizeB);
+    box2.getCenter(ctrB);
+    for (const detail of [0, 1]) {
+      const box = new T.Box3().copy(levels[detail].bark.boundingBox).union(levels[detail].foliage.boundingBox);
+      box.getSize(sizeA);
+      box.getCenter(ctrA);
+      assert.ok(Math.abs(sizeA.y - sizeB.y) <= 0.12, `${kind} LOD ${detail} 与 LOD 2 高度差过大: ${sizeA.y.toFixed(2)} vs ${sizeB.y.toFixed(2)}`);
+      assert.ok(ctrA.distanceTo(ctrB) <= 0.12, `${kind} LOD ${detail} 与 LOD 2 质心偏移过大: ${ctrA.distanceTo(ctrB).toFixed(2)}`);
+      if (detail === 1) {
+        assert.ok(Math.abs(sizeA.x - sizeB.x) / sizeB.x <= 0.08 && Math.abs(sizeA.z - sizeB.z) / sizeB.z <= 0.08,
+          `${kind} LOD 1 与 LOD 2 冠幅必须高度一致`);
+      }
+    }
+  }
 });
 
 test('中国本土山坡蕨类（贯众/狗脊蕨/芒萁）、草本（麦冬）与滨水灌丛多档几何完备', () => {

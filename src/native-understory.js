@@ -261,9 +261,8 @@ function buildUnderstoryGeometry(kind, detail) {
       });
     }
   } else if (kind === 'shrubAzalea') {
-    // 杜鹃 / 山茶 / 林下常绿灌木: lush multi-cushion evergreen woodland shrub (4x-10x leaner tris!)
-    const rand = seeded(7411 + detail * 19);
-    const icoDetail = detail === 0 ? 0 : 1;
+    // 杜鹃 / 山茶 / 林下常绿灌木: preserve all 5 cushions across LOD 0/1/2 so silhouette NEVER pops!
+    const rand = seeded(7411);
     const cushions = [
       [0.00, 0.52, 0.00, 0.58, 0.44, 0.54],
       [-0.36, 0.36, 0.22, 0.42, 0.34, 0.40],
@@ -271,15 +270,14 @@ function buildUnderstoryGeometry(kind, detail) {
       [0.12, 0.34, 0.38, 0.38, 0.30, 0.38],
       [-0.22, 0.34, -0.34, 0.40, 0.32, 0.38],
     ];
-    const count = detail === 2 ? cushions.length : 3;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < cushions.length; i++) {
       const [cx, cy, cz, rx, ry, rz] = cushions[i];
+      const icoDetail = detail === 2 ? 1 : detail === 1 && i < 2 ? 1 : 0;
       b.addFoliageCushion(cx, cy, cz, rx, ry, rz, icoDetail, [0.12, 0.26, 0.10], [0.28, 0.48, 0.18], rand, 0.025);
     }
   } else if (kind === 'shrubShore') {
-    // 滨水海桐 / 迎春灌丛: wide asymmetrical lakeside shrub (+Z leans gently toward open lake!)
-    const rand = seeded(8527 + detail * 23);
-    const icoDetail = detail === 0 ? 0 : 1;
+    // 滨水海桐 / 迎春灌丛: preserve all 5 cushions across LOD 0/1/2 so shoreline silhouette NEVER pops!
+    const rand = seeded(8527);
     const cushions = [
       [0.00, 0.50, 0.14, 0.68, 0.44, 0.62],
       [-0.46, 0.36, 0.26, 0.48, 0.34, 0.48],
@@ -287,9 +285,9 @@ function buildUnderstoryGeometry(kind, detail) {
       [0.08, 0.26, 0.54, 0.52, 0.30, 0.44], // lakeside low drape puff
       [-0.24, 0.40, -0.24, 0.42, 0.34, 0.38],
     ];
-    const count = detail === 2 ? cushions.length : 3;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < cushions.length; i++) {
       const [cx, cy, cz, rx, ry, rz] = cushions[i];
+      const icoDetail = detail === 2 ? 1 : detail === 1 && i < 2 ? 1 : 0;
       b.addFoliageCushion(cx, cy, cz, rx, ry, rz, icoDetail, [0.14, 0.30, 0.10], [0.32, 0.54, 0.19], rand, 0.028);
     }
   }

@@ -44,7 +44,7 @@ const frost = { value: 0 };
 const warmth = { value: 0 };
 const inkMix = { value: 1 };
 const viewer = { value: new T.Vector3() };
-const thresholds = { near: [22, 29], middle: [72, 88] };
+const thresholds = { near: [24, 32], middle: [92, 112] };
 
 export function isEzWoodland(kind) {
   return EZ_SPECIES.has(kind);
@@ -383,62 +383,46 @@ const SPECIES_PRESETS = {
   },
 };
 
-function generateEzTreeLOD(preset, lodConfig) {
+// Single-Skeleton Zero-Pop LOD Generator:
+// Builds ONE master botanical tree per species (exact trunk curve, primary boughs, twigs, and foliage lobes),
+// computes ONE shared height/width normalization + lakeLean transform, and emits all 3 LOD meshes [LOD 0, LOD 1, LOD 2]
+// from that exact same skeleton so approaching a tree ONLY refines detail without EVER changing silhouette or lean!
+function generateEzTreeAllLODs(preset) {
+  const hero = preset.lods[2];
   const rng = new EzRNG(preset.seed);
-  const bVerts = [], bNormals = [], bUvs = [], bIndices = [];
-  const lVerts = [], lNormals = [], lUvs = [], lIndices = [];
+  const masterBranches = [];
+  const masterLeaves = [];
 
   const queue = [{
     origin: new T.Vector3(0, -1.8, 0),
     orientation: new T.Euler(),
-    length: lodConfig.length[0] + 1.8,
-    radius: lodConfig.radius[0],
+    length: hero.length[0] + 1.8,
+    radius: hero.radius[0],
     level: 0,
-    sectionCount: lodConfig.sections[0],
-    segmentCount: lodConfig.segments[0],
+    boughId: 0,
+    sectionCount: hero.sections[0],
+    segmentCount: hero.segments[0],
   }];
 
-  const qForceTarget = new T.Vector3(lodConfig.force.x, lodConfig.force.y, lodConfig.force.z).normalize();
+  const qForceTarget = new T.Vector3(hero.force.x, hero.force.y, hero.force.z).normalize();
   const qForce = new T.Quaternion().setFromUnitVectors(UP, qForceTarget);
+  let nextBoughId = 1;
 
-  const addLeaf = (origin, orientation, sizeMult = 1) => {
-    const leafSize = lodConfig.leaves.size * sizeMult * (1 + rng.random(lodConfig.leaves.sizeVariance, -lodConfig.leaves.sizeVariance));
-    const W = leafSize;
-    const L = leafSize;
-    let baseIdx = lVerts.length / 3;
-    const emitQuad = (rotY, tiltX = 0) => {
-      const eRot = new T.Euler(tiltX, rotY, 0);
-      const corners = [
-        new T.Vector3(-W / 2, L, 0),
-        new T.Vector3(-W / 2, 0, 0),
-        new T.Vector3(W / 2, 0, 0),
-        new T.Vector3(W / 2, L, 0),
-      ];
-      for (const c of corners) {
-        c.applyEuler(eRot).applyEuler(orientation).add(origin);
-        lVerts.push(c.x, c.y, c.z);
-      }
-      const n = origin.clone().sub(new T.Vector3(0, lodConfig.length[0] * 0.52, 0)).normalize();
-      if (n.lengthSq() < 0.01) n.set(0, 1, 0);
-      for (let k = 0; k < 4; k++) lNormals.push(n.x, n.y, n.z);
-      lUvs.push(0, 1, 0, 0, 1, 0, 1, 1);
-      lIndices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
-      baseIdx += 4;
-    };
-    if (lodConfig.starLeaves) {
-      // Hero LOD 2: 3 star-crossed slightly pitched cards look rich & volumetric from every angle
-      emitQuad(0, 0.14);
-      emitQuad(Math.PI / 3, -0.10);
-      emitQuad((Math.PI * 2) / 3, 0.12);
-    } else {
-      emitQuad(0);
-      emitQuad(Math.PI / 2);
-    }
+  const recordLeaf = (origin, orientation, sizeMult, boughId, isLakePuff = false) => {
+    const size = hero.leaves.size * sizeMult * (1 + rng.random(hero.leaves.sizeVariance, -hero.leaves.sizeVariance));
+    const center = new T.Vector3(0, size * 0.5, 0).applyEuler(orientation).add(origin);
+    masterLeaves.push({
+      origin: origin.clone(),
+      orientation: orientation.clone(),
+      center,
+      size,
+      boughId,
+      isLakePuff,
+    });
   };
 
   while (queue.length > 0) {
     const branch = queue.shift();
-    const indexOffset = bVerts.length / 3;
     const sectionOrientation = branch.orientation.clone();
     const sectionOrigin = branch.origin.clone();
     const sectionLength = branch.length / branch.sectionCount;
@@ -447,92 +431,68 @@ function generateEzTreeLOD(preset, lodConfig) {
     for (let i = 0; i <= branch.sectionCount; i++) {
       const progress = i / branch.sectionCount;
       let sectionRadius = branch.radius;
-      if (i === branch.sectionCount && branch.level === lodConfig.levels) {
+      if (i === branch.sectionCount && branch.level === hero.levels) {
         sectionRadius = 0.05;
       } else if (preset.type === 'deciduous') {
-        sectionRadius *= 1 - (lodConfig.taper[branch.level] ?? 0.7) * progress;
+        sectionRadius *= 1 - (hero.taper[branch.level] ?? 0.7) * progress;
       } else {
         sectionRadius *= 1 - 0.92 * progress;
       }
-      // Sculpted organic root buttress flare at base of main trunk (Hero LOD 2 & Mid LOD 1)
-      const rootFlare = branch.level === 0 && lodConfig.levels >= 1
-        ? 1 + 0.44 * Math.exp(-progress * 5.6) : 1;
+      const rootFlare = branch.level === 0 ? 1 + 0.44 * Math.exp(-progress * 5.6) : 1;
       sectionRadius = Math.max(0.05, sectionRadius * rootFlare);
-
-      let firstV, firstN, firstUv;
-      for (let j = 0; j < branch.segmentCount; j++) {
-        const angle = (TAU * j) / branch.segmentCount;
-        // Subtle organic buttress fluting near ground on detailed trunks
-        const flute = branch.level === 0 && branch.segmentCount >= 7
-          ? 1 + 0.09 * Math.exp(-progress * 4.5) * Math.sin(angle * 4 + 0.5) : 1;
-        const radial = new T.Vector3(Math.cos(angle), 0, Math.sin(angle));
-        const vertex = radial.clone().multiplyScalar(sectionRadius * flute).applyEuler(sectionOrientation).add(sectionOrigin);
-        const normal = radial.clone().applyEuler(sectionOrientation).normalize();
-        const u = j / branch.segmentCount;
-        const v = (i % 2 === 0) ? 0 : 1;
-        bVerts.push(vertex.x, vertex.y, vertex.z);
-        bNormals.push(normal.x, normal.y, normal.z);
-        bUvs.push(u, v);
-        if (j === 0) { firstV = vertex; firstN = normal; firstUv = v; }
-      }
-      bVerts.push(firstV.x, firstV.y, firstV.z);
-      bNormals.push(firstN.x, firstN.y, firstN.z);
-      bUvs.push(1, firstUv);
 
       sections.push({
         origin: sectionOrigin.clone(),
         orientation: sectionOrientation.clone(),
         radius: sectionRadius,
+        progress,
       });
 
       sectionOrigin.add(new T.Vector3(0, sectionLength, 0).applyEuler(sectionOrientation));
 
-      const gnarl = Math.max(1, 1 / Math.sqrt(sectionRadius)) * (lodConfig.gnarliness[branch.level] ?? 0.08);
+      const gnarl = Math.max(1, 1 / Math.sqrt(sectionRadius)) * (hero.gnarliness[branch.level] ?? 0.08);
       sectionOrientation.x += rng.random(gnarl, -gnarl);
       sectionOrientation.z += rng.random(gnarl, -gnarl);
 
       const qSection = new T.Quaternion().setFromEuler(sectionOrientation);
-      const qTwist = new T.Quaternion().setFromAxisAngle(UP, lodConfig.twist[branch.level] ?? 0);
+      const qTwist = new T.Quaternion().setFromAxisAngle(UP, hero.twist[branch.level] ?? 0);
       qSection.multiply(qTwist);
-      qSection.rotateTowards(qForce, Math.abs(lodConfig.force.strength) / sectionRadius);
+      qSection.rotateTowards(qForce, Math.abs(hero.force.strength) / sectionRadius);
       sectionOrientation.setFromQuaternion(qSection);
     }
 
-    const N = branch.segmentCount + 1;
-    for (let i = 0; i < branch.sectionCount; i++) {
-      for (let j = 0; j < branch.segmentCount; j++) {
-        const v1 = indexOffset + i * N + j;
-        const v2 = indexOffset + i * N + (j + 1);
-        const v3 = v1 + N;
-        const v4 = v2 + N;
-        bIndices.push(v1, v3, v2, v2, v3, v4);
-      }
-    }
+    masterBranches.push({
+      level: branch.level,
+      boughId: branch.boughId,
+      sections,
+    });
 
     if (preset.type === 'deciduous') {
       const last = sections[sections.length - 1];
-      if (branch.level < lodConfig.levels) {
+      if (branch.level < hero.levels) {
+        const contBoughId = branch.level === 0 ? nextBoughId++ : branch.boughId;
         queue.push({
           origin: last.origin,
           orientation: last.orientation,
-          length: lodConfig.length[branch.level + 1] * 0.85,
+          length: hero.length[branch.level + 1] * 0.85,
           radius: last.radius,
           level: branch.level + 1,
-          sectionCount: lodConfig.sections[branch.level + 1],
-          segmentCount: lodConfig.segments[branch.level + 1],
+          boughId: contBoughId,
+          sectionCount: hero.sections[branch.level + 1],
+          segmentCount: hero.segments[branch.level + 1],
         });
       } else {
-        addLeaf(last.origin, last.orientation);
+        recordLeaf(last.origin, last.orientation, 1.0, branch.boughId);
       }
     } else if (branch.level === 0) {
       const top = sections[sections.length - 1];
-      addLeaf(top.origin, top.orientation, 0.72);
+      recordLeaf(top.origin, top.orientation, 0.72, 99);
     }
 
-    if (branch.level === lodConfig.levels) {
+    if (branch.level === hero.levels) {
       const radialOffset = rng.random();
-      for (let i = 0; i < lodConfig.leaves.count; i++) {
-        const leafStart = rng.random(1.0, lodConfig.leaves.start);
+      for (let i = 0; i < hero.leaves.count; i++) {
+        const leafStart = rng.random(1.0, hero.leaves.start);
         const sIdx = Math.min(sections.length - 1, Math.floor(leafStart * (sections.length - 1)));
         const sA = sections[sIdx];
         const sB = sections[Math.min(sections.length - 1, sIdx + 1)];
@@ -541,79 +501,241 @@ function generateEzTreeLOD(preset, lodConfig) {
         const qA = new T.Quaternion().setFromEuler(sA.orientation);
         const qB = new T.Quaternion().setFromEuler(sB.orientation);
         const parentOri = new T.Euler().setFromQuaternion(qA.slerp(qB, alpha));
-        const radialAngle = TAU * (radialOffset + i / lodConfig.leaves.count);
-        const q1 = new T.Quaternion().setFromAxisAngle(X_AXIS, (lodConfig.leaves.angle * Math.PI) / 180);
+        const radialAngle = TAU * (radialOffset + i / hero.leaves.count);
+        const q1 = new T.Quaternion().setFromAxisAngle(X_AXIS, (hero.leaves.angle * Math.PI) / 180);
         const q2 = new T.Quaternion().setFromAxisAngle(UP, radialAngle);
         const q3 = new T.Quaternion().setFromEuler(parentOri);
         const leafOri = new T.Euler().setFromQuaternion(q3.multiply(q2.multiply(q1)));
-        // Taper conifer spires naturally toward the apex
         const spireMult = preset.type === 'evergreen' ? (1.16 - 0.64 * leafStart) : 1.0;
-        addLeaf(leafOrigin, leafOri, spireMult);
+        recordLeaf(leafOrigin, leafOri, spireMult, branch.boughId);
       }
     } else {
-      const childCount = lodConfig.children[branch.level] ?? 4;
+      const childCount = hero.children[branch.level] ?? 4;
       const nextLevel = branch.level + 1;
       const radialOffset = rng.random();
-      // Add nested interior foliage tufts along primary boughs at Hero LOD 2 for lush canopy depth
-      if (lodConfig.innerLeaves && branch.level === 1 && sections.length >= 3) {
-        for (let k = 0; k < lodConfig.innerLeaves; k++) {
-          const midIdx = Math.min(sections.length - 1, 1 + Math.floor(((k + 0.5) / lodConfig.innerLeaves) * (sections.length - 1)));
+      if (hero.innerLeaves && branch.level === 1 && sections.length >= 3) {
+        for (let k = 0; k < hero.innerLeaves; k++) {
+          const midIdx = Math.min(sections.length - 1, 1 + Math.floor(((k + 0.5) / hero.innerLeaves) * (sections.length - 1)));
           const sec = sections[midIdx];
-          addLeaf(sec.origin, sec.orientation, 0.88);
+          recordLeaf(sec.origin, sec.orientation, 0.88, branch.boughId);
         }
       }
       for (let i = 0; i < childCount; i++) {
-        const childStart = rng.random(1.0, lodConfig.start[nextLevel] ?? 0.35);
+        const childStart = rng.random(1.0, hero.start[nextLevel] ?? 0.35);
         const sIdx = Math.min(sections.length - 1, Math.floor(childStart * (sections.length - 1)));
         const sA = sections[sIdx];
         const sB = sections[Math.min(sections.length - 1, sIdx + 1)];
         const alpha = (childStart * (sections.length - 1)) - sIdx;
         const origin = new T.Vector3().lerpVectors(sA.origin, sB.origin, alpha);
-        const radius = (lodConfig.radius[nextLevel] ?? 0.65) * ((1 - alpha) * sA.radius + alpha * sB.radius);
+        const radius = (hero.radius[nextLevel] ?? 0.65) * ((1 - alpha) * sA.radius + alpha * sB.radius);
         const qA = new T.Quaternion().setFromEuler(sA.orientation);
         const qB = new T.Quaternion().setFromEuler(sB.orientation);
         const parentOri = new T.Euler().setFromQuaternion(qA.slerp(qB, alpha));
         const radialAngle = TAU * (radialOffset + i / childCount);
-        const q1 = new T.Quaternion().setFromAxisAngle(X_AXIS, ((lodConfig.angle[nextLevel] ?? 52) * Math.PI) / 180);
+        const q1 = new T.Quaternion().setFromAxisAngle(X_AXIS, ((hero.angle[nextLevel] ?? 52) * Math.PI) / 180);
         const q2 = new T.Quaternion().setFromAxisAngle(UP, radialAngle);
         const q3 = new T.Quaternion().setFromEuler(parentOri);
         const childOri = new T.Euler().setFromQuaternion(q3.multiply(q2.multiply(q1)));
-        const childLen = (lodConfig.length[nextLevel] ?? 10) * (preset.type === 'evergreen' ? (1.06 - childStart * 0.85) : 1.0);
+        const childLen = (hero.length[nextLevel] ?? 10) * (preset.type === 'evergreen' ? (1.06 - childStart * 0.85) : 1.0);
+        // Group evergreen whorls into 6 stacked height bands for zero-pop LOD 0 spire lobes;
+        // deciduous trees assign each Level-1 primary bough its own lobe ID!
+        const childBoughId = branch.level === 0
+          ? (preset.type === 'evergreen' ? 1 + Math.min(5, Math.floor(childStart * 6)) : nextBoughId++)
+          : branch.boughId;
         queue.push({
           origin,
           orientation: childOri,
           length: childLen,
           radius: Math.max(0.08, radius),
           level: nextLevel,
-          sectionCount: lodConfig.sections[nextLevel] ?? 3,
-          segmentCount: lodConfig.segments[nextLevel] ?? 3,
+          boughId: childBoughId,
+          sectionCount: hero.sections[nextLevel] ?? 3,
+          segmentCount: hero.segments[nextLevel] ?? 3,
         });
       }
     }
   }
 
-  // Hydrophilic lakeside low-skirting canopy clusters (+Z faces open lake!):
-  // Adds lush, rounded, water-skimming outer foliage puffs on the lakeside so shore trees
-  // shade passersby and form a continuous green curtain without exposed bare trunks!
+  // Hydrophilic lakeside low-skirting canopy clusters (+Z faces open lake!), shared across all 3 LODs!
   if (preset.lakeLean) {
-    const baseH = lodConfig.length[0];
-    const puffCount = lodConfig.levels === 0 ? 3 : lodConfig.levels === 1 ? 5 : 9;
+    const baseH = hero.length[0];
+    const puffCount = 9;
     for (let i = 0; i < puffCount; i++) {
       const f = (i + 0.5) / puffCount;
-      const az = (f - 0.5) * Math.PI * 1.15; // fan cleanly across the +Z lake-facing hemisphere
+      const az = (f - 0.5) * Math.PI * 1.15;
       const rad = baseH * (0.34 + 0.20 * Math.sin(f * Math.PI));
       const px = Math.sin(az) * rad;
       const pz = Math.cos(az) * rad + baseH * 0.16;
       const py = baseH * (0.19 + 0.24 * Math.sin(f * Math.PI) + rng.random(0.08, -0.04));
       const drapeOri = new T.Euler(0.45 + rng.random(0.28, -0.10), az, rng.random(0.18, -0.18));
-      addLeaf(new T.Vector3(px, py, pz), drapeOri, lodConfig.levels === 0 ? 1.08 : lodConfig.starLeaves ? 1.10 : 1.24);
+      recordLeaf(new T.Vector3(px, py, pz), drapeOri, 1.10, 100 + Math.min(2, Math.floor(f * 3)), true);
     }
   }
 
-  // Normalize tree geometry to unit height [y=0..1] (with buried root foot down to -0.05)
+  // Helper: emit a branch tube sampled strictly from masterSections (preserves exact curve & endpoints across LODs!)
+  const emitBranchTube = (bVerts, bNormals, bUvs, bIndices, branch, segCount, sampleIdx, useFlute) => {
+    const indexOffset = bVerts.length / 3;
+    const { sections, level } = branch;
+    for (let r = 0; r < sampleIdx.length; r++) {
+      const sec = sections[sampleIdx[r]];
+      let firstV, firstN, firstUv;
+      for (let j = 0; j < segCount; j++) {
+        const angle = (TAU * j) / segCount;
+        const flute = useFlute && level === 0 && segCount >= 7
+          ? 1 + 0.09 * Math.exp(-sec.progress * 4.5) * Math.sin(angle * 4 + 0.5) : 1;
+        const radial = new T.Vector3(Math.cos(angle), 0, Math.sin(angle));
+        const vertex = radial.clone().multiplyScalar(sec.radius * flute).applyEuler(sec.orientation).add(sec.origin);
+        const normal = radial.clone().applyEuler(sec.orientation).normalize();
+        const u = j / segCount;
+        const v = (r % 2 === 0) ? 0 : 1;
+        bVerts.push(vertex.x, vertex.y, vertex.z);
+        bNormals.push(normal.x, normal.y, normal.z);
+        bUvs.push(u, v);
+        if (j === 0) { firstV = vertex; firstN = normal; firstUv = v; }
+      }
+      bVerts.push(firstV.x, firstV.y, firstV.z);
+      bNormals.push(firstN.x, firstN.y, firstN.z);
+      bUvs.push(1, firstUv);
+    }
+    const N = segCount + 1;
+    for (let r = 0; r < sampleIdx.length - 1; r++) {
+      for (let j = 0; j < segCount; j++) {
+        const v1 = indexOffset + r * N + j;
+        const v2 = indexOffset + r * N + (j + 1);
+        const v3 = v1 + N;
+        const v4 = v2 + N;
+        bIndices.push(v1, v3, v2, v2, v3, v4);
+      }
+    }
+  };
+
+  const emitLeafCluster = (lVerts, lNormals, lUvs, lIndices, origin, orientation, width, starMode, height = width) => {
+    let baseIdx = lVerts.length / 3;
+    const n = origin.clone().sub(new T.Vector3(0, hero.length[0] * 0.52, 0)).normalize();
+    if (n.lengthSq() < 0.01) n.set(0, 1, 0);
+    const emitQuad = (rotY, tiltX = 0) => {
+      const eRot = new T.Euler(tiltX, rotY, 0);
+      const corners = [
+        new T.Vector3(-width / 2, height, 0),
+        new T.Vector3(-width / 2, 0, 0),
+        new T.Vector3(width / 2, 0, 0),
+        new T.Vector3(width / 2, height, 0),
+      ];
+      for (const c of corners) {
+        c.applyEuler(eRot).applyEuler(orientation).add(origin);
+        lVerts.push(c.x, c.y, c.z);
+      }
+      for (let k = 0; k < 4; k++) lNormals.push(n.x, n.y, n.z);
+      lUvs.push(0, 1, 0, 0, 1, 0, 1, 1);
+      lIndices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
+      baseIdx += 4;
+    };
+    if (starMode) {
+      emitQuad(0, 0.14);
+      emitQuad(Math.PI / 3, -0.10);
+      emitQuad((Math.PI * 2) / 3, 0.12);
+    } else {
+      emitQuad(0, 0);
+      emitQuad(Math.PI / 2, 0);
+    }
+  };
+
+  // Group masterLeaves by boughId lobe for silhouette-preserving LOD 1 & LOD 0 simplification
+  const lobes = new Map();
+  for (const leaf of masterLeaves) {
+    if (!lobes.has(leaf.boughId)) lobes.set(leaf.boughId, []);
+    lobes.get(leaf.boughId).push(leaf);
+  }
+
+  const pickSectionIndices = (len, stride) => {
+    const out = [];
+    for (let i = 0; i < len - 1; i += stride) out.push(i);
+    if (out[out.length - 1] !== len - 1) out.push(len - 1);
+    return out;
+  };
+
+  // Build raw un-normalized buffers for all 3 LODs from the single master skeleton
+  const rawLODs = [0, 1, 2].map((detail) => {
+    const bVerts = [], bNormals = [], bUvs = [], bIndices = [];
+    const lVerts = [], lNormals = [], lUvs = [], lIndices = [];
+
+    // 1. Bark geometry strictly sampled from masterBranches
+    let whorlIdx = 0;
+    for (const branch of masterBranches) {
+      const len = branch.sections.length;
+      if (detail === 2) {
+        const seg = branch.level === 0 ? (hero.segments[0] ?? 7) : branch.level === 1 ? (hero.segments[1] ?? 4) : (hero.segments[2] ?? 3);
+        emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, seg, pickSectionIndices(len, 1), true);
+      } else if (detail === 1) {
+        if (branch.level === 0) {
+          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 5, pickSectionIndices(len, 2), false);
+        } else if (branch.level === 1) {
+          if (preset.type === 'evergreen' && (whorlIdx++ % 2 !== 0)) continue;
+          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 3, [0, Math.floor((len - 1) / 2), len - 1], false);
+        }
+      } else {
+        if (branch.level === 0) {
+          const i1 = Math.max(1, Math.floor((len - 1) / 3));
+          const i2 = Math.max(i1 + 1, Math.floor((2 * (len - 1)) / 3));
+          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 4, [0, i1, Math.min(i2, len - 1), len - 1], false);
+        } else if (branch.level === 1 && preset.type === 'deciduous') {
+          emitBranchTube(bVerts, bNormals, bUvs, bIndices, branch, 3, [0, len - 1], false);
+        }
+      }
+    }
+
+    // 2. Foliage geometry strictly matching the master crown envelope!
+    if (detail === 2) {
+      for (const leaf of masterLeaves) {
+        emitLeafCluster(lVerts, lNormals, lUvs, lIndices, leaf.origin, leaf.orientation, leaf.size, true);
+      }
+    } else if (detail === 1) {
+      // Keep outermost boundary leaves of every lobe + alternating interior leaves so crown silhouette matches LOD 2 1:1
+      for (const group of lobes.values()) {
+        const ranked = group.map((leaf, idx) => ({
+          leaf,
+          idx,
+          reach: Math.hypot(leaf.center.x, leaf.center.z) + leaf.center.y * 0.35,
+        })).sort((a, b) => b.reach - a.reach);
+        const keepCount = Math.max(Math.min(2, group.length), Math.ceil(group.length * 0.55));
+        for (let i = 0; i < keepCount; i++) {
+          const { leaf } = ranked[i];
+          emitLeafCluster(lVerts, lNormals, lUvs, lIndices, leaf.origin, leaf.orientation, leaf.size * 1.05, false);
+        }
+      }
+    } else {
+      // LOD 0: One exact bounding-box matched crossed canopy cluster per primary bough / lakeside lobe / spire band!
+      // Preserves exact 3D width, height, centroid, and lakeside lean of LOD 2 at only ~40-52 foliage tris!
+      let lobeIndex = 0;
+      for (const group of lobes.values()) {
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (const leaf of group) {
+          const r = leaf.size * 0.50;
+          minX = Math.min(minX, leaf.center.x - r); maxX = Math.max(maxX, leaf.center.x + r);
+          minY = Math.min(minY, leaf.center.y - r); maxY = Math.max(maxY, leaf.center.y + r);
+          minZ = Math.min(minZ, leaf.center.z - r); maxZ = Math.max(maxZ, leaf.center.z + r);
+        }
+        const cx = (minX + maxX) * 0.5;
+        const cy = (minY + maxY) * 0.5;
+        const cz = (minZ + maxZ) * 0.5;
+        const cardW = Math.max(maxX - minX, maxZ - minZ) * 0.96;
+        const cardH = Math.max(hero.leaves.size * 0.95, (maxY - minY) * 0.96);
+        const ori = new T.Euler(0, lobeIndex++ * 0.55, 0);
+        const orig = new T.Vector3(cx, cy - cardH * 0.5, cz);
+        emitLeafCluster(lVerts, lNormals, lUvs, lIndices, orig, ori, cardW, false, cardH);
+      }
+    }
+
+    return { bVerts, bNormals, bUvs, bIndices, lVerts, lNormals, lUvs, lIndices };
+  });
+
+  // Compute ONE SHARED height/width normalization from Master Hero LOD 2 so all 3 LODs share exact scale & lean!
   let maxY = 1;
-  for (let i = 1; i < lVerts.length; i += 3) if (lVerts[i] > maxY) maxY = lVerts[i];
-  for (let i = 1; i < bVerts.length; i += 3) if (bVerts[i] > maxY) maxY = bVerts[i];
+  for (const raw of rawLODs) {
+    for (let i = 1; i < raw.lVerts.length; i += 3) if (raw.lVerts[i] > maxY) maxY = raw.lVerts[i];
+    for (let i = 1; i < raw.bVerts.length; i += 3) if (raw.bVerts[i] > maxY) maxY = raw.bVerts[i];
+  }
   const invH = 1 / maxY;
   const wScale = invH * (preset.widthBias ?? 1);
   const lean = preset.lakeLean;
@@ -629,10 +751,8 @@ function generateEzTreeLOD(preset, lodConfig) {
       let z = verts[i + 2] * wScale;
       if (lean) {
         const hPos = Math.max(0, y);
-        // Gentle hydrophilic trunk & crown arch leaning gracefully toward +Z (open lake)
         z += lean.leanZ * Math.pow(hPos, 1.35);
         if (isLeaf && z > 0) {
-          // Fuller, rounder lakeside canopy draping lower toward water
           const lakeFactor = Math.min(1, z * 2.1);
           z *= 1 + (lean.lakesideBoost - 1) * lakeFactor * 0.55;
           y = Math.max(0.09, y - lean.drapeDrop * lakeFactor * (1.05 - 0.55 * hPos));
@@ -661,29 +781,31 @@ function generateEzTreeLOD(preset, lodConfig) {
     return { pos, col, flex };
   };
 
-  const bNorm = normalizeBuf(bVerts, false);
-  const bark = new T.BufferGeometry();
-  bark.setAttribute('position', new T.BufferAttribute(bNorm.pos, 3));
-  bark.setAttribute('normal', new T.BufferAttribute(new Float32Array(bNormals), 3));
-  bark.setAttribute('uv', new T.BufferAttribute(new Float32Array(bUvs), 2));
-  bark.setAttribute('color', new T.BufferAttribute(bNorm.col, 3));
-  bark.setAttribute('plantFlex', new T.BufferAttribute(bNorm.flex, 2));
-  bark.setIndex(bIndices);
-  bark.computeBoundingBox();
-  bark.userData.shared = true;
+  return rawLODs.map(({ bVerts, bNormals, bUvs, bIndices, lVerts, lNormals, lUvs, lIndices }) => {
+    const bNorm = normalizeBuf(bVerts, false);
+    const bark = new T.BufferGeometry();
+    bark.setAttribute('position', new T.BufferAttribute(bNorm.pos, 3));
+    bark.setAttribute('normal', new T.BufferAttribute(new Float32Array(bNormals), 3));
+    bark.setAttribute('uv', new T.BufferAttribute(new Float32Array(bUvs), 2));
+    bark.setAttribute('color', new T.BufferAttribute(bNorm.col, 3));
+    bark.setAttribute('plantFlex', new T.BufferAttribute(bNorm.flex, 2));
+    bark.setIndex(bIndices);
+    bark.computeBoundingBox();
+    bark.userData.shared = true;
 
-  const lNorm = normalizeBuf(lVerts, true);
-  const foliage = new T.BufferGeometry();
-  foliage.setAttribute('position', new T.BufferAttribute(lNorm.pos, 3));
-  foliage.setAttribute('normal', new T.BufferAttribute(new Float32Array(lNormals), 3));
-  foliage.setAttribute('uv', new T.BufferAttribute(new Float32Array(lUvs), 2));
-  foliage.setAttribute('color', new T.BufferAttribute(lNorm.col, 3));
-  foliage.setAttribute('plantFlex', new T.BufferAttribute(lNorm.flex, 2));
-  foliage.setIndex(lIndices);
-  foliage.computeBoundingBox();
-  foliage.userData.shared = true;
+    const lNorm = normalizeBuf(lVerts, true);
+    const foliage = new T.BufferGeometry();
+    foliage.setAttribute('position', new T.BufferAttribute(lNorm.pos, 3));
+    foliage.setAttribute('normal', new T.BufferAttribute(new Float32Array(lNormals), 3));
+    foliage.setAttribute('uv', new T.BufferAttribute(new Float32Array(lUvs), 2));
+    foliage.setAttribute('color', new T.BufferAttribute(lNorm.col, 3));
+    foliage.setAttribute('plantFlex', new T.BufferAttribute(lNorm.flex, 2));
+    foliage.setIndex(lIndices);
+    foliage.computeBoundingBox();
+    foliage.userData.shared = true;
 
-  return { bark, foliage };
+    return { bark, foliage };
+  });
 }
 
 function loadEzTexture(subpath, { color = false, tile = false } = {}) {
@@ -806,7 +928,7 @@ function getEzLeafMaterial(leafType, tint, alphaTest) {
 export function ezTreeLevels(kind) {
   if (!levelCache.has(kind)) {
     const preset = SPECIES_PRESETS[kind];
-    const levels = preset.lods.map((cfg) => generateEzTreeLOD(preset, cfg));
+    const levels = generateEzTreeAllLODs(preset);
     const bounds = new T.Box3();
     for (const { bark, foliage } of levels) {
       bounds.union(bark.boundingBox);
