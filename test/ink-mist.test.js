@@ -153,10 +153,10 @@ test('西湖本土多树种 ez-tree 具备错落冠型与亲水向湖倾斜饱�
     assert.equal(inst.children[0].isInstancedMesh, true);
     updateTreeLOD(inst, meters(60));
     assert.equal(inst.userData.treeDetail, 2, `${kind} 在 60m 内应保持满细节近景档`);
-    updateTreeLOD(inst, meters(140));
-    assert.equal(inst.userData.treeDetail, 1, `${kind} 在 140m 应处于中景渐进档`);
-    updateTreeLOD(inst, meters(220));
-    assert.equal(inst.userData.treeDetail, 0, `${kind} 在 220m 应处于远景柔边墨团档`);
+    updateTreeLOD(inst, meters(115));
+    assert.equal(inst.userData.treeDetail, 1, `${kind} 在 115m 应处于中景渐进档`);
+    updateTreeLOD(inst, meters(200));
+    assert.equal(inst.userData.treeDetail, 0, `${kind} 在 200m 应处于远景柔边墨团档`);
   }
 
   // 水杉尖塔冠幅须显著窄于香樟阔冠，形成错落天际线

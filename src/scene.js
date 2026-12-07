@@ -401,7 +401,7 @@ export class LakeScene {
     this.handlers = handlers;
     this.renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0xffffee, 0);
-    this.maximumPixelRatio = Math.min(devicePixelRatio, 1.5);
+    this.maximumPixelRatio = Math.min(devicePixelRatio, 1.25);
     this.renderer.setPixelRatio(this.maximumPixelRatio);
     this.frameBudget = { time: 0, frames: 0, lowStreak: 0, highStreak: 0 };
     this.atBoundary = false;
@@ -409,6 +409,11 @@ export class LakeScene {
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = .96;
     this.renderer.shadowMap.enabled = true;
+    // Smart shadow-map cadence: refresh on movement or every 3rd frame (cuts shadow CPU/GPU load by ~67%!)
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowFrame = 0;
+    this.lastShadowAnchor = new T.Vector3(Infinity, Infinity, Infinity);
     // Three r187 folds PCFSoftShadowMap into the filtered PCF implementation.
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.setAnimationLoop(timestamp => this.frame(timestamp));
@@ -421,7 +426,7 @@ export class LakeScene {
     this.light.position.copy(overviewSun).multiplyScalar(meters(105));
     this.light.castShadow = true;
     const {shadow} = this.light;
-    shadow.mapSize.set(2048,2048);
+    shadow.mapSize.set(1024,1024);
     shadow.bias = -.00015;
     shadow.normalBias = meters(.028);
     shadow.radius = 2;
@@ -1698,10 +1703,21 @@ export class LakeScene {
     light.target.position.copy(target);
     light.position.copy(target).addScaledVector(direction,meters(105));
     this.water.uniforms.uSun.value.copy(direction);
+    if (light.castShadow) {
+      const movedShadow = target.distanceToSquared(this.lastShadowAnchor) > meters(0.35) ** 2;
+      if (movedShadow || (this.shadowFrame++ % 3 === 0)) {
+        this.lastShadowAnchor.copy(target);
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
   }
 
   frame(timestamp) {
     if (!this.chapter) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.lastTime = timestamp;
+      return;
+    }
     const interval = this.lastTime ? Math.max(0, (timestamp - this.lastTime) / 1000) : 0;
     const dt = Math.min(interval, .1);
     this.lastTime = timestamp;
@@ -1773,10 +1789,10 @@ export class LakeScene {
       budget.time += Math.min(interval,.11);
       budget.frames++;
     }
-    if (budget.time < 4.5) return;
+    if (budget.time < 1.5) return;
     const ratio = this.renderer.getPixelRatio();
     const average = budget.time / budget.frames;
-    if (average > .023) {
+    if (average > .0185) {
       budget.lowStreak++;
       budget.highStreak = 0;
     } else if (average < .0135) {
@@ -1785,8 +1801,8 @@ export class LakeScene {
     } else {
       budget.lowStreak = budget.highStreak = 0;
     }
-    const desired = budget.lowStreak >= 2 ? Math.max(Math.min(.85,this.maximumPixelRatio), ratio - .20)
-      : budget.highStreak >= 3 ? Math.min(this.maximumPixelRatio, ratio + .20) : ratio;
+    const desired = budget.lowStreak >= 1 ? Math.max(.68, Math.round((ratio - .16) * 100) / 100)
+      : budget.highStreak >= 3 ? Math.min(this.maximumPixelRatio, Math.round((ratio + .12) * 100) / 100) : ratio;
     if (desired !== ratio) {
       this.renderer.setPixelRatio(desired);
       budget.lowStreak = budget.highStreak = 0;

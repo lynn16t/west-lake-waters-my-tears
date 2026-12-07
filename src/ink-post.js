@@ -97,6 +97,12 @@ float fbm(vec2 p) {
   return v;
 }
 
+float linearizeDepth(float depth) {
+  float z = depth * 2.0 - 1.0;
+  return (2.0 * uCameraNear * uCameraFar) /
+    max(0.0001, uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear));
+}
+
 vec3 reconstructWorld(vec2 uv, float depth) {
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 viewPos = uInvProjection * ndc;
@@ -172,30 +178,29 @@ void main() {
   float foliageMask = smoothstep(0.008, 0.095, greenExcess) * smoothstep(0.25, 1.65, worldHeightM);
   float distTreeWash = clamp(foliageMask * distCurve + farMountainWash * 0.72, 0.0, 1.0);
   vec3 gradedRaw = rawLinear;
-  if (!isSky && distTreeWash > 0.003) {
-    // Two-ring wet-ink diffusion kernel (0.45*rPx + 1.0*rPx) growing smoothly from 0.0px — zero step or ghosting!
+  if (!isSky && distTreeWash > 0.025) {
+    // Fast 6-tap dual-ring wet-ink diffusion using scalar linearizeDepth (replaces 16 mat4 multiplies per pixel!)
     float rPx = distTreeWash * (3.8 + 2.2 * farMountainWash);
-    vec3 blurAccum = rawLinear * 0.22;
-    float wSum = 0.22;
-    vec2 taps[8];
-    taps[0] = vec2( 0.45,  0.12);
-    taps[1] = vec2(-0.45, -0.12);
-    taps[2] = vec2(-0.12,  0.45);
-    taps[3] = vec2( 0.12, -0.45);
-    taps[4] = vec2( 0.88, -0.52);
-    taps[5] = vec2(-0.88,  0.52);
-    taps[6] = vec2( 0.52,  0.88);
-    taps[7] = vec2(-0.52, -0.88);
-    for (int i = 0; i < 8; i++) {
+    float centerZ = linearizeDepth(depth);
+    vec3 blurAccum = rawLinear * 0.24;
+    float wSum = 0.24;
+    vec2 taps[6];
+    taps[0] = vec2( 0.48,  0.14);
+    taps[1] = vec2(-0.48, -0.14);
+    taps[2] = vec2( 0.88, -0.48);
+    taps[3] = vec2(-0.88,  0.48);
+    taps[4] = vec2( 0.44,  0.90);
+    taps[5] = vec2(-0.44, -0.90);
+    for (int i = 0; i < 6; i++) {
       vec2 suv = clamp(vUv + taps[i] * uTexelSize * rPx, vec2(0.001), vec2(0.999));
       float sd = texture2D(tDepth, suv).r;
       if (sd >= 0.999999) continue;
       vec3 sc = texture2D(tScene, suv).rgb;
       float sg = sc.g - max(sc.r, sc.b);
       float sFol = clamp(smoothstep(0.006, 0.075, sg) + farMountainWash * 0.85, 0.0, 1.0);
-      float sDist = length(reconstructWorld(suv, sd) - uCameraPos) * ${metersPerUnit.toFixed(6)};
-      float dMatch = 1.0 - smoothstep(0.10, 0.36, abs(sDist - euclidDistM) / max(euclidDistM, 8.0));
-      float ringW = i < 4 ? 0.16 : 0.105;
+      float sZ = linearizeDepth(sd);
+      float dMatch = 1.0 - smoothstep(0.10, 0.36, abs(sZ - centerZ) / max(centerZ, 0.2));
+      float ringW = i < 2 ? 0.18 : 0.125;
       float w = ringW * sFol * dMatch;
       blurAccum += sc * w;
       wSum += w;

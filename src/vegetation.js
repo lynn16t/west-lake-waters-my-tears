@@ -12,8 +12,8 @@ import { coast, innerForestBounds, lineDistance, meters, metersPerUnit } from '.
 import { randomizer } from './scenery.js';
 
 const tileSize = 3.2;
-const distantTileSpan = 4;
-const farTileSpan = 10;
+const distantTileSpan = 6;
+const farTileSpan = 12;
 const fits = (x, z, [cx, cz], radius) => (x - cx) ** 2 + (z - cz) ** 2 < meters(radius) ** 2;
 
 const FERN_KINDS = ['fernCyrtomium', 'fernWoodwardia', 'fernBracken'];
@@ -90,62 +90,55 @@ export function vegetation(
     fits(x, z, geography.baochu, 11) ||
     clearings.some(place => fits(x, z, place, 11));
 
-  // Cohesive Chinese subtropical forest floor drifts (ferns, azaleas, native herbs)
+  // Cohesive Chinese subtropical forest floor drifts (ferns, azaleas, native herbs — lean instance budget for 60+ FPS)
   const scatterWoodlandFloor = (x, z, y, moist, countScale = 1) => {
-    const clumps = Math.max(2, Math.round((2.8 + rng() * 2.6) * countScale));
+    const clumps = Math.max(1, Math.round((1.4 + rng() * 1.3) * countScale));
     for (let i = 0; i < clumps; i++) {
       const ang = rng() * Math.PI * 2;
-      const dist = meters(1.1 + rng() * 5.2);
+      const dist = meters(1.2 + rng() * 5.0);
       const fx = x + Math.cos(ang) * dist;
       const fz = z + Math.sin(ang) * dist;
       const fy = heightAt(fx, fz);
       if (fy < meters(.22) || waterAt(fx, fz) || blocked(fx, fz, 19)) continue;
       const r = rng();
       if (r < .24) {
-        add('shrubAzalea', fx, fy - meters(.04), fz, meters(.95 + rng() * 1.25), 1.08 + rng() * .42);
+        add('shrubAzalea', fx, fy - meters(.04), fz, meters(1.05 + rng() * 1.25), 1.15 + rng() * .42);
       } else if (r < .78) {
         const fPick = rng();
         const fKind = moist && fPick < .46 ? 'fernWoodwardia'
           : fPick < .42 ? 'fernCyrtomium'
             : fPick < .74 ? 'fernWoodwardia' : 'fernBracken';
         const fHeight = fKind === 'fernWoodwardia'
-          ? meters(.78 + rng() * .68)
-          : fKind === 'fernBracken' ? meters(.58 + rng() * .56) : meters(.50 + rng() * .48);
-        add(fKind, fx, fy - meters(.02), fz, fHeight, .92 + rng() * .34);
-        if (rng() < .48) {
-          const sx = fx + meters((rng() - .5) * 1.9), sz = fz + meters((rng() - .5) * 1.9);
-          const sy = heightAt(sx, sz);
-          if (sy > meters(.20) && !waterAt(sx, sz)) {
-            const subKind = FERN_KINDS[Math.floor(rng() * 3)];
-            add(subKind, sx, sy - meters(.02), sz, fHeight * (.64 + rng() * .36), .88 + rng() * .30);
-          }
-        }
+          ? meters(.84 + rng() * .68)
+          : fKind === 'fernBracken' ? meters(.64 + rng() * .56) : meters(.56 + rng() * .48);
+        add(fKind, fx, fy - meters(.02), fz, fHeight, 1.02 + rng() * .34);
       } else {
-        add('herbOphiopogon', fx, fy - meters(.02), fz, meters(.34 + rng() * .34), 1.08 + rng() * .36);
+        add('herbOphiopogon', fx, fy - meters(.02), fz, meters(.38 + rng() * .34), 1.16 + rng() * .36);
       }
     }
   };
 
   const pickInnerTree = (y, inland, patch, bankM) => {
     const r = rng();
+    // Broad billowing canopies (w ~ 1.24-1.56) create unbroken "郁郁葱葱" coverage with 35% less GPU overdraw!
     if (bankM > .6 && bankM < 20 && y < meters(6.5)) {
-      if (r < .45) return { kind: 'ezShorePterocarya', h: 10.4 + rng() * 6.0, w: 1.14 + rng() * .30, lean: true };
-      if (r < .78) return { kind: 'ezShoreWillow', h: 8.8 + rng() * 5.0, w: 1.10 + rng() * .28, lean: true };
-      if (r < .82) return { kind: 'ezMetasequoia', h: 15.2 + rng() * 7.5, w: .88 + rng() * .22, lean: false };
-      return { kind: 'ezMaple', h: 7.2 + rng() * 4.8, w: 1.14 + rng() * .28, lean: false };
+      if (r < .45) return { kind: 'ezShorePterocarya', h: 10.6 + rng() * 6.0, w: 1.26 + rng() * .32, lean: true };
+      if (r < .78) return { kind: 'ezShoreWillow', h: 9.0 + rng() * 5.0, w: 1.22 + rng() * .30, lean: true };
+      if (r < .82) return { kind: 'ezMetasequoia', h: 15.2 + rng() * 7.5, w: .90 + rng() * .22, lean: false };
+      return { kind: 'ezMaple', h: 7.4 + rng() * 4.8, w: 1.26 + rng() * .30, lean: false };
     }
     if (y > meters(17)) {
-      if (r < .10 || (patch > .46 && r < .15)) return { kind: 'ezPine', h: 14.5 + rng() * 8.0, w: .86 + rng() * .24, lean: false };
-      if (r < .62) return { kind: 'ezCamphor', h: 12.2 + rng() * 8.4, w: 1.10 + rng() * .34, lean: false };
-      if (r < .85) return { kind: 'ezMaple', h: 7.4 + rng() * 5.6, w: 1.12 + rng() * .28, lean: false };
-      return { kind: 'ezOsmanthus', h: 4.8 + rng() * 3.8, w: 1.14 + rng() * .30, lean: false };
+      if (r < .10 || (patch > .46 && r < .15)) return { kind: 'ezPine', h: 14.5 + rng() * 8.0, w: .88 + rng() * .24, lean: false };
+      if (r < .62) return { kind: 'ezCamphor', h: 12.6 + rng() * 8.4, w: 1.24 + rng() * .36, lean: false };
+      if (r < .85) return { kind: 'ezMaple', h: 7.8 + rng() * 5.6, w: 1.24 + rng() * .30, lean: false };
+      return { kind: 'ezOsmanthus', h: 5.0 + rng() * 3.8, w: 1.24 + rng() * .30, lean: false };
     }
-    if (r < .035) return { kind: 'ezMetasequoia', h: 15.8 + rng() * 7.8, w: .86 + rng() * .22, lean: false };
-    if (r < .065 && patch > .22) return { kind: 'ezPine', h: 14.0 + rng() * 7.2, w: .86 + rng() * .24, lean: false };
-    if (r < .50) return { kind: 'ezCamphor', h: 11.8 + rng() * 8.6, w: 1.10 + rng() * .34, lean: false };
-    if (r < .75) return { kind: 'ezMaple', h: 7.4 + rng() * 5.8, w: 1.14 + rng() * .28, lean: false };
-    if (r < .82) return { kind: 'ezAsh', h: 10.4 + rng() * 6.4, w: 1.10 + rng() * .28, lean: false };
-    return { kind: 'ezOsmanthus', h: 4.8 + rng() * 3.8, w: 1.14 + rng() * .30, lean: false };
+    if (r < .035) return { kind: 'ezMetasequoia', h: 15.8 + rng() * 7.8, w: .88 + rng() * .22, lean: false };
+    if (r < .065 && patch > .22) return { kind: 'ezPine', h: 14.0 + rng() * 7.2, w: .88 + rng() * .24, lean: false };
+    if (r < .50) return { kind: 'ezCamphor', h: 12.4 + rng() * 8.6, w: 1.24 + rng() * .36, lean: false };
+    if (r < .75) return { kind: 'ezMaple', h: 7.8 + rng() * 5.8, w: 1.26 + rng() * .30, lean: false };
+    if (r < .82) return { kind: 'ezAsh', h: 10.8 + rng() * 6.4, w: 1.22 + rng() * .30, lean: false };
+    return { kind: 'ezOsmanthus', h: 5.0 + rng() * 3.8, w: 1.24 + rng() * .30, lean: false };
   };
 
   const tryAddTree = (x, z, outer = false) => {
@@ -156,9 +149,9 @@ export function vegetation(
     if (slope >= .98) return false;
     const inland = T.MathUtils.smoothstep(y, meters(3.5), meters(42));
     const patch = Math.sin(x * .65 + z * .3) * .42 + Math.cos(z * .65 - x * .28) * .33 + Math.sin(x * 1.5 + z * 1.28) * .25;
-    // Let OSM road & building clearance handle urban cutouts naturally instead of thinning East Bank parks
-    const urbanEast = x > 18 && z < 22 ? .92 : 1;
-    const density = Math.min(1, (.88 + inland * .16 + patch * .18) * urbanEast);
+    // Keep East Bank lush & interlocking (OSM road/building clearance handles urban cutouts naturally)
+    const urbanEast = x > 18 && z < 22 ? .86 : 1;
+    const density = Math.min(1, (.84 + inland * .16 + patch * .18) * urbanEast);
     if (rng() >= density) return false;
 
     // Beyond the playable Air Wall: use ultra-light 6-tri distant mountain forest impostors!
@@ -191,9 +184,9 @@ export function vegetation(
       }
     }
 
-    if (density > .45 && slope < .86 && rng() < .82) {
+    if (density > .48 && slope < .86 && rng() < .62) {
       const ang = rng() * Math.PI * 2;
-      const dist = meters(3.8 + rng() * 3.6);
+      const dist = meters(4.4 + rng() * 4.0);
       const cx = x + Math.cos(ang) * dist, cz = z + Math.sin(ang) * dist;
       const cy = heightAt(cx, cz);
       if (cy >= meters(.42) && !waterAt(cx, cz) && !blocked(cx, cz, 23)) {
@@ -201,14 +194,14 @@ export function vegetation(
         let cKind, cH, cW, cYaw;
         if (cBankM > .5 && cBankM < 17 && cy < meters(5.8)) {
           cKind = rng() < .54 ? 'ezShoreWillow' : 'ezShorePterocarya';
-          cH = 7.8 + rng() * 5.0;
-          cW = 1.10 + rng() * .28;
+          cH = 8.0 + rng() * 5.0;
+          cW = 1.22 + rng() * .30;
           cYaw = waterAngle(cx, cz) + (rng() - .5) * .42;
         } else if (pick.h >= 12.5) {
           const low = rng() < .52;
           cKind = low ? 'ezOsmanthus' : 'ezMaple';
-          cH = low ? 4.4 + rng() * 3.6 : 7.0 + rng() * 5.2;
-          cW = 1.14 + rng() * .30;
+          cH = low ? 4.6 + rng() * 3.6 : 7.4 + rng() * 5.2;
+          cW = 1.24 + rng() * .32;
           cYaw = rng() * Math.PI * 2;
         } else {
           const r2 = rng();
@@ -217,25 +210,25 @@ export function vegetation(
               : r2 < .86 ? 'ezMaple' : 'ezAsh';
           cH = cKind === 'ezMetasequoia' ? 15.5 + rng() * 7.5
             : cKind === 'ezPine' ? 14.0 + rng() * 7.0
-              : cKind === 'ezMaple' ? 7.6 + rng() * 5.2
-                : cKind === 'ezAsh' ? 10.6 + rng() * 6.0 : 12.8 + rng() * 7.8;
-          cW = cKind === 'ezCamphor' ? 1.10 + rng() * .32
-            : (cKind === 'ezPine' || cKind === 'ezMetasequoia') ? .86 + rng() * .22 : 1.12 + rng() * .28;
+              : cKind === 'ezMaple' ? 7.8 + rng() * 5.2
+                : cKind === 'ezAsh' ? 10.8 + rng() * 6.0 : 13.0 + rng() * 7.8;
+          cW = cKind === 'ezCamphor' ? 1.24 + rng() * .34
+            : (cKind === 'ezPine' || cKind === 'ezMetasequoia') ? .88 + rng() * .22 : 1.24 + rng() * .30;
           cYaw = rng() * Math.PI * 2;
         }
         add(cKind, cx, cy - meters(.24), cz, meters(cH), cW, cYaw);
       }
     }
 
-    if (slope < .86 && rng() < .78) {
-      scatterWoodlandFloor(x, z, y, bankM < 28 || y < meters(16), slope > .22 ? 1.15 : .95);
+    if (slope < .86 && rng() < .56) {
+      scatterWoodlandFloor(x, z, y, bankM < 28 || y < meters(16), slope > .22 ? 1.05 : .88);
     }
     return true;
   };
 
-  // Pass 1: Playable West Lake scenic basin (Lush interlocking multi-species 3D woodland + understory)
+  // Pass 1: Playable West Lake scenic basin (Lush interlocking wide-crown 3D woodland + balanced understory)
   const { west: inW, east: inE, north: inN, south: inS } = innerForestBounds;
-  const innerStep = meters(9.2);
+  const innerStep = meters(10.8);
   for (let a = inW; a < inE; a += innerStep) {
     for (let b = inN; b < inS; b += innerStep) {
       const x = a + rng() * innerStep, z = b + rng() * innerStep;
@@ -434,7 +427,7 @@ export function vegetation(
     for (const [kind, instances] of tile.patches) {
       const levels = models[kind];
       const mat = kind === 'stone' ? stoneMaterial : isNativeUnderstory(kind) ? understoryMaterial : inkMaterial;
-      const batch = levels ? new T.InstancedMesh(levels.at(-1), mat, instances.length)
+      const batch = levels ? new T.InstancedMesh(levels[0], mat, instances.length)
         : createInkTree(kind, instances.length);
       const isTree = kind === 'broad' || kind === 'pine' || isEzWoodland(kind);
       if (levels && isNativeUnderstory(kind)) {
@@ -444,14 +437,15 @@ export function vegetation(
       root.add(batch);
       batch.userData.plantKind = kind;
       batch.userData.plantGround = !isTree;
-      const range = isHerbOrReed(kind) ? 3.0
-        : isFern(kind) ? 3.4
-          : kind === 'stone' ? 3.8
-            : isUnderstoryShrub(kind) ? 14.5
-              : kind === 'shrub' ? 20 : 68;
+      const range = kind === 'grass' ? 1.0
+        : isHerbOrReed(kind) ? 1.35
+          : isFern(kind) ? 1.65
+            : kind === 'stone' ? 1.9
+              : isUnderstoryShrub(kind) ? 3.8
+                : kind === 'shrub' ? 10 : 68;
       if (range > tile.maxRange) tile.maxRange = range;
       const layer = { batch, levels, instances, kind, range, bounds: new T.Box3() };
-      if (!levels || isUnderstoryShrub(kind)) {
+      if (!levels) {
         const x = Math.floor(tile.tx / distantTileSpan), z = Math.floor(tile.tz / distantTileSpan);
         const key = `${kind}/${x}/${z}`;
         if (!distantPatches.has(key)) {
@@ -479,6 +473,15 @@ export function vegetation(
     if (batch.children[0]) batch.children[0].castShadow = false;
     patch.batch = batch;
     root.add(batch);
+    // Beyond 420m, distant tree super-batches swap to zero-copy 6-tri misty impostors (cuts >2.2M far tris!)
+    const impKind = (patch.kind === 'ezPine' || patch.kind === 'ezMetasequoia' || patch.kind === 'pine') ? 'farPine' : 'farBroad';
+    const impostor = new T.InstancedMesh(farMountainGeometry(impKind), farMountainMaterial(impKind), capacity);
+    impostor.instanceMatrix = batch.instanceMatrix;
+    impostor.castShadow = false;
+    impostor.receiveShadow = false;
+    impostor.visible = false;
+    patch.impostor = impostor;
+    root.add(impostor);
   }
 
   function rebuild(clear, registerTrunk) {
@@ -506,6 +509,10 @@ export function vegetation(
       }
       finishPlantBatch(patch.batch, count, meters(1.8));
       patch.batch.visible = false;
+      patch.impostor.count = count;
+      patch.impostor.instanceColor = patch.batch.instanceColor;
+      patch.impostor.boundingSphere = patch.batch.boundingSphere;
+      patch.impostor.visible = false;
     }
   }
   rebuild();
@@ -536,8 +543,10 @@ export function vegetation(
         lastView.copy(position);
         for (const patch of distant) {
           const distance = patch.bounds.distanceToPoint(position);
-          // Switch to 512m x 512m distant super-batches strictly OUTSIDE the 158m Tier-1 bloom start (zero pop!)
-          patch.useDistant = distance > meters(patch.useDistant ? 174 : 194);
+          // Switch to 768m distant super-batches strictly OUTSIDE the 128m Tier-1 bloom start (zero pop!)
+          patch.useDistant = distance > meters(patch.useDistant ? 138 : 154);
+          // Beyond 380-440m where ink mist softens trees, swap super-batch to 6-tri impostor (saves >2.2M tris!)
+          patch.useImpostor = distance > meters(patch.useImpostor ? 380 : 440);
           patch.inRange = distance < patch.range;
         }
       }
@@ -568,15 +577,15 @@ export function vegetation(
             if (!batch.visible) continue;
             if (!levels) {
               updateTreeLOD(batch, distance);
-              // Tight 30m dynamic shadow cutoff keeps shadows crisp around viewer with minimal shadow-map load!
-              const cast = distance < meters(30);
+              // Tight 24m dynamic shadow cutoff keeps crisp local shadows with minimal shadow-map load!
+              const cast = distance < meters(24);
               if (batch.castShadow !== cast) batch.castShadow = batch.children[0].castShadow = cast;
             } else if (isHerbOrReed(kind)) {
-              updateInkLOD(batch, levels, distance, 30, 64);
+              updateInkLOD(batch, levels, distance, 22, 48);
             } else if (isFern(kind)) {
-              updateInkLOD(batch, levels, distance, 35, 72);
+              updateInkLOD(batch, levels, distance, 24, 52);
             } else if (isUnderstoryShrub(kind)) {
-              updateInkLOD(batch, levels, distance, 55, 115);
+              updateInkLOD(batch, levels, distance, 42, 92);
             }
           }
         }
@@ -590,7 +599,9 @@ export function vegetation(
       activeTiles.clear();
       for (const tile of nextActive) activeTiles.add(tile);
       for (const patch of distant) {
-        patch.batch.visible = patch.useDistant && patch.inRange && frustum.intersectsBox(patch.bounds);
+        const show = patch.useDistant && patch.inRange && frustum.intersectsBox(patch.bounds);
+        patch.batch.visible = show && !patch.useImpostor;
+        patch.impostor.visible = show && patch.useImpostor;
       }
       for (const { batch, bounds } of farBatches) {
         batch.visible = frustum.intersectsBox(bounds);

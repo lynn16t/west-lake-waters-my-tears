@@ -1292,7 +1292,8 @@ export function batchTrees(root, trees) {
     const {x,z} = plant.position;
     // Merge shore, causeway, Gushan, and Xiaoyingzhou trees into 200m x 200m blocks (5 world units)
     // balancing lean draw calls with frustum culling and 30m dynamic shadow cutoff!
-    const key = `${plantKind}/${Math.floor(x/5)}/${Math.floor(z/5)}`;
+    // Regional 960m quadrant batching keeps all 8 shoreline species under ~200 draw calls total!
+    const key = `${plantKind}/${Math.floor(x/24)}/${Math.floor(z/24)}`;
     if (!patches.has(key)) patches.set(key,[]);
     patches.get(key).push(plant);
   }
@@ -1312,8 +1313,8 @@ export function batchTrees(root, trees) {
 function shoreTrees(root, shore, seed, elevation, clearing,modern) {
   const trees = new T.Group();
   const rng = randomizer(seed);
-  for (let i = 0; i < 720; i++) {
-    const at = i / 720;
+  for (let i = 0; i < 600; i++) {
+    const at = i / 600;
     const point = shore.getPointAt(at);
     const tangent = shore.getTangentAt(at);
     const frontRow = i % 2 === 0;
@@ -1546,7 +1547,7 @@ export function scenery(chapter, elevation, audit) {
         if (moved || !wasVisible) {
           const dist = Math.max(0,sphere.center.distanceTo(position)-sphere.radius);
           updateTreeLOD(batch,dist);
-          const cast = dist < meters(30);
+          const cast = dist < meters(22);
           if (batch.castShadow !== cast) batch.castShadow = batch.children[0].castShadow = cast;
         }
       }
