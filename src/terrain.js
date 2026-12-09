@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { gushanGradingPads } from './gushan-pads.js';
 import { fishPoolDistance, historicBankDistance, modernBankDistance } from './lake-layout.js';
 import { fishPlan, gushanInnerPaths, gushanNorthWalk, gushanSouthWalk, jingciSteps, modernCompounds, modernGradingPads, modernWaterWalks, wenlanSteps, xilingBridgePlan } from './modern-plans.js';
 import { modernPaths, modernRoads } from './modern-survey.js';
@@ -324,11 +325,44 @@ function shoreBenches(base) {
   }};
 }
 
+// GLO-30 over wooded Gushan is a canopy DSM that sits ~5-15 m above the bare ground
+// the heritage buildings were levelled to, so they end up buried under a smooth
+// tree-canopy mound. Rebuild the island ground from the surveyed building pads (they
+// carry the real site elevations) and blend it back over the canopy DEM, fading out
+// at the shoreline. Historic terrain is untouched.
+const gushanGround = (() => {
+  const points = gushanGradingPads.map(({ center: [x, z], height }) => [x, z, height]);
+  return (x, z) => {
+    let num = 0, den = 0;
+    for (const [px, pz, height] of points) {
+      const dx = x - px, dz = z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 1e-6) return height;
+      const w = 1 / (d2 * Math.sqrt(d2)); // inverse distance cubed: passes through each pad
+      num += w * height;
+      den += w;
+    }
+    return den > 1e-9 ? num / den : 0;
+  };
+})();
+
+function gushanInfluence(x, z) {
+  const dx = (x + 11.5) / 11, dz = (z + 22.7) / 8;
+  const radius = Math.hypot(dx, dz);
+  if (radius >= 1) return 0;
+  const inland = smootherstep(modernBankDistance(x, z), meters(2.5), meters(11));
+  return (1 - smootherstep(radius, 0.80, 1.0)) * inland;
+}
+
 export function terrainSurface(stage,buffer,modern,turf) {
   const grid=modern ? modernGrid : historicGrid;
   const view=new DataView(buffer);
   if (view.byteLength!==grid.width*grid.height*2) throw new Error('西湖高程网格尺寸不符');
-  const base=landProfile(smoothSamples(view,grid),grid,modern);
+  const dem=landProfile(smoothSamples(view,grid),grid,modern);
+  const base=modern ? (x,z)=>{
+    const influence=gushanInfluence(x,z);
+    return influence>0.001 ? lerp(dem(x,z),meters(gushanGround(x,z)),influence) : dem(x,z);
+  } : dem;
   const pads=modern ? modernGradingPads : [];
   const padPreview=modern ? gradingProfile(pads,base) : base;
   const corridors=modern && roadCorridors(base,padPreview);
