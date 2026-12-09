@@ -1,4 +1,5 @@
-﻿import { baochuSite, lakePavilion, modernSites, towerSite } from './modern-sites.js';
+﻿import { gushanGradingPads } from './gushan-pads.js';
+import { baochuSite, lakePavilion, modernSites, towerSite } from './modern-sites.js';
 import { modernBankDistance, modernCoast } from './lake-layout.js';
 import { modernWater, xiaoyingShore } from './modern-survey.js';
 import { meters } from './world.js';
@@ -253,6 +254,34 @@ export const gushanSouthWalk = [
   [-2.0874,-24.0341],[-1.6707,-24.5019],
 ];
 
+// OSM-verified Gushan North Shore Road (孤山后山路 WAY 1469986416 + 62124956), completing the full island loop
+// from Xiling Bridge south head to Bai Causeway west head.
+export const gushanNorthWalk = [
+  [-18.3342,-22.6797],[-17.8110,-22.4910],[-17.5660,-22.4710],[-17.0280,-22.5110],
+  [-15.1620,-22.7750],[-14.8170,-22.9020],[-12.7840,-24.0210],[-12.4620,-24.4800],
+  [-12.2530,-24.9860],[-12.7160,-25.6800],[-13.2650,-26.4720],[-12.9750,-26.7320],
+  [-11.6490,-27.3310],[-10.0520,-27.7610],[-9.1880,-27.9250],[-7.9600,-27.9820],
+  [-6.8420,-28.3160],[-6.3860,-28.2790],[-5.9250,-28.1270],[-5.4140,-28.1280],
+  [-3.3870,-26.1390],[-1.8790,-24.6990],[-1.6707,-24.5019],
+];
+
+// OSM-verified Xiling Bridge (西泠桥 WAY 28538250) & North Approach to Beishan Street (WAY 4326973)
+export const xilingBridgePlan = {
+  northApproach: [[-19.9200,-24.4040],[-19.4350,-23.8840],[-19.1130,-23.5290]],
+  northEnd: [-19.1130,-23.5290],
+  southEnd: [-18.3342,-22.6797],
+  center: [-18.7236,-23.1044],
+};
+
+// Gushan internal scenic connectors (museum east approach & west-hill Xiling Society link)
+export const gushanInnerPaths = [
+  [[-2.8200,-23.2100],[-3.4700,-23.8300],[-4.5900,-23.3300],[-5.2600,-24.0700]],
+  [[-4.1723,-21.6543],[-5.2200,-22.0500],[-6.6460,-19.5543]],
+  [[-15.0998,-18.5692],[-15.0500,-19.8000],[-15.2200,-20.7000],[-15.1620,-22.7750]],
+  [[-18.3584,-20.7786],[-17.6000,-20.7500],[-16.6500,-20.9500],[-15.8000,-21.2500]],
+  [[-7.9600,-27.9820],[-7.9200,-26.1500],[-7.4000,-24.1000],[-7.0500,-22.4000]],
+];
+
 // OSM-verified Xiaoyingzhou outer west & southwest perimeter walks (WAY 62124951 & WAY 62124947),
 // completing modernRoads.parks[8] cleanly with zero duplicate ring or pavilion-crossing path.
 export const xiaoyingWestWalk = [
@@ -337,7 +366,8 @@ export const modernWaterWalks=[
   {points:xiaoyingWestWalk,width:meters(2.1),kind:'flagstone',connect:false,closed:false,levelAcross:true},
   {points:xiaoyingSouthWestWalk,width:meters(2.1),kind:'flagstone',connect:false,closed:false,levelAcross:true},
   {points:quyuanWaterfront.walk,width:meters(2.75),kind:'flagstone',connect:false,closed:false,levelAcross:true,benchHeight:[.80,1.65]},
-  {points:gushanSouthWalk,width:meters(3.6),kind:'flagstone',connect:false,closed:false,levelAcross:true,benchHeight:[.90,5.8]},
+  {points:gushanSouthWalk,width:meters(5.2),kind:'flagstone',connect:false,closed:false,levelAcross:true,benchHeight:[1.05,4.8]},
+  {points:gushanNorthWalk,width:meters(4.2),kind:'flagstone',connect:false,closed:false,levelAcross:true,benchHeight:[1.05,4.6]},
 ];
 
 export const islandBuildings = {
@@ -383,4 +413,5 @@ export const modernGradingPads = [
   {...pad('quyuan-boxiang',quyuanWaterfront.boxiang.point,16,20,quyuanWaterfront.boxiang.height,7),shoreBlend:1.0},
   pad('jade-west',[-26.0617,-12.6351],10,10,.38,5),
   pad('jade-east',[-25.1277,-12.938],10,10,.45,5),
+  ...gushanGradingPads,
 ];

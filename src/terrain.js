@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { fishPoolDistance, historicBankDistance, modernBankDistance } from './lake-layout.js';
-import { fishPlan, jingciSteps, modernCompounds, modernGradingPads, modernWaterWalks, wenlanSteps } from './modern-plans.js';
+import { fishPlan, gushanInnerPaths, gushanNorthWalk, gushanSouthWalk, jingciSteps, modernCompounds, modernGradingPads, modernWaterWalks, wenlanSteps, xilingBridgePlan } from './modern-plans.js';
+import { modernPaths, modernRoads } from './modern-survey.js';
 import { roadSections } from './roads.js';
 import { meters, metersPerUnit } from './world.js';
 import { mesh, pigment } from './scenery.js';
@@ -114,6 +115,175 @@ export function gradingProfile(pads,base,bank=modernBankDistance) {
   };
 }
 
+function weldPolylineGroup(polylines, tolerance = meters(2.5)) {
+  const chains = polylines.map(points => points.map(p => [p[0], p[1]]));
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < chains.length; i++) {
+      for (let j = i + 1; j < chains.length; j++) {
+        const a = chains[i], b = chains[j];
+        if (dist(a.at(-1), b[0]) <= tolerance) {
+          a.push(...b.slice(1));
+        } else if (dist(a.at(-1), b.at(-1)) <= tolerance) {
+          a.push(...b.slice(0, -1).reverse());
+        } else if (dist(a[0], b.at(-1)) <= tolerance) {
+          a.unshift(...b.slice(0, -1));
+        } else if (dist(a[0], b[0]) <= tolerance) {
+          a.unshift(...b.slice(1).reverse());
+        } else continue;
+        chains.splice(j, 1);
+        merged = true;
+        break outer;
+      }
+    }
+  }
+  return chains;
+}
+
+function smoothCorridorHeights(rows, base, targetBase, width, { minH, maxH, maxGrade, smoothPasses = 18 }) {
+  const probe = Math.max(width * 0.45, meters(2.2));
+  const pinned = new Uint8Array(rows.length);
+  const raw = rows.map(({ x, z, tx, tz }, i) => {
+    const centerBase = base(x, z);
+    const centerTarget = targetBase(x, z);
+    // Where an adjacent compound grading pad or higher-priority arterial already sets the ground,
+    // follow that surveyed elevation directly so roads ramp smoothly into gates and junctions.
+    if (Math.abs(centerTarget - centerBase) > meters(0.05) && modernBankDistance(x, z) > 0) {
+      pinned[i] = 1;
+      return Math.max(meters(minH), centerTarget);
+    }
+    const samples = [];
+    for (const s of [-1, -0.5, 0, 0.5, 1]) {
+      const px = x - tz * probe * s;
+      const pz = z + tx * probe * s;
+      if (modernBankDistance(px, pz) > 0) samples.push(base(px, pz));
+    }
+    if (!samples.length) return meters(minH);
+    samples.sort((a, b) => a - b);
+    // GLO-30 is a DSM (canopy/roof peaks skew upward), so favor lower-quartile bare-ground samples.
+    const low = samples[Math.floor(samples.length * 0.25)];
+    return clamp(low, meters(minH), meters(maxH));
+  });
+  let heights = raw.slice();
+  for (let pass = 0; pass < smoothPasses; pass++) {
+    const next = heights.slice();
+    for (let i = 1; i < heights.length - 1; i++) {
+      const avg = heights[i - 1] * 0.25 + heights[i] * 0.5 + heights[i + 1] * 0.25;
+      next[i] = pinned[i] ? lerp(avg, raw[i], 0.85) : avg;
+    }
+    heights = next;
+  }
+  for (let i = 1; i < heights.length; i++) {
+    if (pinned[i]) continue;
+    const ds = rows[i].along - rows[i - 1].along;
+    const limit = ds * maxGrade;
+    heights[i] = clamp(heights[i], heights[i - 1] - limit, heights[i - 1] + limit);
+  }
+  for (let i = heights.length - 2; i >= 0; i--) {
+    if (pinned[i]) continue;
+    const ds = rows[i + 1].along - rows[i].along;
+    const limit = ds * maxGrade;
+    heights[i] = clamp(heights[i], heights[i + 1] - limit, heights[i + 1] + limit);
+  }
+  for (let pass = 0; pass < 4; pass++) {
+    const next = heights.slice();
+    for (let i = 1; i < heights.length - 1; i++) {
+      const avg = heights[i - 1] * 0.25 + heights[i] * 0.5 + heights[i + 1] * 0.25;
+      next[i] = pinned[i] ? lerp(avg, raw[i], 0.85) : avg;
+    }
+    heights = next;
+  }
+  return heights;
+}
+
+function roadCorridors(base, padBase) {
+  const cells = new Map();
+  const spans = [];
+  const cellKey = (x, z) => x + 1024 * z;
+  const beishanChains = weldPolylineGroup([
+    ...modernRoads.beishan,
+    [modernRoads.beishan[3].at(-1), modernRoads.beishan[4].at(-1)],
+  ]);
+  const nanshanChains = weldPolylineGroup(modernRoads.nanshan);
+  const parkChains = weldPolylineGroup(modernRoads.parks, meters(0.6));
+  const groups = [
+    { chains: beishanChains, width: meters(12.4), crown: meters(1.2), shoulder: meters(7.5), minH: 0.68, maxH: 5.8, maxGrade: 0.055, priority: 3 },
+    { chains: nanshanChains, width: meters(12.4), crown: meters(1.2), shoulder: meters(7.5), minH: 0.68, maxH: 8.6, maxGrade: 0.055, priority: 3 },
+    { chains: [modernPaths.yang], width: meters(10.4), crown: meters(1.0), shoulder: meters(6.4), minH: 0.72, maxH: 3.8, maxGrade: 0.042, priority: 3 },
+    { chains: [modernPaths.su, modernPaths.bai], width: meters(8.4), crown: meters(0.8), shoulder: meters(4.6), minH: 0.66, maxH: 2.1, maxGrade: 0.036, priority: 2 },
+    { chains: [xilingBridgePlan.northApproach, gushanSouthWalk], width: meters(6.4), crown: meters(0.9), shoulder: meters(5.2), minH: 1.05, maxH: 5.0, maxGrade: 0.048, priority: 2 },
+    { chains: [gushanNorthWalk], width: meters(4.6), crown: meters(0.75), shoulder: meters(4.2), minH: 1.05, maxH: 4.8, maxGrade: 0.052, priority: 2 },
+    { chains: [...parkChains, ...gushanInnerPaths], width: meters(2.85), crown: meters(0.7), shoulder: meters(3.8), minH: 0.64, maxH: 14.0, maxGrade: 0.072, priority: 1 },
+  ];
+  const sampleGrade = (x, z, y) => {
+    const list = cells.get(cellKey(Math.floor(x), Math.floor(z)));
+    if (!list) return y;
+    let bestScore = Infinity, weight = 0, height = y;
+    for (const { a, dx, dz, length2, flatHalf, extent, priority, low, high } of list) {
+      const ax = x - a.x, az = z - a.z;
+      const t = clamp((ax * dx + az * dz) / length2, 0, 1);
+      const dist = Math.hypot(ax - dx * t, az - dz * t);
+      if (dist >= extent) continue;
+      const w = 1 - smootherstep(dist, flatHalf, extent);
+      const score = (dist <= flatHalf ? -priority * 10 : 0) + dist;
+      if (score < bestScore) {
+        bestScore = score;
+        weight = w;
+        height = lerp(low, high, t);
+      }
+    }
+    if (!weight) return y;
+    const shore = modernBankDistance(x, z) * metersPerUnit;
+    if (shore <= 0) return y;
+    return lerp(y, height, weight * smootherstep(shore, 0, 1.35));
+  };
+  for (const group of groups) {
+    const { width, crown, shoulder, priority } = group;
+    const flatHalf = width / 2 + crown;
+    const extent = width / 2 + shoulder;
+    const refineHalf = flatHalf + meters(2.2);
+    // Lower-priority park paths also see already-graded arterial corridors so junctions stay flush.
+    const targetBase = priority < 2
+      ? (x, z) => {
+        const p = padBase(x, z);
+        const b = base(x, z);
+        return Math.abs(p - b) > meters(0.05) ? p : sampleGrade(x, z, b);
+      }
+      : padBase;
+    for (const points of group.chains) {
+      if (points.length < 2) continue;
+      const rows = roadSections(points, width, false);
+      if (rows.length < 2) continue;
+      const heights = smoothCorridorHeights(rows, base, targetBase, width, group);
+      for (let i = 1; i < rows.length; i++) {
+        const a = rows[i - 1], b = rows[i];
+        const dx = b.x - a.x, dz = b.z - a.z, length2 = dx * dx + dz * dz;
+        if (!length2) continue;
+        if (modernBankDistance(a.x, a.z) < -extent && modernBankDistance(b.x, b.z) < -extent) continue;
+        const span = { a, dx, dz, length2, flatHalf, extent, priority, low: heights[i - 1], high: heights[i] };
+        spans.push([
+          Math.min(a.x, b.x) - refineHalf,
+          Math.min(a.z, b.z) - refineHalf,
+          Math.max(a.x, b.x) + refineHalf,
+          Math.max(a.z, b.z) + refineHalf,
+        ]);
+        const minX = Math.min(a.x, b.x) - extent, maxX = Math.max(a.x, b.x) + extent;
+        const minZ = Math.min(a.z, b.z) - extent, maxZ = Math.max(a.z, b.z) + extent;
+        for (let z = Math.floor(minZ); z <= Math.floor(maxZ); z++) {
+          for (let x = Math.floor(minX); x <= Math.floor(maxX); x++) {
+            const key = cellKey(x, z);
+            if (!cells.has(key)) cells.set(key, []);
+            cells.get(key).push(span);
+          }
+        }
+      }
+    }
+  }
+  return { spans, grade: sampleGrade };
+}
+
 function shoreBenches(base) {
   const cells=new Map();
   const spans=[];
@@ -160,7 +330,10 @@ export function terrainSurface(stage,buffer,modern,turf) {
   if (view.byteLength!==grid.width*grid.height*2) throw new Error('西湖高程网格尺寸不符');
   const base=landProfile(smoothSamples(view,grid),grid,modern);
   const pads=modern ? modernGradingPads : [];
-  const grade=modern ? gradingProfile(pads,base) : base;
+  const padPreview=modern ? gradingProfile(pads,base) : base;
+  const corridors=modern && roadCorridors(base,padPreview);
+  const roadBase=modern ? (x,z)=>corridors.grade(x,z,base(x,z)) : base;
+  const grade=modern ? gradingProfile(pads,roadBase) : base;
   const benches=modern && shoreBenches(grade);
   const [fishX,fishZ]=fishPlan.point(0,0);
   const elevation=modern ? (x,z)=>{
@@ -192,6 +365,7 @@ export function terrainSurface(stage,buffer,modern,turf) {
     const rz=meters((wide*s+depth*c)/2+transition);
     refine(x-rx,z-rz,x+rx,z+rz);
   }
+  for (const span of corridors?.spans??[]) refine(...span);
   for (const span of benches?.spans??[]) refine(...span);
   const divisions=4;
   const tileSpan=42;

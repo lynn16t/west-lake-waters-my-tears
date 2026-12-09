@@ -1051,6 +1051,37 @@ export class LakeScene {
     this.reportNavigation();
   }
 
+  flyToPoint(x, z, label = '地图选点', routeOnly = false) {
+    if (!this.world) return;
+    if (!this.modern) this.leave();
+    this.clearMemory();
+    this.focusedSite = null;
+    this.buildCamera = null;
+    this.velocity.setScalar(0);
+    this.applyLakeLight();
+    if (routeOnly) {
+      this.route = { site: { name: label, position: [x, z] }, point: [x, z] };
+      this.resumeRoute();
+      this.reportNavigation();
+      return;
+    }
+    this.stopTravel();
+    const ground = this.floor(x, z);
+    // Offset slightly toward the lake center (-6, -2) so hillside & bridge spots frame nicely.
+    const toLakeX = -6 - x, toLakeZ = -2 - z;
+    const len = Math.hypot(toLakeX, toLakeZ) || 1;
+    const offset = meters(34);
+    const camX = x + (toLakeX / len) * offset;
+    const camZ = z + (toLakeZ / len) * offset;
+    const camY = Math.max(ground + meters(16), this.floor(camX, camZ) + meters(10));
+    const clamped = clampFlight(camX, camY, camZ, (px, pz) => this.floor(px, pz));
+    this.camera.position.set(...clamped);
+    this.clearCameraPosition();
+    this.pointCamera(vectors.origin.set(x, ground + meters(2.5), z));
+    this.updateView();
+    this.reportNavigation();
+  }
+
   stopTravel() {
     this.route = null;
     this.cursorMotion = false;

@@ -1,5 +1,6 @@
 import './style.css';
 import { createSoundscape } from './audio.js';
+import { createGameMap } from './game-map.js';
 import { chapters, fabricNotes, geography, landmarksAt, portraitNotes, spatialSources, supportStories } from './history.js';
 import { historicShore } from './lake-layout.js';
 import { modernPaths, modernWater } from './modern-survey.js';
@@ -46,6 +47,8 @@ const requestedStyle = new URLSearchParams(location.search).get('style');
 let styleMode = requestedStyle === 'realistic' || requestedStyle === 'ink'
   ? requestedStyle
   : (localStorage.getItem('west-lake-style') === 'realistic' ? 'realistic' : 'ink');
+const layoutMode = new URLSearchParams(location.search).get('layout') === 'page' ? 'page' : 'stage';
+document.documentElement.dataset.layout = layoutMode;
 const visited = new Set();
 
 app.innerHTML = `
@@ -134,7 +137,7 @@ app.innerHTML = `
         </div>
       </div>
       <aside class="map-panel" id="map-panel" aria-label="湖山小地图">
-        <div class="map-heading"><button id="map" class="map-button" type="button" aria-expanded="true" aria-controls="map-body">${icon('layers')}<span>小地图</span></button><span>北 ↑</span></div>
+        <div class="map-heading"><button id="map" class="map-button" type="button" aria-expanded="true" aria-controls="map-body">${icon('layers')}<span>小地图</span></button><button id="open-gamemap" class="map-expand-btn" type="button" title="展开西湖实测等高线与步道全图（M）">全图 <kbd>M</kbd></button></div>
         <div id="map-body">
         <div class="map-board">
           <canvas id="lake-map" width="392" height="340" aria-label="含游览者朝向、人物位置和比例尺的小地图，点击标记查看导航">西湖地标示意图</canvas>
@@ -355,6 +358,7 @@ function renderNavigation(info) {
   }
   showScenicContext(info.scenicContext);
   if (!choose('#map-body').hidden) drawMap();
+  gameMap?.refresh();
 }
 
 function positionLabels(elements,previous,markers) {
@@ -672,6 +676,42 @@ function showFallback(error) {
   renderChapter();
   performanceState('roam');
 }
+const gameMap = createGameMap({
+  theater,
+  getScene: () => scene,
+  getNavigation: () => navigation,
+  onSelectSite(id, direct) {
+    if (!scene) return;
+    selectGuide('sights');
+    scene.goToSite(id, direct);
+    if (!direct) scene.resumeRoute();
+    scene.container.focus({ preventScroll: true });
+  },
+  onSelectChapter(id, direct) {
+    if (!scene) return;
+    const idx = chapterIndex(id);
+    if (idx < 0) return;
+    selected = idx;
+    selectGuide('people');
+    renderChapter();
+    revealSelectedChapter();
+    if (direct) scene.locate(chapters[idx]);
+    else {
+      scene.goTo(chapters[idx]);
+      scene.resumeRoute();
+    }
+    scene.container.focus({ preventScroll: true });
+  },
+  onFlyPoint(x, z, label, routeOnly) {
+    scene?.flyToPoint(x, z, label, routeOnly);
+    scene?.container.focus({ preventScroll: true });
+  },
+  onOpenChange(open) {
+    if (open) scene?.endLook();
+    else silenceGazeUntil = performance.now() + 500;
+  },
+});
+
 try {
   scene = new LakeScene(choose('#scene'), {
     audio,
@@ -698,6 +738,10 @@ try {
       try { localStorage.setItem('west-lake-style', mode); } catch {}
     },
     beforeEscape() {
+      if (gameMap.isOpen()) {
+        gameMap.close();
+        return false;
+      }
       if (dialog.open) return false;
       if (navigationDialog.open) navigationDialog.close();
       return true;
@@ -710,8 +754,8 @@ try {
         renderChapter();
       }
     },
-    gazeEnabled: () => !dialog.open && !navigationDialog.open && performance.now() >= silenceGazeUntil,
-    controlsEnabled: () => !dialog.open && !navigationDialog.open,
+    gazeEnabled: () => !dialog.open && !navigationDialog.open && !gameMap.isOpen() && performance.now() >= silenceGazeUntil,
+    controlsEnabled: () => !dialog.open && !navigationDialog.open && !gameMap.isOpen(),
     reduced,
   });
   if (import.meta.env.DEV) {
@@ -852,6 +896,19 @@ document.querySelectorAll('[data-move]').forEach(button => {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     button.addEventListener(type, () => scene?.moveKey(button.dataset.move, false));
+  }
+});
+choose('#open-gamemap').addEventListener('click', () => gameMap.open());
+window.addEventListener('keydown', event => {
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (event.code === 'KeyM' && !dialog.open && !navigationDialog.open) {
+    event.preventDefault();
+    gameMap.toggle();
+  } else if (event.code === 'Escape' && gameMap.isOpen()) {
+    event.preventDefault();
+    gameMap.close();
   }
 });
 choose('#map').addEventListener('click', () => {

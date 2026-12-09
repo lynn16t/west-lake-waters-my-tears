@@ -392,6 +392,224 @@ nav { display: flex; align-items: center; gap: 25px; }
 .map-sites button:hover { background: #e7d8bb; }
 .map-panel .map-credit { margin-top: 6px; font-size: .68rem; text-align: right; }
 .map-heading .map-button { border:0; background:transparent; padding:3px 0; }
+.map-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid #8c826b;
+  background: #e9e0cb;
+  color: #3a3228;
+  font: 600 .7rem/1.3 var(--serif);
+  cursor: pointer;
+}
+.map-expand-btn:hover { background: #35645a; border-color: #244c43; color: #faf4e6; }
+.map-expand-btn kbd {
+  font: 600 .62rem/1 ui-monospace, monospace;
+  padding: 1px 3px;
+  border: 1px solid currentColor;
+  opacity: .85;
+}
+.theater[data-gamemap="true"] .scene-meta,
+.theater[data-gamemap="true"] .position-tag,
+.theater[data-gamemap="true"] .guide-bar,
+.theater[data-gamemap="true"] .chapter-card,
+.theater[data-gamemap="true"] .world-markers,
+.theater[data-gamemap="true"] .actor-labels,
+.theater[data-gamemap="true"] .route-status,
+.theater[data-gamemap="true"] .scenic-memory,
+.theater[data-gamemap="true"] .screen-controls,
+.theater[data-gamemap="true"] .screen-footer,
+.theater[data-gamemap="true"] .map-panel {
+  visibility: hidden;
+  pointer-events: none;
+}
+.game-map-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: #efe7d6;
+  display: flex;
+  padding: 14px;
+}
+.game-map-modal[hidden] { display: none; }
+.game-map-frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #f5efe1;
+  border: 1px solid #968c74;
+  box-shadow: 0 10px 36px #1c241e2e;
+}
+.game-map-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: #ece3d0;
+  border-bottom: 1px solid #b8ae95;
+}
+.game-map-title { display: flex; align-items: center; gap: 11px; }
+.game-map-seal {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #e7c4ae;
+  outline: 1px solid #773a31;
+  background: #8b3e33;
+  color: #faf0e1;
+  font: 700 .78rem/1.05 var(--serif);
+  letter-spacing: .04em;
+  flex-shrink: 0;
+}
+.game-map-title h2 { margin: 0; font: 700 1.08rem/1.2 var(--serif); color: #2b2720; letter-spacing: .08em; }
+.game-map-title p { margin: 2px 0 0; font-size: .72rem; color: #5c5446; }
+.game-map-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gm-btn {
+  padding: 5px 10px;
+  border: 1px solid #9d927b;
+  background: #f7f1e3;
+  color: #363027;
+  font: 600 .76rem/1.2 var(--serif);
+  cursor: pointer;
+}
+.gm-btn:hover { background: #e3d8c2; color: #21453c; }
+.gm-btn.gm-close { background: #3b352c; border-color: #29241e; color: #f8f1e2; }
+.gm-btn.gm-close:hover { background: #7d382d; border-color: #632a21; }
+.gm-btn kbd {
+  font: 600 .66rem/1 ui-monospace, monospace;
+  padding: 1px 4px;
+  margin-left: 3px;
+  border: 1px solid currentColor;
+  opacity: .85;
+}
+.game-map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #f2ebdc;
+}
+#game-map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#game-map-canvas:active { cursor: grabbing; }
+.game-map-layers {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  gap: 5px;
+  padding: 9px 11px;
+  background: #f6f0e2f0;
+  border: 1px solid #a89e86;
+  box-shadow: 0 4px 16px #232a241f;
+  color: #312c24;
+  font-size: .75rem;
+}
+.game-map-layers strong {
+  font: 700 .8rem/1.2 var(--serif);
+  letter-spacing: .06em;
+  color: #2c4a40;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #c9bfaa;
+  margin-bottom: 2px;
+}
+.game-map-layers label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.game-map-layers input { accent-color: #35645a; }
+.game-map-compass {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  background: #f6f0e2e8;
+  border: 1px solid #aca189;
+  color: #7d3a2f;
+  font: 700 .78rem/1 var(--serif);
+  pointer-events: none;
+}
+.game-map-compass i {
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 14px solid #8b3e33;
+}
+.game-map-readout {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 11px;
+  background: #f6f0e2f0;
+  border: 1px solid #a89e86;
+  color: #3b352c;
+  font-size: .72rem;
+  pointer-events: none;
+}
+.gm-scale { display: inline-flex; align-items: center; gap: 6px; }
+.gm-scale i { display: inline-block; height: 5px; border: 1.5px solid #48564c; border-top: 0; }
+.gm-scale b { font-weight: 600; color: #2b453c; }
+.game-map-card {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: min(320px, calc(100% - 28px));
+  padding: 13px 15px 14px;
+  background: #faf5e8f7;
+  border: 1px solid #968c74;
+  box-shadow: 0 8px 26px #1e27202b;
+  color: #2e2922;
+}
+.game-map-card[hidden] { display: none; }
+.gm-card-close {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: #6a6152;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.gm-card-close:hover { color: #8b3e33; }
+.gm-card-kicker { margin: 0 20px 4px 0; font-size: .7rem; color: #6c5b47; letter-spacing: .04em; }
+.game-map-card h3 { margin: 0 0 6px; font: 700 1.02rem/1.25 var(--serif); color: #243e37; }
+.gm-card-note { margin: 0 0 11px; font-size: .78rem; line-height: 1.55; color: #474137; }
+.gm-card-buttons { display: flex; gap: 8px; }
+.gm-card-buttons button {
+  flex: 1;
+  padding: 7px 10px;
+  font: 600 .8rem/1.2 var(--serif);
+  cursor: pointer;
+}
+.gm-primary { border: 1px solid #234c43; background: #35645a; color: #faf4e6; }
+.gm-primary:hover { background: #264d44; }
+.gm-secondary { border: 1px solid #9c8f76; background: #eee5d2; color: #363027; }
+.gm-secondary:hover { background: #dfd3ba; }
 .map-panel .map-key { display:flex; justify-content:space-between; align-items:center; white-space:nowrap; gap:4px; font-size:.65rem; }
 .map-key a { font-size:.61rem; }
 .map-key b { display:inline-block; vertical-align:1px; width:5px; height:5px; border-radius:50%; margin-right:3px; background:#a75340; }
@@ -611,4 +829,35 @@ dialog::backdrop { background: #192c24ae; }
 @media (max-width: 355px) {
   .masthead-inner { flex-wrap: wrap; row-gap: 4px; }
   .masthead-inner nav { margin-inline-start: auto; }
+}
+
+/* Development full-viewport stage layout (default); append ?layout=page to restore editorial wrapper. */
+html[data-layout="stage"],
+html[data-layout="stage"] body {
+  height: 100%;
+  overflow: hidden;
+}
+html[data-layout="stage"] .masthead,
+html[data-layout="stage"] .page-heading,
+html[data-layout="stage"] .timeline,
+html[data-layout="stage"] .site-footer {
+  display: none;
+}
+html[data-layout="stage"] .page {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+html[data-layout="stage"] .theater {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+}
+html[data-layout="stage"] .game-map-modal {
+  padding: 0;
+}
+html[data-layout="stage"] .game-map-frame {
+  border: 0;
+  box-shadow: none;
 }

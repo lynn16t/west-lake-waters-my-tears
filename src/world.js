@@ -18,11 +18,13 @@ export const widths = { bai: meters(10), baiModern: meters(16.5), su: meters(17.
 export const deckHeight = meters(.96);
 export const suDeckHeight = meters(.4);
 export const structureMeters = {
-  duan: { length: 8.8, width: 8.6, span: 6.1 },
+  duan: { length: 24.0, width: 8.8, span: 12.2 },
+  jindai: { length: 22.0, width: 8.4, span: 11.4 },
+  xiling: { length: 48.0, width: 8.4, span: 18.0 },
   suBridges: [
-    { length:21.1, width:4.3, span:8.1 }, { length:16.8, width:4.3, span:5.9 },
-    { length:16.9, width:4, span:6.3 }, { length:16.9, width:7, span:4.7 },
-    { length:16.9, width:6.4, span:6.2 }, { length:17, width:7, span:7.4 },
+    { length: 27.6, width: 8.4, span: 12.4 }, { length: 22.4, width: 8.4, span: 9.0 },
+    { length: 26.4, width: 8.4, span: 11.4 }, { length: 21.6, width: 8.4, span: 8.6 },
+    { length: 27.6, width: 8.4, span: 12.4 }, { length: 25.2, width: 8.4, span: 10.6 },
   ],
   modernLeifeng: { height: 71.68, baseWidth: 60, bodyWidth: 28 },
   historicLeifeng: { baseWidth: 43, bodyWidth: 25 },

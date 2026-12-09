@@ -9,7 +9,8 @@ import { modernBankDistance } from '../src/lake-layout.js';
 import { fishPlan, fishRing, gushanSouthWalk, jingciPool, jingciSteps, modernGradingPads, modernCompounds,
   modernWaterWalks, offsetPoint, qianwangArchway, qianwangArchways, quyuanWaterfront, wenlanSteps, yueSpiritWay,
   yueTombs } from '../src/modern-plans.js';
-import { modernRoads } from '../src/modern-survey.js';
+import { modernPaths, modernRoads } from '../src/modern-survey.js';
+import { namedBridges, westlakePeaks, westlakeTrails } from '../src/westlake-trails.js';
 import { roadGroundOffset, roadSections } from '../src/roads.js';
 import { LakeScene } from '../src/scene.js';
 import { scenery } from '../src/scenery.js';
@@ -656,4 +657,70 @@ test('秋水山庄窄长不对称民国别墅，怡红院小鱼池、东游廊�
     assert.ok(groundHits(walkways,linePoint(point(0,18.5),point(0,32.8),f),8).length,'秋水山庄顺接北山街');
   }
   t.diagnostic('秋水山庄不对称别墅、怡红院鱼池、东游廊与北山街接驳全部通过');
+});
+
+test('环湖主路与杨公堤经路廊找平后消除 GLO-30 树冠尖峰，横纵坡平稳且 OSM 西湖步道数据完备',t=>{
+  const {terrain}=context;
+  const measure=(polylines,width)=>{
+    let maxY=-Infinity;
+    const cross=[], grade=[];
+    for (const pts of polylines) {
+      const rows=roadSections(pts,meters(width),false);
+      let prev=null;
+      for (const r of rows) {
+        const y=terrain.heightAt(r.x,r.z)*metersPerUnit;
+        const shore=modernBankDistance(r.x,r.z)*metersPerUnit;
+        maxY=Math.max(maxY,y);
+        if (shore>1.5) {
+          const lx=r.x-r.tz*r.halfWidth,lz=r.z+r.tx*r.halfWidth;
+          const rx=r.x+r.tz*r.halfWidth,rz=r.z-r.tx*r.halfWidth;
+          const dy=Math.abs(terrain.heightAt(lx,lz)-terrain.heightAt(rx,rz))*metersPerUnit;
+          cross.push(Math.atan2(dy,r.halfWidth*2*metersPerUnit)*180/Math.PI);
+        }
+        if (prev && shore>1.5 && prev.shore>1.5) {
+          const ds=(r.along-prev.along)*metersPerUnit;
+          if (ds>0.5) grade.push(Math.abs(y-prev.y)/ds*100);
+        }
+        prev={...r,y,shore};
+      }
+    }
+    cross.sort((a,b)=>a-b);
+    grade.sort((a,b)=>a-b);
+    return {
+      maxY,
+      p95Cross: cross[Math.floor(cross.length*0.95)]??0,
+      p95Grade: grade[Math.floor(grade.length*0.95)]??0,
+    };
+  };
+  const beishan=measure(modernRoads.beishan,12.4);
+  const nanshan=measure(modernRoads.nanshan,12.4);
+  const yang=measure([modernPaths.yang],10);
+  const bai=measure([modernPaths.bai],8);
+  assert.ok(beishan.maxY<=12.0 && beishan.p95Cross<=2.5 && beishan.p95Grade<=6.5,`北山街找平异常 ${JSON.stringify(beishan)}`);
+  assert.ok(nanshan.maxY<=9.2 && nanshan.p95Cross<=1.5 && nanshan.p95Grade<=6.5,`南山路找平异常 ${JSON.stringify(nanshan)}`);
+  assert.ok(yang.maxY<=6.8 && yang.p95Cross<=3.0 && yang.p95Grade<=5.5,`杨公堤找平异常 ${JSON.stringify(yang)}`);
+  assert.ok(bai.maxY<=3.0 && bai.p95Cross<=2.5,`白堤找平异常 ${JSON.stringify(bai)}`);
+  assert.ok(westlakeTrails.length>=500 && namedBridges.length>=10 && westlakePeaks.length>=12,'OSM 西湖步道/名桥/群峰数据完备');
+  t.diagnostic(`北山街 P95横坡 ${beishan.p95Cross.toFixed(2)}° / 南山路 ${nanshan.p95Cross.toFixed(2)}° / 杨公堤 ${yang.p95Cross.toFixed(2)}° / 步道 ${westlakeTrails.length} 条`);
+});
+
+test('苏堤六桥居中跨水、拱桥统一青石桥面，西泠桥及孤山全片区建筑群与环岛路网完备',t=>{
+  const {world,audit}=context;
+  const archBridges=world.root.children.filter(o=>o.userData.structure==='石拱桥');
+  assert.ok(archBridges.length>=10,`今景石拱桥数量不足（当前 ${archBridges.length}）`);
+  const xiling=archBridges.find(o=>o.name==='西泠桥');
+  assert.ok(xiling,'缺少西泠桥');
+  for (const bridge of archBridges) {
+    const deck=bridge.children.find(c=>c.userData.plantWalkway==='deck');
+    assert.ok(deck,`${bridge.name||'石拱桥'} 缺少统一铺装桥面`);
+  }
+  const requiredGushan=[
+    '慕才亭','鉴亭','俞曲园纪念馆','西泠印社 · 柏堂','西泠印社 · 竹阁','西泠印社 · 仰贤亭',
+    '西泠印社 · 四照阁','西泠印社 · 华严经塔','楼外楼 · 主楼','楼外楼 · 东楼',
+    '光华复旦牌坊','西湖天下景亭','浙博临湖西馆','浙博中院主馆（陶瓷馆）','浙江西湖美术馆','放鹤亭','林社',
+  ];
+  for (const name of requiredGushan) {
+    assert.ok(audit.buildings.some(b=>b.name.includes(name)),`缺少孤山建筑 ${name}`);
+  }
+  t.diagnostic(`${archBridges.length} 座统一青石面石拱桥（含苏堤六桥、断桥、锦带桥、玉带桥、西泠桥），孤山新建建筑全检通过`);
 });

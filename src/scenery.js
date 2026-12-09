@@ -470,8 +470,8 @@ function modelPalette(chapter) {
     hills: pigment(frost ? 0xb3b3a1 : 0x838870, { vertexColors: true }),
     mud: pigment(frost ? 0xa19d8b : 0x6c5e43, { vertexColors: true }),
     sand: pigment(frost ? 0xe2dccb : 0xc7b689, { vertexColors: true }),
-    stone: architectureMaterial(frost ? 0xb1b4a6 : 0x8e9b94,'stone-masonry'),
-    stoneLight: architectureMaterial(frost ? 0xd4cfbd : 0xbdc0ac,'stone-masonry',{normalScale:new T.Vector2(.47,.47)}),
+    stone: architectureMaterial(frost ? 0xb1b4a6 : 0x999e94,'stone-masonry'),
+    stoneLight: architectureMaterial(frost ? 0xd4cfbd : 0xbabca9,'stone-masonry',{normalScale:new T.Vector2(.47,.47)}),
     darkerStone: pigment(0x665d49),
     brick: architectureMaterial(0x777f78,'temple-wall'),
     wall: architectureMaterial(0xe8dfc9,'plaster'),
@@ -501,7 +501,7 @@ export function embankment(parent, path, lo, hi, width, baseY, materials, joins 
   const indices = [];
   const uvs = [], edgeProfile = [];
   const rng = randomizer(Math.floor(lo * 7087) + 21);
-  const {surface='dirt',length=path.getLength(),elevation,growing=false}=joins;
+  const {surface='dirt',length=path.getLength(),elevation,growing=false,paveEdge=.44}=joins;
   const steps = Math.max(2, Math.ceil((hi-lo)*length/meters(2.35)));
   const turf=materials[0].color ?? new T.Color(materials[0]);
   const road=materials[1].color ?? new T.Color(materials[1]);
@@ -513,23 +513,25 @@ export function embankment(parent, path, lo, hi, width, baseY, materials, joins 
     const {x:tx,z:tz}=path.getTangentAt(at);
     return {x,z,tx,tz,along:at*length,halfWidth:Infinity};
   });
+  const outerEdge = Math.min(.78, paveEdge + .16);
+  const profileEdges = [-1, -outerEdge, -paveEdge, 0, paveEdge, outerEdge, 1];
   for (const [i,section] of sections.entries()) {
     const at = section.along/length;
-    const left = joins.left ? T.MathUtils.lerp(joins.left,width,T.MathUtils.smoothstep((at-lo)*length,0,meters(27))) : width;
-    const right = joins.right ? T.MathUtils.lerp(joins.right,width,T.MathUtils.smoothstep((hi-at)*length,0,meters(27))) : width;
+    const left = joins.left ? T.MathUtils.lerp(joins.left,width,T.MathUtils.smoothstep((at-lo)*length,0,meters(24))) : width;
+    const right = joins.right ? T.MathUtils.lerp(joins.right,width,T.MathUtils.smoothstep((hi-at)*length,0,meters(24))) : width;
     const shoreWidth = Math.min(left,right,section.halfWidth);
-    [-1, -.59, -.44, 0, .44, .59, 1].forEach((edge, j) => {
+    profileEdges.forEach((edge, j) => {
       const y = j === 0 || j === 6 ? -meters(.33) : j === 1 || j === 5 ? baseY * .83 : baseY + meters(.07 * (1 - Math.abs(edge)));
-      const extent=shoreWidth*edge*(Math.abs(edge)>.5 ? 1+rng()*.10 : 1);
+      const extent=shoreWidth*edge*(Math.abs(edge)>outerEdge*.95 ? 1+rng()*.08 : 1);
       const x=section.x-section.tz*extent,z=section.z+section.tx*extent;
       const terrain = elevation ? elevation(x,z)+(j===0 || j===6 ? -roadGroundOffset : roadGroundOffset) : -Infinity;
       const height = y + (j===0 || j===6 ? (rng()-.5)*meters(.13) : 0);
       positions.push(x,Math.max(height,terrain),z);
       const shade = .85 + rng()*.19;
-      const color = Math.abs(edge)>.59 ? turf : shoulder;
+      const color = Math.abs(edge)>outerEdge ? turf : shoulder;
       colors.push(color.r*shade,color.g*shade,color.b*shade);
       uvs.push(x/textureTile,z/textureTile);
-      edgeProfile.push(edge/.44,1,0);
+      edgeProfile.push(edge/paveEdge,1,0);
       if (i < sections.length-1 && j < 6) {
         const a = i * 7 + j;
         indices.push(a, a + 1, a + 7, a + 1, a + 8, a + 7);
@@ -589,7 +591,7 @@ export function archedBridge(parent, path, t, width, length, palette, modern, pr
   root.rotation.y = -Math.atan2(tangent.z, tangent.x);
   parent.add(root);
   const span = profile.span ? meters(profile.span / 2) : length * .335;
-  const rise = profile.span ? span * .7 : length * .19;
+  const rise = profile.rise ? meters(profile.rise) : profile.span ? Math.min(span * .55, meters(2.65)) : length * .17;
   const floor = -meters(.5);
   const height = x => (profile.deck ?? deckHeight) + rise * Math.cos(Math.min(1, Math.abs(x) / (length / 2)) * Math.PI * .5);
   const shape = new T.Shape();
@@ -644,6 +646,48 @@ export function archedBridge(parent, path, t, width, length, palette, modern, pr
     }
   }
   batchMasonry(root);
+  // Unified curved flagstone walking deck matching adjoining causeways & roads seamlessly.
+  const deckSurface = profile.surface ?? (modern ? 'flagstone' : 'dirt');
+  if (!dykeMaterials.has(parent)) dykeMaterials.set(parent, new Map());
+  const deckBatch = dykeMaterials.get(parent);
+  if (!deckBatch.has(deckSurface)) deckBatch.set(deckSurface, roadMaterial(deckSurface, { embankment: true }));
+  const deckMat = deckBatch.get(deckSurface);
+  const tile = roadTile(deckSurface);
+  const segs = 26;
+  const halfDeck = Math.max(meters(.5), depth / 2 - meters(.08));
+  const apron = meters(.22);
+  const dPos = [], dCol = [], dUv = [], dProf = [], dIdx = [];
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const lx = T.MathUtils.lerp(-length / 2 - apron, length / 2 + apron, u);
+    const ly = height(T.MathUtils.clamp(lx, -length / 2, length / 2)) + meters(.022);
+    for (const [j, side] of [-1, 0, 1].entries()) {
+      const lz = side * halfDeck;
+      const wx = center.x + lx * c + lz * s;
+      const wz = center.z - lx * s + lz * c;
+      dPos.push(lx, ly, lz);
+      const shade = .97 + .02 * Math.sin(wx * 1.4 + wz * 1.12);
+      dCol.push(shade, shade, shade);
+      dUv.push(wx / tile, wz / tile);
+      dProf.push(side * .64, 1, 0);
+      if (i < segs && j < 2) {
+        const a = i * 3 + j;
+        dIdx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3);
+      }
+    }
+  }
+  const deckGeo = new T.BufferGeometry();
+  deckGeo.setAttribute('position', new T.Float32BufferAttribute(dPos, 3));
+  deckGeo.setAttribute('color', new T.Float32BufferAttribute(dCol, 3));
+  deckGeo.setAttribute('uv', new T.Float32BufferAttribute(dUv, 2));
+  deckGeo.setAttribute('roadProfile', new T.Float32BufferAttribute(dProf, 3));
+  deckGeo.setIndex(dIdx);
+  deckGeo.computeVertexNormals();
+  const deckMesh = mesh(root, deckGeo, deckMat);
+  deckMesh.receiveShadow = true;
+  deckMesh.userData.footing = true;
+  deckMesh.userData.gazePass = true;
+  deckMesh.userData.plantWalkway = 'deck';
   return root;
 }
 
@@ -656,20 +700,24 @@ function causeway(parent, path, width, palette, options) {
   const markers = [0, ...bridgeLocations, 1];
   const profileAt = index => options.profiles?.[index] ?? options.profile;
   const lengthAt = index => profileAt(index)?.length ? meters(profileAt(index).length) : bridgeLength;
+  const paveEdge = width > meters(14) ? .28 : .44;
   for (let i = 0; i < markers.length - 1; i++) {
-    const lo = markers[i] + (i > 0 ? lengthAt(i-1) / state.length * .46 : 0);
-    const hi = markers[i + 1] - (i < bridgeLocations.length ? lengthAt(i) / state.length * .46 : 0);
+    const lo = markers[i] + (i > 0 ? lengthAt(i-1) / state.length * .485 : 0);
+    const hi = markers[i + 1] - (i < bridgeLocations.length ? lengthAt(i) / state.length * .485 : 0);
     if (hi > lo) {
-      const left = i > 0 && profileAt(i-1) ? meters(profileAt(i-1).width * .53) : 0;
-      const right = i < bridgeLocations.length && profileAt(i) ? meters(profileAt(i).width * .53) : 0;
+      const left = i > 0 && profileAt(i-1) ? meters(profileAt(i-1).width / (paveEdge * 2)) : 0;
+      const right = i < bridgeLocations.length && profileAt(i) ? meters(profileAt(i).width / (paveEdge * 2)) : 0;
       const shoulder=options.surface==='flagstone' || options.surface==='gravel' ? palette.earth : palette.mud;
       const ground = embankment(parent,path,lo,hi,width,options.deck??deckHeight,options.inks??[shoulder,palette.sand],{
-        left,right,length:state.length,elevation:options.elevation,surface:options.surface,growing:options.growing,
+        left,right,length:state.length,elevation:options.elevation,surface:options.surface,growing:options.growing,paveEdge,
       });
       state.tail.push({ object:ground, start:lo, end:hi, kind:'soil' });
     }
     if (i < bridgeLocations.length) {
-      const bridge = archedBridge(parent,path,markers[i+1],width,lengthAt(i),palette,options.modern,profileAt(i),options.elevation);
+      const bridge = archedBridge(parent,path,markers[i+1],width,lengthAt(i),palette,options.modern,{
+        ...(profileAt(i) ?? {}),
+        surface: options.surface ?? (options.modern ? 'flagstone' : 'dirt'),
+      },options.elevation);
       if (options.growing) bridge.userData.plantFinalY=true;
       state.tail.push({ object:bridge, start:markers[i+1], kind:'bridge' });
     }
@@ -1391,12 +1439,33 @@ export function scenery(chapter, elevation, audit) {
     }
     return fraction;
   };
+  const waterGapAt = (path, nearT, searchSpan = .03) => {
+    const samples = 240;
+    const t0 = Math.max(0, nearT - searchSpan), t1 = Math.min(1, nearT + searchSpan);
+    let inW = false, start = 0, best = null;
+    for (let i = 0; i <= samples; i++) {
+      const t = T.MathUtils.lerp(t0, t1, i / samples);
+      const p = path.getPointAt(t);
+      const wet = modernBankDistance(p.x, p.z) < 0;
+      if (wet && !inW) { inW = true; start = t; }
+      if ((!wet || i === samples) && inW) {
+        inW = false;
+        const mid = (start + t) * .5;
+        if (!best || Math.abs(mid - nearT) < Math.abs(best.mid - nearT)) {
+          best = { mid, widthM: (t - start) * path.getLength() * metersPerUnit };
+        }
+      }
+    }
+    return best;
+  };
   if (state.bai) {
     const stone = state.bai === 'modern-bridge';
     const width=stone?widths.baiModern:widths.bai;
     const bai=roadAlignment(modern?modernPaths.bai:geography.bai,width);
+    const baiBridges = modern ? [bridgeAt(bai, [3.861, -31.137]), bridgeAt(bai, bridgeCenters[6])] : stone ? [.96] : [];
+    const baiProfiles = modern ? [structureMeters.jindai, structureMeters.duan] : undefined;
     causeway(root,bai,width,palette,{
-      bridges:modern?[bridgeAt(bai,bridgeCenters[6])]:stone?[.96]:[], length:meters(structureMeters.duan.length), profile:structureMeters.duan,
+      bridges:baiBridges, length:meters(structureMeters.duan.length), profile:structureMeters.duan, profiles:baiProfiles,
       trees:stone?95:40,seed:54,modern:stone,clearing:chapter.position,elevation,
       surface:modern?'flagstone':'dirt',
     });
@@ -1406,10 +1475,19 @@ export function scenery(chapter, elevation, audit) {
   if (state.su) {
     const growing = state.su === 'building';
     const path=roadAlignment(modern?modernPaths.su:geography.su,widths.su);
+    const suSlots = modern ? bridgeCenters.slice(0,6).map((center, idx)=>{
+      const rawT = bridgeAt(path, center);
+      const gap = waterGapAt(path, rawT, .025);
+      const baseProf = structureMeters.suBridges[idx];
+      if (!gap || gap.widthM < 4) return { t: rawT, profile: {...baseProf, deck: suDeckHeight} };
+      const span = Math.max(8.4, Math.min(gap.widthM * .72, 12.8));
+      const length = Math.max(gap.widthM + 10.5, span + 11.5);
+      return { t: gap.mid, profile: { length, width: baseProf.width, span, deck: suDeckHeight } };
+    }) : null;
     su = causeway(root,path,widths.su,palette,{
-      bridges:modern?bridgeCenters.slice(0,6).map(center=>bridgeAt(path,center)):[.13,.27,.39,.56,.703,.86],
+      bridges:modern?suSlots.map(s=>s.t):[.13,.27,.39,.56,.703,.86],
       length:meters(17), trees:growing?0:145,
-      profiles:structureMeters.suBridges.map(profile=>({...profile,deck:suDeckHeight})), deck:suDeckHeight,
+      profiles:modern?suSlots.map(s=>s.profile):structureMeters.suBridges.map(profile=>({...profile,deck:suDeckHeight})), deck:suDeckHeight,
       inks:growing?[0x433f31,0x605a47]:null,
       growing,seed:93,modern:chapter.id==='today',clearing:chapter.position,elevation,
       surface:modern?'flagstone':'dirt',

@@ -2,9 +2,9 @@ import * as T from 'three';
 import { metersPerUnit } from './world.js';
 
 const surfaces = {
-  flagstone: { tile: 2.65, tint: 0x9d9f90, shoulder: 0x827e63, feather: .24, curb: .08 },
+  flagstone: { tile: 2.65, tint: 0xa2a497, shoulder: 0x89866e, feather: .22, curb: .08 },
   dirt: { tile: 3.4, tint: 0x9e8c6c, shoulder: 0x8e815d, feather: .34, curb: 0 },
-  gravel: { tile: 2.6, tint: 0x8c948d, shoulder: 0x8b8d77, feather: .25, curb: .08 },
+  gravel: { tile: 2.65, tint: 0x999d93, shoulder: 0x8a8b77, feather: .24, curb: .07 },
 };
 const maps = new Map();
 

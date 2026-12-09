@@ -2,11 +2,13 @@ import * as T from 'three';
 import { gardenWall } from './architecture-details.js';
 import { architectureMaterial } from './architecture-materials.js';
 import { vessel } from './boats.js';
+import { buildGushanEast } from './gushan-east.js';
+import { buildGushanWest } from './gushan-west.js';
 import { inkGeometry, inkMaterial } from './ink-flora.js';
 import { modernBankDistance } from './lake-layout.js';
 import { modernSites, poolTowers, shoreLandings, towerSite, westLakePoint } from './modern-sites.js';
-import { fishPlan, fishRing, guozhuangBridge, guozhuangJetty, islandBuildings, jingciPool, jingciStele, jingciSteps,
-  jingciVisit, modernCompounds, modernWaterWalks, qianwangArchway, quyuanWaterfront, wenlanSteps, yueSpiritWay,
+import { fishPlan, fishRing, gushanInnerPaths, guozhuangBridge, guozhuangJetty, islandBuildings, jingciPool, jingciStele, jingciSteps,
+  jingciVisit, modernCompounds, modernWaterWalks, qianwangArchway, quyuanWaterfront, wenlanSteps, xilingBridgePlan, yueSpiritWay,
   yueTombs } from './modern-plans.js';
 import { modernParkSurfaces, modernPaths, modernRoads, xiaoyingShore } from './modern-survey.js';
 import { archedBridge, auditBuilding, auditWall, ball, batchMasonry, batchTrees, box, embankment, foundationGrade, mesh, pigment,
@@ -1020,7 +1022,7 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
       const atBridge=points===changqiao;
       roads.push({
         points:atBridge ? [shoreApproach(sites,'xiying',junctionRun,1.9),junction,...points.slice(1)] : points,
-        width:meters(park?2.65:12.4),kind:park?modernParkSurfaces[i]:'gravel',squareEnds:atBridge,
+        width:meters(park?2.65:12.4),kind:park?modernParkSurfaces[i]:'gravel',squareEnds:atBridge,levelAcross:true,
       });
     }
   }
@@ -1029,7 +1031,28 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
   roads.push({points:[shoreLandings.jixian,shoreApproach(sites,'jixian',2.05)],
     width:meters(2.55),kind:'flagstone',squareEnds:true,connect:false});
   // Resume the same northern street across the short gap in the survey extract.
-  roads.push({points:[modernRoads.beishan[3].at(-1),modernRoads.beishan[4].at(-1)],width:meters(12.4),kind:'gravel'});
+  roads.push({points:[modernRoads.beishan[3].at(-1),modernRoads.beishan[4].at(-1)],width:meters(12.4),kind:'gravel',levelAcross:true});
+  // Xiling Bridge (西泠桥) connecting Beishan Street to Gushan Island + Gushan internal loop roads
+  const xilingPath=new T.CatmullRomCurve3([
+    new T.Vector3(xilingBridgePlan.northEnd[0],0,xilingBridgePlan.northEnd[1]),
+    new T.Vector3(xilingBridgePlan.southEnd[0],0,xilingBridgePlan.southEnd[1]),
+  ]);
+  const xilingLen=Math.hypot(
+    xilingBridgePlan.southEnd[0]-xilingBridgePlan.northEnd[0],
+    xilingBridgePlan.southEnd[1]-xilingBridgePlan.northEnd[1],
+  )*metersPerUnit;
+  const xilingBridge=archedBridge(root,xilingPath,.5,meters(8.4),meters(xilingLen+2.4),palette,true,{
+    span:16.8,width:8.4,rise:2.35,deck:meters(1.12),surface:'flagstone',
+  },elevation);
+  xilingBridge.name='西泠桥';
+  roads.push({points:xilingBridgePlan.northApproach,width:meters(8.2),kind:'flagstone',levelAcross:true,squareEnds:true});
+  for (const pts of gushanInnerPaths) {
+    roads.push({points:pts,width:meters(3.2),kind:'flagstone',levelAcross:true});
+  }
+  // Smooth junction aprons joining Su & Bai causeway ends cleanly into Beishan / Nanshan avenues
+  roads.push({points:[modernPaths.su[0],modernPaths.su[1]],width:meters(9.2),kind:'flagstone',levelAcross:true});
+  roads.push({points:[modernPaths.su.at(-2),modernPaths.su.at(-1)],width:meters(9.2),kind:'flagstone',levelAcross:true});
+  roads.push({points:[modernPaths.bai.at(-2),modernPaths.bai.at(-1)],width:meters(9.2),kind:'flagstone',levelAcross:true});
   compoundBuildings(root,elevation,palette,roads,pavedDecks);
   quyuanShore(root,elevation,palette,roads,pavedDecks);
   const gardenTrees = new T.Group();
@@ -1139,18 +1162,22 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
     [-30.85,-20.15,.62,.34],[-30.15,-14.12,.54,.49],[-28.9,-13.06,1.15,.45],[-29.9,-12.25,.9,.46],
     [-26.95,-17.05,.79,.8],[-25.6,-19.37,.61,.67],[-5.45,12.79,.58,.82],[-4.19,10.94,.62,.37]],670);
 
-  const bridge=westLakePoint(30.25022,120.13103);
-  const jade=new T.CatmullRomCurve3([new T.Vector3(bridge[0]-.36,0,bridge[1]+.17),new T.Vector3(bridge[0]+.36,0,bridge[1]-.17)]);
-  archedBridge(root,jade,.5,meters(6),meters(27),palette,true,{span:13,width:6.4,deck:meters(1.18)},elevation);
+  const jadeWest=[-26.0617,-12.6351], jadeEast=[-25.1277,-12.9380];
+  const jadeMid=[(jadeWest[0]+jadeEast[0])*.5,(jadeWest[1]+jadeEast[1])*.5];
+  const jade=new T.CatmullRomCurve3([new T.Vector3(jadeWest[0],0,jadeWest[1]),new T.Vector3(jadeEast[0],0,jadeEast[1])]);
+  const jadeLen=25.4;
+  archedBridge(root,jade,.5,meters(6.4),meters(jadeLen),palette,true,{span:13.2,width:6.4,deck:meters(1.18),rise:2.45,surface:'flagstone'},elevation);
   const jadeDirection=jade.getTangentAt(.5);
-  for (const [side,[x,z]] of [[-1,[-26.0617,-12.6351]],[1,[-25.1277,-12.9380]]]) {
-    const sx=bridge[0]+side*jadeDirection.x*meters(13.35), sz=bridge[1]+side*jadeDirection.z*meters(13.35);
-    const approach=[T.MathUtils.lerp(sx,x,.67),meters(1.18),T.MathUtils.lerp(sz,z,.67)];
-    stoneWalk(root,palette,elevation,[[sx,meters(1.18),sz],approach,[x,elevation(x,z)+meters(.11),z]],
-      {name:'玉带桥 · 桥台踏步',width:6.15,stairs:true,pavedDecks,landings:[false,true]});
+  for (const [side,[x,z]] of [[-1,jadeWest],[1,jadeEast]]) {
+    const sx=jadeMid[0]+side*jadeDirection.x*meters(jadeLen*.5-.45), sz=jadeMid[1]+side*jadeDirection.z*meters(jadeLen*.5-.45);
+    const approach=[T.MathUtils.lerp(sx,x,.55),meters(1.18),T.MathUtils.lerp(sz,z,.55)];
+    stoneWalk(root,palette,elevation,[[sx,meters(1.18),sz],approach,[x,elevation(x,z)+roadGroundOffset,z]],
+      {name:'玉带桥 · 桥台踏步',width:6.3,stairs:true,pavedDecks,landings:[false,true],railGaps:[0]});
     const path=side<0 ? [[-26.15,-12.56],[-26.45,-12.49],[-26.81,-12.37]] : [[-25.00,-12.96],[-24.79,-12.77],[-24.59,-12.56]];
-    roads.push({points:[[x,z],...path],width:meters(3.1),kind:'flagstone',squareEnds:true});
+    roads.push({points:[[x,z],...path],width:meters(3.2),kind:'flagstone',squareEnds:true});
   }
+  buildGushanWest(root,palette,elevation,roads);
+  buildGushanEast(root,palette,elevation,roads);
   buildRoads(root,roads,elevation,modernBankDistance,pavedDecks);
   batchTrees(root,gardenTrees);
   const updateFish=pondFish(root,sitePoint('fish'));
