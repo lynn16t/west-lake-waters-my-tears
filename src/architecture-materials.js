@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { metersPerUnit } from './world.js';
+import { surfaceMaps } from './surface-maps.js';
 
 const finishes = {
   plaster: { repeat: [2.50, 2.10], normal: .48, roughness: 1, wall: true },
@@ -16,21 +17,7 @@ const textures = new Map();
 function loadFinish(finish) {
   if (typeof Image === 'undefined' || typeof globalThis.document?.createElementNS !== 'function') return {};
   if (textures.has(finish)) return textures.get(finish);
-  const loader = new T.TextureLoader();
-  const load = (channel, colorSpace) => {
-    const url = `${import.meta.env?.BASE_URL ?? '/'}assets/textures/${finish}-${channel}.webp`;
-    const map = loader.load(url);
-    map.name = `${finish}-${channel}`;
-    map.colorSpace = colorSpace;
-    map.wrapS = map.wrapT = T.RepeatWrapping;
-    map.anisotropy = 4;
-    return map;
-  };
-  const maps = {
-    map: load('diffuse', T.SRGBColorSpace),
-    normalMap: load('normal', T.NoColorSpace),
-    roughnessMap: load('roughness', T.NoColorSpace),
-  };
+  const maps = surfaceMaps(finish);
   textures.set(finish, maps);
   return maps;
 }

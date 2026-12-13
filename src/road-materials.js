@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { metersPerUnit } from './world.js';
+import { surfaceMaps } from './surface-maps.js';
 
 const surfaces = {
   flagstone: { tile: 2.65, tint: 0xa2a497, shoulder: 0x89866e, feather: .22, curb: .08 },
@@ -11,23 +12,7 @@ const maps = new Map();
 function textures(kind) {
   if (typeof Image === 'undefined' || typeof globalThis.document?.createElementNS !== 'function') return {};
   if (!maps.has(kind)) {
-    const loader = new T.TextureLoader();
-    const load = (channel, colorSpace) => {
-      const url = `${import.meta.env?.BASE_URL ?? '/'}assets/textures/${kind}-${channel}.webp`;
-      const texture = loader.load(url);
-      texture.name = `road-${kind}-${channel}`;
-      texture.colorSpace = colorSpace;
-      texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = 8;
-      texture.generateMipmaps = true;
-      texture.minFilter = T.LinearMipmapLinearFilter;
-      return texture;
-    };
-    maps.set(kind, {
-      map: load('diffuse', T.SRGBColorSpace),
-      normalMap: load('normal', T.NoColorSpace),
-      roughnessMap: load('roughness', T.NoColorSpace),
-    });
+    maps.set(kind, surfaceMaps(kind, { tint: surfaces[kind].tint, anisotropy: 8, prefix: 'road-' }));
   }
   return maps.get(kind);
 }
