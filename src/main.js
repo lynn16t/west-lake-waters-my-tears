@@ -706,6 +706,7 @@ const gameMap = createGameMap({
   getNavigation: () => navigation,
   onSelectSite(id, direct) {
     if (!scene) return;
+    if (scene.lookMode === 'cursor') scene.setLookMode('idle');
     selectGuide('sights');
     scene.goToSite(id, direct);
     if (!direct) scene.resumeRoute();
@@ -713,6 +714,7 @@ const gameMap = createGameMap({
   },
   onSelectChapter(id, direct) {
     if (!scene) return;
+    if (scene.lookMode === 'cursor') scene.setLookMode('idle');
     const idx = chapterIndex(id);
     if (idx < 0) return;
     selected = idx;
@@ -727,12 +729,16 @@ const gameMap = createGameMap({
     scene.container.focus({ preventScroll: true });
   },
   onFlyPoint(x, z, label, routeOnly) {
+    if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
     scene?.flyToPoint(x, z, label, routeOnly);
     scene?.container.focus({ preventScroll: true });
   },
   onOpenChange(open) {
     if (open) releaseForPanel();
-    else silenceGazeUntil = performance.now() + 500;
+    else {
+      if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
+      silenceGazeUntil = performance.now() + 500;
+    }
   },
 });
 
@@ -859,6 +865,7 @@ choose('#navigation-detail').addEventListener('click',event=>{
   if (!action || !scene) return;
   const entry=guideCatalog().find(item=>item.id===guideSelection);
   navigationDialog.close();
+  if (scene.lookMode === 'cursor') scene.setLookMode('idle');
   if (guideMode==='sights') scene.goToSite(entry.id,action==='frame');
   else if (action==='frame') scene.locate(chapters[chapterIndex(entry.id)]);
   else travel(chapterIndex(entry.id));
@@ -890,6 +897,12 @@ choose('#guide').addEventListener('click', () => openNotes('guide'));
 choose('#close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
 dialog.addEventListener('close', () => { silenceGazeUntil = performance.now() + 600; });
+dialog.addEventListener('close', () => {
+  if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
+});
+navigationDialog.addEventListener('close', () => {
+  if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
+});
 target.addEventListener('click', () => scene?.play());
 sideTarget.addEventListener('click',()=>scene?.playSupport());
 sidePlay.addEventListener('click',()=>{
@@ -982,9 +995,14 @@ choose('#lake-map').addEventListener('click',event=>{
   const prefer=mapPins.filter(pin=>pin.mode===guideMode && Math.hypot(x-pin.x,y-pin.y)<11);
   const pins=prefer.length ? prefer : mapPins.filter(pin=>Math.hypot(x-pin.x,y-pin.y)<11);
   const pin=pins.sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y))[0];
-  if (!pin) return;
-  selectGuide(pin.mode);
-  openNavigation(pin.id);
+  if (pin) {
+    selectGuide(pin.mode);
+    openNavigation(pin.id);
+    return;
+  }
+  if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
+  scene?.flyToPoint((x - 217) / mapScale, (y - 164) / mapScale, '小地图选点', false, { preserveEpoch: true });
+  scene?.container.focus({ preventScroll: true });
 });
 const fullscreen = choose('#fullscreen');
 fullscreen.hidden = !document.fullscreenEnabled;

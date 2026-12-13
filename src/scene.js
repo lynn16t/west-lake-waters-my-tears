@@ -17,7 +17,7 @@ import { setInkFloraStyleMix, setInkWind } from './ink-flora.js';
 import { lakesideLawn } from './lawn.js';
 import { vegetation } from './vegetation.js';
 import { wildlife } from './wildlife.js';
-import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightClearance, gazeScore, headingTo, inspectionPoint, isAtFlightBoundary, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
+import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightBounds, flightClearance, gazeScore, headingTo, inspectionPoint, isAtFlightBoundary, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
 
 const lakeThemes = {
   spring: { fog: 0xc9d9ce, near: 0x629e94, far: 0xb4cdca, sky: 0xffebca, bank: 0xa0b18a, air:0xa8c9d4 },
@@ -58,6 +58,10 @@ const sunOffset = new T.Vector3(-.70,.62,.714).normalize();
 const shadowRight = new T.Vector3();
 const shadowUp = new T.Vector3();
 const up = new T.Vector3(0,1,0);
+const clampRoutePoint = (x, z) => [
+  T.MathUtils.clamp(x, flightBounds.west + .5, flightBounds.east - .5),
+  T.MathUtils.clamp(z, flightBounds.north + .5, flightBounds.south - .5),
+];
 
 function atmosphere() {
   const uniforms = { horizon:{value:new T.Color()}, upper:{value:new T.Color()}, drift:{value:0}, glow:{value:0},
@@ -884,6 +888,7 @@ export class LakeScene {
 
   locate(chapter) {
     if (!this.world) return;
+    if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.enter(chapter, true);
   }
 
@@ -903,6 +908,7 @@ export class LakeScene {
   viewLandmark(id) {
     const site = this.world?.sites.get(id);
     if (!site) return false;
+    if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.clearMemory();
     const [x,z] = site.position;
     const [dx,dz] = site.view;
@@ -1051,21 +1057,30 @@ export class LakeScene {
     this.reportNavigation();
   }
 
-  flyToPoint(x, z, label = '地图选点', routeOnly = false) {
+  flyToPoint(x, z, label = '地图选点', routeOnly = false, options = {}) {
     if (!this.world) return;
-    if (!this.modern) this.leave();
+    if (!this.modern && !options.preserveEpoch) this.leave();
     this.clearMemory();
     this.focusedSite = null;
     this.buildCamera = null;
     this.velocity.setScalar(0);
     this.applyLakeLight();
+    const [rx, rz] = clampRoutePoint(x, z);
     if (routeOnly) {
-      this.route = { site: { name: label, position: [x, z] }, point: [x, z] };
+      this.route = { site: { name: label, position: [x, z] }, point: [rx, rz], lookTarget: [x, z], progressAt: this.clock, progressPos: [this.camera.position.x, this.camera.position.z] };
       this.resumeRoute();
+      if (this.lookMode === 'cursor') this.setLookMode('idle');
       this.reportNavigation();
       return;
     }
+    this.arriveAtPoint(rx, rz, [x, z]);
+  }
+
+  arriveAtPoint(x, z, lookTarget = [x, z]) {
     this.stopTravel();
+    this.velocity.setScalar(0);
+    this.buildCamera = null;
+    this.focusedSite = null;
     const ground = this.floor(x, z);
     // Offset slightly toward the lake center (-6, -2) so hillside & bridge spots frame nicely.
     const toLakeX = -6 - x, toLakeZ = -2 - z;
@@ -1077,8 +1092,9 @@ export class LakeScene {
     const clamped = clampFlight(camX, camY, camZ, (px, pz) => this.floor(px, pz));
     this.camera.position.set(...clamped);
     this.clearCameraPosition();
-    this.pointCamera(vectors.origin.set(x, ground + meters(2.5), z));
+    this.pointCamera(vectors.origin.set(lookTarget[0], this.floor(lookTarget[0], lookTarget[1]) + meters(2.5), lookTarget[1]));
     this.updateView();
+    if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.reportNavigation();
   }
 
@@ -1447,9 +1463,25 @@ export class LakeScene {
         const [x,z] = route.point;
         const step = vectors.step.set(x - position.x, 0, z - position.z);
         const length = step.length();
-        if (length < meters(10)) {
-          if (route.site) this.viewLandmark(route.site.id);
-          else this.locate(route.chapter);
+        route.progressAt ??= this.clock;
+        route.progressPos ??= [position.x, position.z];
+        const movement = Math.hypot(position.x - route.progressPos[0], position.z - route.progressPos[1]);
+        if (movement >= meters(.25)) {
+          route.progressAt = this.clock;
+          route.progressPos = [position.x, position.z];
+        }
+        if (length < meters(10) || (this.clock - route.progressAt >= 1.8 && movement < meters(.25))) {
+          let arrived = false;
+          if (route.site?.id && this.world?.sites.has(route.site.id)) arrived = this.viewLandmark(route.site.id);
+          else if (route.chapter) {
+            this.locate(route.chapter);
+            arrived = true;
+          } else {
+            this.arriveAtPoint(route.point[0], route.point[1], route.lookTarget ?? route.site?.position);
+            arrived = true;
+          }
+          if (!arrived) this.stopTravel();
+          else this.route = null;
           return;
         } else {
           const wantedYaw = headingTo(position.x,position.z,x,z);
