@@ -2,6 +2,7 @@ import * as T from 'three';
 import { buildingCollision, keepSceneryPlants } from './building-collision.js';
 import { actorFooting, encounter, preloadPortraits, setPortraitLight } from './figures.js';
 import { chapters, geography } from './history.js';
+import { visiblePeopleAtStage } from './su-campaign.js';
 import { closedRing, historicBankDistance, historicBanks, historicShore, modernBankDistance, modernCoast } from './lake-layout.js';
 import { modernWater } from './modern-survey.js';
 import { modernCompounds } from './modern-plans.js';
@@ -526,7 +527,12 @@ export class LakeScene {
 
   loadWorld(chapter) {
     const modern = chapter.id==='today';
-    const rebuild=this.chapter?.id!==chapter.id;
+    const people = visiblePeopleAtStage(chapters, chapter.id === 'causeway' ? 'W1' : 'W4');
+    const rebuild = this.chapter?.id !== chapter.id;
+    this.visibleChapters = people;
+    for (const story of chapters) {
+      this.residents.get(story.id).root.visible = people.includes(story);
+    }
     if (this.modern!==modern) {
       this.modern=modern;
       this.terrain.setModern(modern);
@@ -659,7 +665,7 @@ export class LakeScene {
       const pad=meters(.56);
       return new T.Box3(new T.Vector3(x-pad,y+meters(.08),z-pad),new T.Vector3(x+pad,y+meters(height+.12),z+pad));
     };
-    const lineUp=this.modern ? [...chapters,...this.localCast] : chapters;
+    const lineUp = this.modern ? [...chapters, ...this.localCast] : this.visibleChapters;
     for (const entry of lineUp) {
       const resident=this.residents.get(entry.id);
       let [x,,z]=entry.position;
@@ -819,7 +825,63 @@ export class LakeScene {
     }
   }
 
-  enter(chapter, frameActor = false) {
+  applyCampaignStage(stage, options = {}) {
+    const { keepCamera = false, progress = null, playAnimation = false, targetPos = null } = options;
+    const causeway = chapters.find(chapter => chapter.id === 'causeway');
+    const position = keepCamera && this.camera.position.clone();
+    const { yaw, pitch } = this;
+    this.route = null;
+    this.cursorMotion = false;
+    this.buildCamera = null;
+    this.siteReturn = null;
+    this.heldSubject = null;
+    this.aimHit = null;
+    this.velocity.setScalar(0);
+    this.campaignStage = stage === 'W4' ? null : stage;
+
+    if (stage === 'W4') {
+      if (this.episode) this.leave();
+      else this.loadWorld(this.present);
+    } else {
+      if (keepCamera && !playAnimation) {
+        this.clearMemory();
+        this.focusedSite = null;
+        this.supportElapsed = null;
+        this.actor?.setPropsVisible(false);
+        this.actor = null;
+        this.inkCalligraphy?.setActivePoem(null);
+        this.loadWorld(causeway);
+        this.episode = causeway;
+        this.handlers.onEpisode(causeway);
+        this.setState('ready');
+      } else {
+        this.enter(causeway, !targetPos, stage);
+      }
+      if (stage === 'W2' && playAnimation) {
+        if (this.lookMode === 'cursor') this.setLookMode('idle');
+        this.play();
+      } else {
+        this.construction = stage === 'W1' ? 0 : stage === 'W3' ? 1 : progress ?? .48;
+        const bridges = stage === 'W2' ? Math.max(0, this.construction - .2) : this.construction;
+        this.world.update(this.construction, bridges);
+        this.refreshBlockers();
+      }
+    }
+    if (position) {
+      this.camera.position.copy(position);
+      this.yaw = yaw;
+      this.pitch = pitch;
+    }
+    if (targetPos) this.arriveAtPoint(...targetPos);
+    else {
+      this.clearCameraPosition();
+      this.updateView();
+      this.reportNavigation();
+    }
+  }
+
+  enter(chapter, frameActor = false, campaignStage = null) {
+    this.campaignStage = campaignStage;
     this.siteReturn=null;
     this.clearMemory();
     this.route = null;
@@ -988,6 +1050,7 @@ export class LakeScene {
 
   leave() {
     if (!this.episode) return;
+    this.campaignStage = null;
     const siteReturn=this.siteReturn;
     this.siteReturn=null;
     this.clearMemory();
@@ -1292,6 +1355,7 @@ export class LakeScene {
   }
 
   play() {
+    if (this.campaignStage && this.campaignStage !== 'W2') return;
     if (!this.actor || this.supportElapsed !== null || !['ready','complete'].includes(this.state)) return;
     const replay = this.state === 'complete';
     this.gazeElapsed = 0;
@@ -1362,10 +1426,11 @@ export class LakeScene {
   }
 
   scanAim(nearby = false, localOnly = false) {
+    if (this.campaignStage) return null;
     const camera = this.camera;
     const candidates = [];
     this.ray.setFromCamera(centerRay,camera);
-    const stories=this.modern ? [...chapters,...this.localCast] : chapters;
+    const stories = this.modern ? [...chapters, ...this.localCast] : this.visibleChapters;
     for (const chapter of stories) {
       if (localOnly && !chapter.site) continue;
       const resident = this.residents.get(chapter.id);
@@ -1390,6 +1455,7 @@ export class LakeScene {
   }
 
   interact(nearby = false, hit = null) {
+    if (this.campaignStage) return;
     if (!this.canInteract()) return;
     hit ??= this.scanAim(nearby);
     if (!hit) return;
@@ -1570,7 +1636,7 @@ export class LakeScene {
   }
 
   peopleGuides() {
-    return chapters.map(chapter=>{
+    return (this.visibleChapters ?? chapters).map(chapter=>{
       const {x,y,z}=this.residents.get(chapter.id).mark;
       return {id:chapter.id,x,y,z,chapter};
     });
@@ -1643,13 +1709,13 @@ export class LakeScene {
     const sightNearby=this.guideSights.filter(target=>Math.hypot(target.x-x,target.z-z)<meters(92))
       .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0]?.site;
     this.handlers.onNavigation({
-      x, z, yaw: this.yaw, destination,people:this.guidePeople,
+      x, z, yaw: this.yaw, pitch: this.pitch, destination, people: this.guidePeople,
       site:this.focusedSite,
       returnSite:this.siteReturn?.id,
       scenicContext:this.modern ? this.focusedSite??sightNearby : null,
       construction:this.construction,
       region: nearest.distance < 18 ? nearest.region.title : '外西湖',
-      nearby: chapters.filter(chapter=>distanceTo(x,z,chapter)<=arrivalRadius+meters(5)),
+      nearby: this.visibleChapters.filter(chapter=>distanceTo(x,z,chapter)<=arrivalRadius+meters(5)),
       heading: compassName(this.yaw),
       height: Math.round(this.camera.position.y * metersPerUnit),
       clearance: Math.round((this.camera.position.y - this.floor(x,z)) * metersPerUnit),
@@ -1719,7 +1785,8 @@ export class LakeScene {
     }
 
     if (!this.actor) return;
-    const mainMark = this.guideMode==='people' && this.actor.hittable() ? this.markProjection(this.actor) : null;
+    const mainMark = !this.campaignStage && this.guideMode === 'people' && this.actor.hittable()
+      ? this.markProjection(this.actor) : null;
     const side = this.actor.support;
     const sideMark = this.guideMode==='people' && side?.hittable() && side.gaze.distanceTo(this.camera.position)<meters(34) ? this.markProjection(side) : null;
     if (this.clock - this.sightAt >= .10) {

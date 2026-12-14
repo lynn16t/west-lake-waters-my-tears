@@ -2,8 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector2, Vector3 } from 'three';
 import { LakeScene } from '../src/scene.js';
-import { queryMapFeatures, suSixBridges } from '../src/su-campaign-data.js';
-import { flightBounds, meters } from '../src/world.js';
+import { flightBounds, historicSuBridgeFractions, meters, widths } from '../src/world.js';
+import { roadAlignment } from '../src/roads.js';
+import {
+  buildQueryableFeatures, queryMapFeatures, suBridgesAtStage, suFolkInterviews, suSixBridges, suSurveyPoints,
+} from '../src/su-campaign-data.js';
+import {
+  awakenToModern, checkBridgeGap, collectFolkInterview, completeConstructionAndWillow,
+  createInitialCampaignState, deliverEngineeringPlan, deserializeCampaignState, finishConstruction,
+  measureDepthSpot, recordCampaignFeature, serializeCampaignState, visiblePeopleAtStage,
+} from '../src/su-campaign.js';
+import { chapters, geography, landmarksAt } from '../src/history.js';
+import { modernSites } from '../src/modern-sites.js';
+import { namedBridges } from '../src/westlake-trails.js';
 
 function sceneStub({ x = 0, z = 0, clock = 0, route = null } = {}) {
   const scene = Object.create(LakeScene.prototype);
@@ -77,4 +88,182 @@ test('苏堤六桥按南至北排序并支持分期、类别与关键词筛选',
   assert.deepEqual(queryMapFeatures(suSixBridges, { keyword: '压堤桥' }).map(bridge => bridge.id), ['bridge-压堤桥']);
   assert.deepEqual(queryMapFeatures(suSixBridges, { keyword: '不存在的桥' }), []);
   assert.deepEqual(queryMapFeatures(suSixBridges, { worldStage: 'W1' }), []);
+});
+
+test('拟建留口和宋代桥位对齐三维桥心，今景沿用实测坐标', () => {
+  const path = roadAlignment(geography.su, widths.su);
+  for (const worldStage of ['W1', 'W2', 'W3', 'W4']) {
+    const features = buildQueryableFeatures({ worldStage, namedBridges });
+    const category = ['W1', 'W2'].includes(worldStage) ? '拟建留口' : '桥梁';
+    const bridges = queryMapFeatures(features, { worldStage, belong: '苏堤', category });
+    assert.equal(bridges.length, 6);
+    for (const [index, bridge] of bridges.entries()) {
+      const { name } = suSixBridges[index];
+      assert.ok(bridge.name.startsWith(name));
+      if (worldStage === 'W4') {
+        assert.deepEqual(bridge.pos, namedBridges.find(item => item.name === name).pos);
+      } else {
+        const { x, z } = path.getPointAt(historicSuBridgeFractions.at(-1 - index));
+        assert.ok(Math.hypot(bridge.pos[0] - x, bridge.pos[1] - z) < meters(.3), name);
+      }
+    }
+  }
+});
+
+test('buildQueryableFeatures 按世界分期组织桥梁、测深和民情要素', () => {
+  for (const worldStage of ['W3', 'W4']) {
+    const features = buildQueryableFeatures({ worldStage, modernSites, chapters, namedBridges });
+    assert.equal(queryMapFeatures(features, { category: '桥梁', belong: '苏堤', worldStage }).length, 6);
+    assert.deepEqual(queryMapFeatures(features, { category: '桥梁', belong: '苏堤', keyword: '压堤桥', worldStage }).map(item => item.id), ['bridge-压堤桥']);
+    assert.equal(queryMapFeatures(features, { category: '桥梁', belong: '苏堤', keyword: '不存在的桥', worldStage }).length, 0);
+    assert.equal(queryMapFeatures(features, { category: '测深点', worldStage }).length, 2);
+    assert.equal(queryMapFeatures(features, { category: '民情点', worldStage }).length, 5);
+  }
+  const before = buildQueryableFeatures({ worldStage: 'W1', modernSites, chapters, namedBridges });
+  assert.equal(queryMapFeatures(before, { category: '桥梁', belong: '苏堤', worldStage: 'W1' }).length, 0);
+});
+
+test('苏堤主线状态机完成调查、勘线、施工、植柳与梦醒闭环', () => {
+  let state = createInitialCampaignState();
+  let measured = measureDepthSpot(state, suSurveyPoints[0].id, '模拟读数', '2026-12-13T00:00:00Z');
+  assert.equal(measured.measuredCount, 1);
+  assert.equal(measured.complete, false);
+  measured = measureDepthSpot(measured.state, suSurveyPoints[0].id, '重测', '2026-12-13T00:01:00Z');
+  assert.equal(measured.measuredCount, 1);
+  assert.equal(measured.state.measurements[suSurveyPoints[0].id].reading, '重测');
+  state = measureDepthSpot(measured.state, suSurveyPoints[1].id).state;
+  assert.equal(state.node, 'M2');
+  for (const folk of [...suFolkInterviews].reverse()) state = collectFolkInterview(state, folk.id).state;
+  assert.equal(Object.keys(state.interviews).length, 5);
+  for (const bridge of suSixBridges) state = checkBridgeGap(state, bridge.id).state;
+  state = deliverEngineeringPlan(state);
+  assert.equal(state.worldStage, 'W2');
+  assert.throws(() => completeConstructionAndWillow(state), /六桥合拢/);
+  state = finishConstruction(state);
+  assert.equal(state.node, 'M5');
+  assert.equal(state.willowPlanted, false);
+  const spot = { x: 1, z: 2, yaw: 3, pitch: -.1 };
+  state = completeConstructionAndWillow(state, spot);
+  assert.equal(state.worldStage, 'W3');
+  assert.equal(state.bridgeCrossed, true);
+  state = awakenToModern(state);
+  assert.equal(state.worldStage, 'W4');
+  assert.equal(state.awakened, true);
+  assert.deepEqual(state.willowSpot, spot);
+  assert.deepEqual(deserializeCampaignState(serializeCampaignState(state)), state);
+});
+
+test('白堤与孤山的景点、桥名归属准确', () => {
+  const features = buildQueryableFeatures({ modernSites, chapters, namedBridges });
+  const names = belong => queryMapFeatures(features, { belong }).map(item => item.name).sort();
+  assert.deepEqual(names('白堤'), ['断桥', '锦带桥', '断桥残雪'].sort());
+  assert.deepEqual(names('孤山'), ['西泠桥', '平湖秋月', '孤山 · 文澜阁'].sort());
+  assert.ok(names('苏堤').includes('苏堤春晓'));
+});
+
+test('北宋分期排除后世人物并保留约年记录，今景恢复全部人物', () => {
+  for (const stage of ['W1', 'W2', 'W3']) {
+    assert.deepEqual(visiblePeopleAtStage(chapters, stage).map(item => item.id),
+      ['wells', 'spring', 'relic', 'plum', 'causeway']);
+  }
+  assert.deepEqual(visiblePeopleAtStage(chapters, 'W4'), chapters);
+});
+
+test('越级记录返回失败，六处留口必须逐一核验，重测不回退', () => {
+  let state = createInitialCampaignState();
+  const failure = recordCampaignFeature(state, suFolkInterviews[0]);
+  assert.equal(failure.ok, false);
+  assert.match(failure.message, /请先完成两处测深/);
+  assert.deepEqual(state, createInitialCampaignState());
+  for (const feature of [...suSurveyPoints, ...suFolkInterviews]) {
+    state = recordCampaignFeature(state, feature).state;
+  }
+  for (const worldStage of ['W1', 'W2']) {
+    const features = buildQueryableFeatures({ worldStage, modernSites, chapters, namedBridges });
+    const filters = { worldStage, belong: '苏堤' };
+    assert.equal(queryMapFeatures(features, { ...filters, category: '桥梁' }).length, 0);
+    const gaps = queryMapFeatures(features, { ...filters, category: '拟建留口' });
+    assert.equal(gaps.length, 6);
+    if (worldStage !== 'W1') continue;
+    for (const gap of gaps) {
+      assert.throws(() => deliverEngineeringPlan(state), /六处/);
+      const result = recordCampaignFeature(state, gap);
+      assert.equal(result.ok, true);
+      state = recordCampaignFeature(result.state, gap).state;
+    }
+  }
+  state = measureDepthSpot(state, suSurveyPoints[0].id).state;
+  assert.equal(state.node, 'M4');
+  assert.equal(state.checkedGapIds.length, 6);
+  assert.equal(deliverEngineeringPlan(state).worldStage, 'W2');
+});
+
+function campaignScene() {
+  const scene = sceneStub({ x: -20.1, z: -2.37 });
+  delete scene.floor;
+  Object.assign(scene, {
+    present: chapters.at(-1),
+    yaw: 1.4,
+    pitch: -.3,
+    terrainHeight: () => 0,
+    loadWorld(chapter) {
+      this.chapter = chapter;
+      this.world.state = landmarksAt(chapter.id);
+    },
+    enter(chapter, frameActor) {
+      this.episode = chapter;
+      this.loadWorld(chapter);
+      this.framed = frameActor;
+    },
+    leave() {
+      this.episode = null;
+      this.loadWorld(this.present);
+      this.camera.position.setScalar(0);
+      this.yaw = this.pitch = 0;
+    },
+    refreshBlockers() {},
+    play() { this.played = true; },
+    setState(state) { this.state = state; },
+  });
+  scene.handlers.onEpisode = () => {};
+  scene.world.update = (...values) => { scene.progress = values; };
+  return scene;
+}
+
+test('三维分期控制堤面通行、施工进度和压堤桥取景', () => {
+  const scene = campaignScene();
+  const point = geography.su[4];
+  scene.applyCampaignStage('W1');
+  assert.equal(scene.construction, 0);
+  assert.deepEqual(scene.progress, [0, 0]);
+  assert.equal(scene.floor(...point), 0);
+  scene.applyCampaignStage('W2');
+  assert.deepEqual(scene.progress, [.48, .48 - .2]);
+  scene.applyCampaignStage('W2', { playAnimation: true });
+  assert.equal(scene.played, true);
+  const targetPos = suBridgesAtStage('W3').find(bridge => bridge.name === '压堤桥').pos;
+  let target;
+  scene.pointCamera = point => { target = point.clone(); };
+  scene.applyCampaignStage('W3', { targetPos });
+  assert.deepEqual([target.x, target.z], targetPos);
+  assert.equal(scene.framed, false);
+  assert.equal(scene.construction, 1);
+  assert.deepEqual(scene.progress, [1, 1]);
+  assert.ok(scene.floor(...point) > 0);
+});
+
+test('原位回看 W1、W3 后恢复今景镜头，导航回调不写主线存档', () => {
+  const scene = campaignScene();
+  const state = createInitialCampaignState();
+  const saved = serializeCampaignState(state);
+  const position = scene.camera.position.clone();
+  scene.handlers.getCampaignState = () => state;
+  for (const stage of ['W1', 'W3', 'W4']) {
+    scene.applyCampaignStage(stage, { keepCamera: true });
+    assert.deepEqual(scene.camera.position, position);
+    assert.equal(scene.yaw, 1.4);
+    assert.equal(scene.pitch, -.3);
+    assert.equal(serializeCampaignState(state), saved);
+  }
+  assert.equal(scene.chapter.id, 'today');
 });

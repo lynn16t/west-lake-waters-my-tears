@@ -506,7 +506,9 @@ nav { display: flex; align-items: center; gap: 25px; }
 .game-map-layers {
   position: absolute;
   top: 12px;
-  right: 12px;
+  right: 14px;
+  max-height: calc(50% - 36px);
+  overflow: auto;
   display: grid;
   gap: 5px;
   padding: 9px 11px;
@@ -534,8 +536,8 @@ nav { display: flex; align-items: center; gap: 25px; }
 .game-map-layers input { accent-color: #35645a; }
 .game-map-compass {
   position: absolute;
-  top: 14px;
-  left: 16px;
+  top: 12px;
+  left: 14px;
   display: grid;
   justify-items: center;
   gap: 2px;
@@ -555,7 +557,10 @@ nav { display: flex; align-items: center; gap: 25px; }
 }
 .game-map-readout {
   position: absolute;
-  right: 12px;
+  right: 14px;
+  max-width: 256px;
+  white-space: nowrap;
+  overflow: hidden;
   bottom: 12px;
   display: flex;
   align-items: center;
@@ -572,9 +577,12 @@ nav { display: flex; align-items: center; gap: 25px; }
 .gm-scale b { font-weight: 600; color: #2b453c; }
 .game-map-card {
   position: absolute;
-  left: 14px;
+  left: 50%;
+  transform: translateX(-50%);
   bottom: 14px;
-  width: min(320px, calc(100% - 28px));
+  width: min(390px, calc(100% - 564px));
+  max-height: calc(100% - 28px);
+  overflow: auto;
   padding: 13px 15px 14px;
   background: #faf5e8f7;
   border: 1px solid #968c74;
@@ -599,7 +607,51 @@ nav { display: flex; align-items: center; gap: 25px; }
 .gm-card-kicker { margin: 0 20px 4px 0; font-size: .7rem; color: #6c5b47; letter-spacing: .04em; }
 .game-map-card h3 { margin: 0 0 6px; font: 700 1.02rem/1.25 var(--serif); color: #243e37; }
 .gm-card-note { margin: 0 0 11px; font-size: .78rem; line-height: 1.55; color: #474137; }
-.gm-card-buttons { display: flex; gap: 8px; }
+.gm-card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gm-record {
+  background: #8d4231;
+  border: 1px solid #713324;
+  color: #fff9ed;
+}
+#gm-feedback {
+  color: #235f4f;
+  font: 600 .8rem/1.5 var(--sans);
+}
+#gm-feedback[data-error="true"] {
+  color: #9c3525;
+}
+#gm-feedback:empty {
+  display: none;
+}
+#gm-cursor-info {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 780px) {
+  .game-map-header {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+  .game-map-title p {
+    display: none;
+  }
+  .game-map-card {
+    width: min(390px, calc(100% - 28px));
+    max-height: 50%;
+  }
+  .game-map-stage:has(#gm-card:not([hidden])) :is(.game-map-readout, .gm-legend, .game-map-layers),
+  .game-map-stage:has(.gm-query[open]) :is(.game-map-readout, .gm-legend, .game-map-layers, #gm-card) {
+    display: none;
+  }
+  .game-map-stage:has(#gm-card:not([hidden])) .gm-query:not([open]) {
+    top: 12px;
+    left: 58px;
+  }
+}
 .gm-card-buttons button {
   flex: 1;
   padding: 7px 10px;

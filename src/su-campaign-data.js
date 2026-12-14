@@ -1,13 +1,20 @@
-const bridgeCredibility = '今景实测位置参照，宋代桥位另作考证';
+import { geography } from './history.js';
+import { namedBridges as surveyedBridges } from './westlake-trails.js';
+import { historicSuBridgeFractions, pathPrefix } from './world.js';
 
-export const suSixBridges = [
-  { id: 'bridge-映波桥', name: '映波桥', belong: '苏堤', category: '桥梁', order: 1, pos: [-7.71, 33.91], visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: bridgeCredibility },
-  { id: 'bridge-锁澜桥', name: '锁澜桥', belong: '苏堤', category: '桥梁', order: 2, pos: [-13.12, 23.19], visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: bridgeCredibility },
-  { id: 'bridge-望山桥', name: '望山桥', belong: '苏堤', category: '桥梁', order: 3, pos: [-16.73, 11.09], visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: bridgeCredibility },
-  { id: 'bridge-压堤桥', name: '压堤桥', belong: '苏堤', category: '桥梁', order: 4, pos: [-20.10, -2.37], visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: bridgeCredibility },
-  { id: 'bridge-东浦桥', name: '东浦桥', belong: '苏堤', category: '桥梁', order: 5, pos: [-23.45, -13.82], visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: bridgeCredibility },
-  { id: 'bridge-跨虹桥', name: '跨虹桥', belong: '苏堤', category: '桥梁', order: 6, pos: [-24.95, -19.68], visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: bridgeCredibility },
-];
+const bridgeNames = ['映波桥', '锁澜桥', '望山桥', '压堤桥', '东浦桥', '跨虹桥'];
+export const suSixBridges = bridgeNames.map((name, index) => ({
+  id: 'bridge-' + name, name, belong: '苏堤', category: '桥梁', order: index + 1,
+  pos: surveyedBridges.find(bridge => bridge.name === name).pos,
+  visibleWorlds: ['W3', 'W4'], source: 'HIS-105', credibility: '今景实测位置参照',
+}));
+
+const historicBridges = suSixBridges.map(bridge => ({
+  ...bridge,
+  pos: pathPrefix(geography.su, historicSuBridgeFractions.at(-bridge.order)).at(-1)
+    .map(value => Number(value.toFixed(2))),
+  visibleWorlds: ['W3'], source: 'HIS-103', credibility: '按历史场景堤线示意，宋代桥位待考',
+}));
 
 export const suSurveyPoints = [
   { id: 'SURVEY-WEED', name: '草边浅水测点', belong: '苏堤', category: '测深点', pos: [-27.8, -22.2], simulated: true, simulatedDepthLabel: '浅水淤积（教学模拟相对值：约三尺余，草根裹泥）', source: 'HIS-101', credibility: '教学模拟演绎值，非北宋实测米数' },
@@ -43,6 +50,65 @@ export const worldStages = [
   { id: 'W3', name: '北宋治湖之后', description: '苏堤与六桥形成后的历史场景。' },
   { id: 'W4', name: '今景参照', description: '以今景位置辅助理解历史空间。' },
 ];
+
+function featureBelong(name) {
+  if (['断桥', '锦带桥', '断桥残雪'].includes(name)) return '白堤';
+  if (['西泠桥', '平湖秋月', '孤山 · 文澜阁'].includes(name)) return '孤山';
+  if (name === '苏堤春晓') return '苏堤';
+  return '沿岸';
+}
+
+export const suGaps = historicBridges.map(bridge => ({
+  ...bridge,
+  id: 'gap-' + bridge.id,
+  name: bridge.name + '拟建留口',
+  category: '拟建留口',
+  visibleWorlds: ['W1', 'W2'],
+  note: '拟建桥孔保留水路，此处尚未成桥。' + bridge.credibility,
+}));
+
+export function suBridgesAtStage(worldStage) {
+  if (worldStage === 'W1' || worldStage === 'W2') return suGaps;
+  return worldStage === 'W3' ? historicBridges : suSixBridges;
+}
+
+export function buildQueryableFeatures({ worldStage = 'W4', modernSites = [], chapters = [], namedBridges = [] } = {}) {
+  const bridges = namedBridges
+    .filter(bridge => !suSixBridges.some(item => item.name === bridge.name))
+    .map(bridge => ({
+      ...bridge,
+      id: bridge.id ?? 'bridge-' + bridge.name,
+      category: '桥梁',
+      belong: featureBelong(bridge.name),
+      pos: bridge.pos ?? bridge.position,
+      visibleWorlds: bridge.visibleWorlds ?? ['W4'],
+      source: bridge.source ?? 'OSM',
+      credibility: bridge.credibility ?? '今景实测',
+    }));
+  const sites = modernSites.map(site => ({
+    ...site,
+    title: site.name,
+    category: '十景名胜',
+    belong: featureBelong(site.name),
+    pos: site.position.slice(0, 2),
+    visibleWorlds: ['W4'],
+    source: 'OSM',
+    credibility: '今景实测',
+  }));
+  const people = chapters.filter(chapter => chapter.id !== 'today').map(chapter => ({
+    ...chapter,
+    title: chapter.person,
+    category: '历史人物',
+    belong: '沿岸',
+    pos: [chapter.position[0], chapter.position[2]],
+    visibleWorlds: Number(String(chapter.date).match(/\d{3,4}/)?.[0]) <= 1127
+      ? ['W1', 'W2', 'W3', 'W4'] : ['W4'],
+    source: chapter.credit ?? chapter.era,
+    credibility: chapter.staging ?? '历史人物与场景按章节呈现',
+  }));
+  const features = [...suBridgesAtStage(worldStage), ...bridges, ...suSurveyPoints, ...suFolkInterviews, ...sites, ...people];
+  return features.filter(feature => !feature.visibleWorlds || feature.visibleWorlds.includes(worldStage));
+}
 
 export function queryMapFeatures(features, { category = '全部', belong = '全部', keyword = '', worldStage = 'W4' } = {}) {
   const query = keyword.trim().toLocaleLowerCase();

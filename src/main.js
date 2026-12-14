@@ -10,6 +10,12 @@ import { baochuSite,towerSite, modernSites, visibleSitesAt } from './modern-site
 import { amapFishPark, amapLeifeng, fieldPhotos, scenicGuests, scenicGuestsBySite, scenicStories } from './scenic-stories.js';
 import { LakeScene } from './scene.js';
 import { distanceTo, headingTo, meters, metersPerUnit, pathPrefix, wrapHeading } from './world.js';
+import {
+  awakenToModern, checkBridgeGap, collectFolkInterview, completeConstructionAndWillow,
+  createInitialCampaignState, deliverEngineeringPlan, finishConstruction, loadCampaignState,
+  measureDepthSpot, recordCampaignFeature, saveCampaignState,
+} from './su-campaign.js';
+import { suBridgesAtStage, suSixBridges, suSurveyPoints, suFolkInterviews } from './su-campaign-data.js';
 
 const icons = {
   tools: '<path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
@@ -39,6 +45,11 @@ const chapterIndex = id => chapters.findIndex(chapter => chapter.id === id);
 const hashId = () => location.hash.slice(1);
 let selected = Math.max(0, chapterIndex(chapterIndex(hashId()) >= 0 ? hashId() : defaultChapter));
 const startIndex = selected;
+let campaignState = loadCampaignState();
+let previewStage = null;
+let switchingStage = false;
+const bridgePos = suBridgesAtStage('W3').find(bridge => bridge.name === '压堤桥').pos;
+const modernBridgePos = suSixBridges.find(bridge => bridge.name === '压堤桥').pos;
 let scene;
 let episode = null;
 let navigation;
@@ -76,10 +87,38 @@ app.innerHTML = `
     <section class="theater" data-look="idle" data-minimap="true" aria-label="西湖第一人称三维场景">
       <div class="scene" id="scene" tabindex="0" aria-label="点击接管鼠标，WASD 飞行，空格上升，C 下降"></div>
       <div class="lens" aria-hidden="true"></div>
+      <nav id="compare-bar" aria-label="同地古今对照" hidden>
+        <strong>同地古今对照</strong>
+        <button type="button" data-compare="W1">筑堤前 W1</button>
+        <button type="button" data-compare="W3">堤成后 W3</button>
+        <button type="button" data-compare="W4" aria-pressed="true">回到今景 W4</button>
+        <button type="button" data-compare="lock">锁定压堤桥对照</button>
+      </nav>
+      <dialog id="folk-dialog" aria-labelledby="folk-title">
+        <header>
+          <h2 id="folk-title">问水于民 · 湖畔访谈录</h2>
+          <button type="button" data-folk-close>合卷</button>
+        </header>
+        <div id="folk-missing"></div>
+        <div id="folk-pages"></div>
+        <button type="button" id="folk-report">回报苏轼 · 呈交勘察图</button>
+      </dialog>
+      <dialog id="awakening-overlay" aria-label="梦醒今景">
+        <strong>江月何年初照人</strong>
+        <p>人生代代无穷已，江月年年望相似</p>
+        <button type="button">点击或按 Esc 跳过</button>
+      </dialog>
       <aside class="task-rail" aria-label="任务与临时事件" hidden>
         <section class="task-line">
           <div class="task-heading"><span id="task-kind">主线任务</span><i></i><small id="task-distance"></small></div>
-          <button type="button" id="play"><strong id="task-title">一堤初筑</strong><span>前往北岸，拜见苏轼</span></button>
+          <div id="campaign-task">
+            <strong id="task-title"></strong>
+            <p id="task-goal"></p>
+            <button type="button" hidden></button>
+            <button type="button" hidden></button>
+            <small id="task-message" role="status"></small>
+          </div>
+          <button type="button" id="play" hidden><span></span></button>
           <div class="route-status" id="route-status" hidden><span class="route-arrow">${icon('compass')}</span><span><strong></strong><small></small></span><button type="button" id="cancel-route" aria-label="停止导航">${icon('close')}</button></div>
         </section>
         <section class="event-line">
@@ -140,6 +179,19 @@ app.innerHTML = `
             <button id="sound-toggle" type="button" aria-label="声景" aria-pressed="true">${icon('sound')}<span>声景</span></button>
             <input id="sound-volume" type="range" min="0" max="100" aria-label="声景音量">
           </div>
+          <section class="campaign-controls" aria-label="课程演示直达档">
+            <strong>课程演示直达档</strong>
+            <small id="campaign-status"></small>
+            <div>
+              <button type="button" data-campaign="new">新开主线</button>
+              <button type="button" data-campaign="continue">继续主线</button>
+              <button type="button" data-campaign="reset">重置进度</button>
+              <button type="button" data-campaign="preset-W1">北岸受命 W1</button>
+              <button type="button" data-campaign="preset-preplan">交图前 W1</button>
+              <button type="button" data-campaign="preset-W3">堤成验收 W3</button>
+              <button type="button" data-campaign="preset-W4">梦醒今景 W4</button>
+            </div>
+          </section>
           <label class="dev-check"><input type="checkbox" id="all-pages">全解锁图鉴</label>
         </div>
       </div>
@@ -228,6 +280,11 @@ const play = choose('#play');
 const chapterButtons = Array.from(document.querySelectorAll('.timeline-item'));
 const dialog = choose('#notes');
 const navigationDialog=choose('#navigation-dialog');
+const folkDialog = choose('#folk-dialog');
+const awakening = choose('#awakening-overlay');
+const compareBar = choose('#compare-bar');
+const taskButtons = choose('#campaign-task').querySelectorAll('button');
+const campaignModalOpen = () => folkDialog.open || awakening.open;
 const actorName = target.querySelector('.target-name');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const worldMarkers = new Map(Array.from(document.querySelectorAll('.world-mark'),button=>[button.dataset.destination,button]));
@@ -284,6 +341,7 @@ function renderChapter() {
 
 function travel(index) {
   if (index < 0 || index >= chapters.length) return;
+  if (scene?.campaignStage) return;
   selected = index;
   selectGuide(chapters[index].id==='today'?'sights':'people');
   renderChapter();
@@ -297,12 +355,16 @@ function travel(index) {
 
 function changeEpisode(chapter) {
   episode = chapter;
+  if (!switchingStage) {
+    previewStage = null;
+    gameMap.setWorldStage(chapter === mainStory ? 'W1' : 'W4');
+  }
   if (chapter) {
     selected = chapterIndex(chapter.id);
-    journal.visit(chapter.id);
+    if (!previewStage) journal.visit(chapter.id);
   }
   const hash = chapter ? `#${chapter.id}` : location.pathname + location.search;
-  history.replaceState(null, '', hash);
+  if (!previewStage) history.replaceState(null, '', hash);
   silenceGazeUntil = performance.now() + 750;
   backdrop?.cancel();
   if (!reduced) backdrop = choose('.ink-transition').animate([{ opacity: .8 }, { opacity: 0 }], { duration: 770, easing: 'ease-out' });
@@ -324,7 +386,7 @@ function performanceState(state, progress = 0, phase = '') {
   const active = state === 'playing' || state === 'support';
   theater.dataset.playback = state;
   choose('#encounter').style.setProperty('--progress', progress);
-  sidePlay.hidden = active || !episode || !supportStories[episode.id];
+  sidePlay.hidden = active || Boolean(previewStage) || !episode || !supportStories[episode.id];
   updateTask();
   caption.hidden = !active;
   const line = active ? phase || episode?.caption || '' : '';
@@ -333,29 +395,67 @@ function performanceState(state, progress = 0, phase = '') {
   if (active || state === 'roam') sideTarget.hidden = true;
 }
 
+function nearestSurvey() {
+  const distance = spot => Math.hypot(navigation.x - spot.pos[0], navigation.z - spot.pos[1]);
+  return suSurveyPoints.filter(spot => !campaignState.measurements[spot.id])
+    .sort((first, second) => distance(first) - distance(second))[0];
+}
+
 function updateTask() {
   const route = navigation?.destination;
-  const local = Boolean(episode && episode !== present);
-  const subject = local ? episode : mainStory;
-  const done = visited.has(subject.id);
-  const active = ['playing','support'].includes(theater.dataset.playback);
-  const isMain = subject === mainStory;
-  const set = (selector, text) => {
-    const el = choose(selector);
-    if (el.textContent !== text) el.textContent = text;
+  const active = ['playing', 'support'].includes(theater.dataset.playback);
+  const local = episode && episode !== present && !scene?.campaignStage;
+  const free = !episode || episode === present;
+  const set = (selector, value) => {
+    const element = choose(selector);
+    if (element.textContent !== value) element.textContent = value;
   };
-  set('#task-kind', route ? '正在引路' : isMain ? '主线任务' : '当前故事');
-  set('#task-title', subject.title);
-  set('#play span', local ? (done ? '重看展演' : '观看' + subject.person + '的故事')
-    : done ? '重访苏堤北岸' : '前往北岸，拜见苏轼');
+  const { node, measurements, interviews, checkedGapIds, awakened, constructionDone } = campaignState;
+  const tasks = {
+    P0: ['北岸受命', '拜见苏轼，领图勘察西湖。', ['start', '飞赴北岸受命 · 领勘察图']],
+    M1: ['湖何以病', '测深 ' + Object.keys(measurements).length + '/2 · 教学模拟相对值',
+      ['nearest', '前往最近测点'], ['measure', '现场下杆测深']],
+    M2: ['问水于民', '民情 ' + Object.keys(interviews).length + '/5 · 走访湖畔五户人家。',
+      ['folk', '打开民情调查卡']],
+    M3: ['西湖不可废', '留口 0/6 · 向苏轼呈图，逐一核验桥孔。'],
+    M4: ['开湖有方', '留口 ' + checkedGapIds.length + '/6 · 留出水道供舟船往来。'],
+    M5: ['一堤初筑', constructionDone ? '六桥已通，可巡桥验收。' : '待六桥合拢后巡桥。',
+      ['replay', '重看筑堤与六桥合拢'], ['willow', '过压堤桥并植柳告别']],
+    M6: ['千年一瞬', awakened ? '使用顶部对照栏，原地回看筑堤前后。' : '柳已栽下，回到今景看同一片湖水。'],
+  };
+  const [title, goal, ...actions] = tasks[node];
+  if (node === 'M3' || node === 'M4') {
+    actions.push(['plan', '打开《西湖治湖勘察图》呈图与核验六处留口'], ['deliver', '交付工程图（开工筑堤）']);
+  }
+  if (node === 'M6' && !awakened) actions.push(['awaken', '梦醒今景（同地对照）']);
+  const resume = free && node !== 'P0' && !awakened;
+  if (resume) actions.splice(0, actions.length, ['continue', '继续主线']);
+  let distance = '';
+  const spot = node === 'M1' && navigation && nearestSurvey();
+  if (spot) {
+    const length = Math.hypot(navigation.x - spot.pos[0], navigation.z - spot.pos[1]);
+    distance = '距测点 ' + Math.round(length * metersPerUnit) + ' 米';
+  }
+  set('#task-kind', local ? '当前故事' : '苏堤主线 · ' + node);
+  set('#task-title', title);
+  set('#task-goal', goal);
+  set('#task-distance', local ? '' : distance);
+  taskButtons.forEach((button, index) => {
+    const action = actions[index];
+    button.hidden = !action;
+    if (!action) return;
+    if (button.dataset.campaign !== action[0]) button.dataset.campaign = action[0];
+    if (button.textContent !== action[1]) button.textContent = action[1];
+    button.disabled = action[0] === 'willow' && !constructionDone;
+  });
+  choose('#campaign-task').hidden = Boolean(local);
+  play.hidden = !local;
+  if (local) set('#play span', episode.title + ' · ' + (visited.has(episode.id) ? '重看展演' : '观看故事'));
   const todayStory = choose('#local-story');
   todayStory.hidden = episode !== present || Boolean(navigation?.scenicContext || route);
   if (!todayStory.hidden) set('#local-story', visited.has(present.id) ? '重看今人同游' : '今人同游 · 观看展演');
-  const m = navigation && distanceTo(navigation.x, navigation.z, subject) * metersPerUnit;
-  set('#task-distance', !navigation || local || route ? '' :
-    m >= 1000 ? (m / 1000).toFixed(1) + ' 公里' : Math.round(m) + ' 米');
-  play.hidden = !scene || active || Boolean(route);
-  choose('.task-rail').hidden = !scene || active;
+  choose('.task-rail').hidden = !scene || active || Boolean(previewStage);
+  compareBar.hidden = !scene || active || !(free || previewStage || node === 'M6');
 }
 
 function renderNavigation(info) {
@@ -377,7 +477,9 @@ function renderNavigation(info) {
   if (!sidePlay.hidden) sidePlay.disabled = !scene?.actor?.support?.hittable();
   if (!scenicPlayback) updateTask();
   const place = info.site ?? info.scenicContext;
-  if (place && (info.site || info.clearance < 30)) journal.visit(place.id,place.name);
+  if (!switchingStage && !previewStage && place && (info.site || info.clearance < 30)) {
+    journal.visit(place.id, place.name);
+  }
   const focus = info.destination;
   routeStatus.hidden = !focus;
   if (focus) {
@@ -469,7 +571,7 @@ function renderStyleMode(mode) {
 
 function guideCatalog() {
   if (guideMode==='sights') return modernSites;
-  return chapters.filter(entry=>entry.id!=='today');
+  return (scene?.visibleChapters ?? chapters).filter(entry => entry.id !== 'today');
 }
 
 function openNavigation(id=null) {
@@ -704,8 +806,10 @@ const gameMap = createGameMap({
   theater,
   getScene: () => scene,
   getNavigation: () => navigation,
+  getCampaignState: () => campaignState,
+  onRecordCampaignFeature,
   onSelectSite(id, direct) {
-    if (!scene) return;
+    if (!scene || scene.campaignStage) return;
     if (scene.lookMode === 'cursor') scene.setLookMode('idle');
     selectGuide('sights');
     scene.goToSite(id, direct);
@@ -713,7 +817,7 @@ const gameMap = createGameMap({
     scene.container.focus({ preventScroll: true });
   },
   onSelectChapter(id, direct) {
-    if (!scene) return;
+    if (!scene || scene.campaignStage) return;
     if (scene.lookMode === 'cursor') scene.setLookMode('idle');
     const idx = chapterIndex(id);
     if (idx < 0) return;
@@ -730,7 +834,7 @@ const gameMap = createGameMap({
   },
   onFlyPoint(x, z, label, routeOnly) {
     if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
-    scene?.flyToPoint(x, z, label, routeOnly);
+    scene?.flyToPoint(x, z, label, routeOnly, { preserveEpoch: Boolean(scene?.campaignStage) });
     scene?.container.focus({ preventScroll: true });
   },
   onOpenChange(open) {
@@ -768,6 +872,7 @@ try {
       try { localStorage.setItem('west-lake-style', mode); } catch {}
     },
     beforeEscape() {
+      if (campaignModalOpen()) return false;
       if (gameMap.isOpen()) {
         gameMap.close();
         return false;
@@ -781,12 +886,17 @@ try {
       performanceState(state, fraction, phase);
       if (state === 'complete' && episode) {
         visited.add(episode.id);
+        if (episode === mainStory && scene.campaignStage === 'W2' && campaignState.node === 'M5') {
+          if (campaignState.worldStage === 'W2') commitCampaign(finishConstruction(campaignState));
+          showCampaignStage('W3', { targetPos: bridgePos });
+        }
         updateTask();
         renderChapter();
       }
     },
-    gazeEnabled: () => !dialog.open && !navigationDialog.open && !gameMap.isOpen() && performance.now() >= silenceGazeUntil,
-    controlsEnabled: () => !dialog.open && !navigationDialog.open && !gameMap.isOpen(),
+    gazeEnabled: () => !campaignModalOpen() && !dialog.open && !navigationDialog.open
+      && !gameMap.isOpen() && !previewStage && performance.now() >= silenceGazeUntil,
+    controlsEnabled: () => !campaignModalOpen() && !dialog.open && !navigationDialog.open && !gameMap.isOpen(),
     reduced,
   });
   if (import.meta.env.DEV) {
@@ -942,6 +1052,229 @@ document.querySelectorAll('[data-move]').forEach(button => {
   }
 });
 
+function renderCampaignStatus() {
+  const { node, worldStage, measurements, interviews, checkedGapIds } = campaignState;
+  choose('#campaign-status').textContent = [
+    node, worldStage, '测深 ' + Object.keys(measurements).length + '/2',
+    '民情 ' + Object.keys(interviews).length + '/5', '留口 ' + checkedGapIds.length + '/6',
+  ].join(' · ');
+}
+
+function commitCampaign(next) {
+  if (previewStage) throw new Error('对照回看期间暂停记录，请先回到今景。');
+  if (!saveCampaignState(next)) throw new Error('无法保存主线进度，请检查浏览器存储权限。');
+  campaignState = next;
+  renderCampaignStatus();
+  updateTask();
+}
+
+function onRecordCampaignFeature(feature) {
+  try {
+    const result = recordCampaignFeature(campaignState, feature);
+    if (!result.ok) return result;
+    if (previewStage || scene?.campaignStage !== 'W1' || campaignState.worldStage !== 'W1') {
+      return { ok: false, message: '请从右侧任务栏进入筑堤前主线，再记录调查。' };
+    }
+    if (campaignState.node === 'P0') return { ok: false, message: '请先在北岸领取勘察图。' };
+    commitCampaign(result.state);
+    return { ok: true, message: result.message };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+}
+
+function showCampaignStage(stage, options = {}) {
+  switchingStage = true;
+  try {
+    scene.applyCampaignStage(stage, options);
+    gameMap.setWorldStage(stage);
+    gameMap.setThematicMode(stage !== 'W4' || Boolean(previewStage));
+    for (const button of compareBar.querySelectorAll('[data-compare]:not([data-compare="lock"])')) {
+      button.setAttribute('aria-pressed', String(button.dataset.compare === stage));
+    }
+    updateTask();
+  } finally {
+    switchingStage = false;
+  }
+}
+
+function cameraSpot() {
+  const { x, z } = scene.camera.position;
+  return { x, z, yaw: scene.yaw, pitch: scene.pitch };
+}
+
+function resumeCampaign() {
+  const { worldStage, willowSpot } = campaignState;
+  showCampaignStage(worldStage, {
+    playAnimation: worldStage === 'W2',
+    targetPos: worldStage === 'W3' && !willowSpot ? bridgePos : null,
+  });
+  if (willowSpot) {
+    const { x, z, yaw, pitch } = willowSpot;
+    scene.camera.position.set(x, scene.floor(x, z) + meters(3), z);
+    scene.yaw = yaw;
+    scene.pitch = pitch ?? 0;
+    scene.clearCameraPosition();
+    scene.updateView();
+    scene.reportNavigation();
+  }
+}
+
+function demoState(action) {
+  let state = createInitialCampaignState();
+  if (!['preset-preplan', 'preset-W3', 'preset-W4'].includes(action)) return state;
+  for (const spot of suSurveyPoints) state = measureDepthSpot(state, spot.id).state;
+  for (const folk of suFolkInterviews) state = collectFolkInterview(state, folk.id).state;
+  for (const bridge of suSixBridges) state = checkBridgeGap(state, bridge.id).state;
+  if (action === 'preset-preplan') return state;
+  return finishConstruction(deliverEngineeringPlan(state));
+}
+
+function openPlan() {
+  gameMap.setWorldStage(campaignState.worldStage);
+  gameMap.setThematicMode(true);
+  gameMap.open();
+}
+
+function renderFolkBook() {
+  const missing = suFolkInterviews.filter(folk => !campaignState.interviews[folk.id]);
+  choose('#folk-missing').innerHTML = missing.length
+    ? '缺项提示 · ' + missing.map(folk =>
+      `<button type="button" data-visit="${folk.id}">${folk.role}</button>`).join('')
+    : '五项民情已齐，可以回报苏轼。';
+  choose('#folk-report').disabled = Boolean(missing.length);
+  choose('#folk-pages').innerHTML = suFolkInterviews.map(folk => {
+    const recorded = campaignState.interviews[folk.id];
+    return `<article>
+      <h3>${folk.role} · ${folk.theme}</h3>
+      <blockquote>「${folk.quote}」</blockquote>
+      <p>《乞开杭州西湖状》 · ${folk.evidenceNote}</p>
+      <small>演绎说明 · ${folk.stagingNote}</small>
+      <button type="button" data-visit="${folk.id}">前往湖畔现场</button>
+      <button type="button" data-record="${folk.id}" ${recorded ? 'disabled' : ''}>
+        ${recorded ? '已记录' : '记录此项民情'}
+      </button>
+    </article>`;
+  }).join('');
+}
+
+folkDialog.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { visit, record } = button.dataset;
+  if (visit) {
+    const folk = suFolkInterviews.find(item => item.id === visit);
+    folkDialog.close();
+    scene.flyToPoint(...folk.targetPos, folk.role, false, { preserveEpoch: true });
+  } else if (record) {
+    const result = onRecordCampaignFeature({ id: record });
+    if (result.ok) renderFolkBook();
+    else choose('#folk-missing').textContent = result.message;
+  } else {
+    folkDialog.close();
+    if (button.id === 'folk-report') {
+      showCampaignStage('W1');
+      openPlan();
+    }
+  }
+});
+
+function resumeFlight() {
+  if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
+  scene?.container.focus({ preventScroll: true });
+}
+
+folkDialog.addEventListener('close', () => {
+  if (!gameMap.isOpen()) resumeFlight();
+});
+
+compareBar.addEventListener('click', event => {
+  const stage = event.target.closest('button')?.dataset.compare;
+  if (!stage) return;
+  if (stage === 'lock') {
+    scene.arriveAtPoint(...(scene.campaignStage ? bridgePos : modernBridgePos));
+    return;
+  }
+  previewStage = stage === 'W4' ? null : stage;
+  showCampaignStage(stage, { keepCamera: true });
+});
+
+let awakeningTimer;
+awakening.addEventListener('click', () => awakening.close());
+awakening.addEventListener('close', () => {
+  clearTimeout(awakeningTimer);
+  resumeFlight();
+});
+
+function awaken() {
+  const next = awakenToModern({ ...campaignState, willowSpot: cameraSpot() });
+  commitCampaign(next);
+  releaseForPanel();
+  awakening.showModal();
+  showCampaignStage('W4', { keepCamera: true });
+  awakeningTimer = setTimeout(() => awakening.close(), 4700);
+}
+
+renderCampaignStatus();
+theater.addEventListener('click', event => {
+  const button = event.target.closest('[data-campaign]');
+  if (!button || !scene?.world) return;
+  const action = button.dataset.campaign;
+  const message = choose('#task-message');
+  message.textContent = '';
+  try {
+    if (button.closest('#dev-panel') || action === 'continue') {
+      showDeveloper(false);
+      previewStage = null;
+      if (action === 'continue') {
+        campaignState = loadCampaignState();
+        renderCampaignStatus();
+      } else {
+        commitCampaign(demoState(action));
+      }
+      resumeCampaign();
+      if (action === 'preset-W4') {
+        commitCampaign(completeConstructionAndWillow(campaignState, cameraSpot()));
+        awaken();
+      }
+    } else if (action === 'start') {
+      commitCampaign({ ...campaignState, node: 'M1' });
+      showCampaignStage('W1');
+    } else if (action === 'nearest' || action === 'measure') {
+      const spot = nearestSurvey();
+      if (!spot) return;
+      if (action === 'nearest') {
+        scene.flyToPoint(...spot.pos, spot.name, false, { preserveEpoch: true });
+      } else {
+        const distance = Math.hypot(navigation.x - spot.pos[0], navigation.z - spot.pos[1]) * metersPerUnit;
+        if (distance > 60 && !confirm('尚未到达' + spot.name + '，确认手动记录教学模拟读数？')) return;
+        message.textContent = onRecordCampaignFeature(spot).message;
+      }
+    } else if (action === 'folk') {
+      releaseForPanel();
+      renderFolkBook();
+      folkDialog.showModal();
+    } else if (action === 'plan') {
+      openPlan();
+    } else if (action === 'deliver') {
+      commitCampaign(deliverEngineeringPlan(campaignState));
+      showCampaignStage('W2', { playAnimation: true });
+    } else if (action === 'replay') {
+      showCampaignStage('W2', { playAnimation: true });
+    } else if (action === 'willow') {
+      if (scene.campaignStage !== 'W3') throw new Error('请等待六桥合拢后再植柳。');
+      if (Math.hypot(scene.camera.position.x - bridgePos[0], scene.camera.position.z - bridgePos[1]) > meters(80)) {
+        scene.arriveAtPoint(...bridgePos);
+      }
+      commitCampaign(completeConstructionAndWillow(campaignState, cameraSpot()));
+      message.textContent = '压堤桥畔，已植柳告别。';
+    } else if (action === 'awaken') {
+      awaken();
+    }
+  } catch (error) {
+    message.textContent = error.message;
+  }
+});
 const devPanel = choose('#dev-panel');
 const devToggle = choose('#dev-toggle');
 function showDeveloper(show) {
@@ -970,6 +1303,7 @@ window.addEventListener('keydown', event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (campaignModalOpen()) return;
   if (event.code === 'KeyM' && !dialog.open && !navigationDialog.open) {
     event.preventDefault();
     gameMap.toggle();

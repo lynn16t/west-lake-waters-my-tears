@@ -11,7 +11,7 @@ import { bridgeCenters, modernPaths } from './modern-survey.js';
 import { modernGardens } from './modern-scenery.js';
 import { roadMaterial, roadTile } from './road-materials.js';
 import { roadAlignment, roadGroundOffset, stoneDeckPaving, terrainClearances } from './roads.js';
-import { deckHeight, meters, metersPerUnit, structureMeters, suDeckHeight, widths } from './world.js';
+import { deckHeight, historicSuBridgeFractions, meters, metersPerUnit, structureMeters, suDeckHeight, widths } from './world.js';
 
 const boxGeometry = new T.BoxGeometry(1, 1, 1);
 const ballGeometry = new T.SphereGeometry(1, 14, 10);
@@ -1485,7 +1485,7 @@ export function scenery(chapter, elevation, audit) {
       return { t: gap.mid, profile: { length, width: baseProf.width, span, deck: suDeckHeight } };
     }) : null;
     su = causeway(root,path,widths.su,palette,{
-      bridges:modern?suSlots.map(s=>s.t):[.13,.27,.39,.56,.703,.86],
+      bridges:modern?suSlots.map(s=>s.t):historicSuBridgeFractions,
       length:meters(17), trees:growing?0:145,
       profiles:modern?suSlots.map(s=>s.profile):structureMeters.suBridges.map(profile=>({...profile,deck:suDeckHeight})), deck:suDeckHeight,
       inks:growing?[0x433f31,0x605a47]:null,

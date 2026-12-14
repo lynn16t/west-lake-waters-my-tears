@@ -17,6 +17,8 @@ export const leaveRadius = meters(42);
 export const widths = { bai: meters(10), baiModern: meters(16.5), su: meters(17.5), yang: meters(9) };
 export const deckHeight = meters(.96);
 export const suDeckHeight = meters(.4);
+// Historical causeway alignment runs north to south.
+export const historicSuBridgeFractions = [.13, .27, .39, .56, .703, .86];
 export const structureMeters = {
   duan: { length: 24.0, width: 8.8, span: 12.2 },
   jindai: { length: 22.0, width: 8.4, span: 11.4 },
