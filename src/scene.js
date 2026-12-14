@@ -1,11 +1,12 @@
 import * as T from 'three';
 import { buildingCollision, keepSceneryPlants } from './building-collision.js';
-import { actorFooting, encounter, preloadPortraits, setPortraitLight } from './figures.js';
+import { actorFooting, createEcho, encounter, preloadPortraits, setPortraitLight } from './figures.js';
+import { SHELTER_SPOTS, along, distanceM, insideRoof, qualified, willowLocation } from './shelters.js';
 import { chapters, geography } from './history.js';
 import { visiblePeopleAtStage } from './su-campaign.js';
 import { closedRing, historicBankDistance, historicBanks, historicShore, modernBankDistance, modernCoast } from './lake-layout.js';
 import { modernWater } from './modern-survey.js';
-import { modernCompounds } from './modern-plans.js';
+import { modernCompounds, offsetPoint } from './modern-plans.js';
 import { modernSites, moonTerrace, poolTowers } from './modern-sites.js';
 import { scenicGuestsBySite, scenicStories } from './scenic-stories.js';
 import { createInkCalligraphy } from './ink-calligraphy.js';
@@ -154,6 +155,7 @@ function water() {
     depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
+      uRain: { value: 0 },
       uNear: { value: new T.Color() },
       uFar: { value: new T.Color() },
       uEye: { value: new T.Vector3() },
@@ -176,6 +178,7 @@ function water() {
     `,
     fragmentShader: `
       uniform float uTime,uMoonlight,uInkMix;
+      uniform float uRain;
       uniform vec3 uEye;
       uniform vec3 uNear;
       uniform vec3 uFar;
@@ -299,6 +302,14 @@ function water() {
         }
         float waterDetail = 1. - smoothstep(${meters(110)}, ${meters(520)}, range);
         color *= 1. + swellHeight * .062 * (.28 + .72 * waterDetail);
+        if (uRain > 0. && w3 > 0.) {
+          vec2 cell = p * 1.8;
+          vec2 scatter = hash2(floor(cell));
+          float age = fract(uTime * 1.4 + scatter.x);
+          float radius = length(fract(cell) - .5 - .21 * scatter);
+          float ring = 1. - smoothstep(.01, .05 + pxM, abs(radius - .31 * age));
+          color += uRain * w3 * (ring * (1. - age) * .12 - .018);
+        }
         // Organic non-periodic wavelet glints + gentle shore-lapping foam crests around every island & land bank
         float openCrest = smoothstep(.28, .82, n1.x * .55 + n2.x * .55 + .22) * w2 * (1. - wash * .85);
         float tipFoam = clamp(openCrest * .45 + shoreCrest * .85, 0., 1.) * (1. - smoothstep(${meters(140)}, ${meters(560)}, range));
@@ -388,12 +399,23 @@ function snowfield() {
   return {
     mesh,
     rain: material.uniforms.rain,
-    update(time, position, ground=0) {
+    update(time, position, ground=0, roof=null) {
       for (let i = 0; i < count; i++) {
         const [x, y, z, speed] = seeds[i];
         positions[i * 3] = position.x + meters((x - .5) * 38 + Math.sin(z * 7 + time * .41) * 1.38);
         positions[i * 3 + 1] = ground+meters((((y - time * (.065 + .042 * speed)) % 1 + 1) % 1) * 7.4);
         positions[i * 3 + 2] = position.z + meters((z - .5) * 38 + Math.sin(time * .8 + x * 5) * .5);
+        if (roof) {
+          if (i < 24) {
+            const edge = offsetPoint(roof.pos, roof.angle ?? 0, (x - .5) * (roof.halfLengthM ? 10 : 5),
+              (i % 2 ? 1 : -1) * (roof.halfLengthM ? 1.75 : 2.85));
+            positions[i * 3] = edge[0];
+            positions[i * 3 + 1] = ground + meters(((y - time * .27) % 1 + 1) % 1 * 2.75);
+            positions[i * 3 + 2] = edge[1];
+          } else if (insideRoof(roof, [positions[i * 3], positions[i * 3 + 2]])) {
+            positions[i * 3 + 1] = ground + meters(6);
+          }
+        }
       }
       geometry.attributes.position.needsUpdate = true;
     },
@@ -443,6 +465,15 @@ export class LakeScene {
     this.water = water();
     this.sky = atmosphere();
     this.snow = snowfield();
+    this.shower = snowfield();
+    this.shower.rain.value = 1;
+    this.shower.mesh.visible = false;
+    this.stage.add(this.shower.mesh);
+    this.roofRay = new T.Raycaster();
+    this.echoes = {
+      'EVT-BAI': createEcho(this.stage, false),
+      'EVT-FRIEND': createEcho(this.stage, true),
+    };
     this.stage.add(this.sky.mesh,this.water.mesh,this.snow.mesh,this.ambient,this.light,this.light.target);
     this.snow.mesh.visible = false;
     this.styleMode = handlers.styleMode === 'realistic' ? 'realistic' : 'ink';
@@ -950,6 +981,7 @@ export class LakeScene {
 
   locate(chapter) {
     if (!this.world) return;
+    this.handlers?.onNewDestination?.();
     if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.enter(chapter, true);
   }
@@ -970,6 +1002,7 @@ export class LakeScene {
   viewLandmark(id) {
     const site = this.world?.sites.get(id);
     if (!site) return false;
+    this.handlers?.onNewDestination?.();
     if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.clearMemory();
     const [x,z] = site.position;
@@ -1084,6 +1117,7 @@ export class LakeScene {
 
   goTo(chapter) {
     if (!this.world) return;
+    this.handlers?.onNewDestination?.();
     this.clearMemory();
     this.focusedSite = null;
     this.applyLakeLight();
@@ -1103,6 +1137,7 @@ export class LakeScene {
 
   goToSite(id,direct=false) {
     if (!this.world) return;
+    this.handlers?.onNewDestination?.();
     if (!this.modern) this.leave();
     const site=this.world.sites.get(id);
     if (!site) return;
@@ -1122,6 +1157,7 @@ export class LakeScene {
 
   flyToPoint(x, z, label = '地图选点', routeOnly = false, options = {}) {
     if (!this.world) return;
+    this.handlers?.onNewDestination?.();
     if (!this.modern && !options.preserveEpoch) this.leave();
     this.clearMemory();
     this.focusedSite = null;
@@ -1137,6 +1173,20 @@ export class LakeScene {
       return;
     }
     this.arriveAtPoint(rx, rz, [x, z]);
+  }
+
+  frameBridgeComparison([x, z]) {
+    this.stopTravel();
+    this.clearInput();
+    this.buildCamera = null;
+    this.focusedSite = null;
+    // Same camera in all three epochs, with enough width for both bridge positions.
+    const distance = meters(this.narrow ? 285 : 115);
+    this.camera.position.set(x + distance * .86, meters(46), z + distance * .51);
+    this.clearCameraPosition();
+    this.pointCamera(vectors.origin.set(x, meters(2), z));
+    this.updateView();
+    this.reportNavigation();
   }
 
   arriveAtPoint(x, z, lookTarget = [x, z]) {
@@ -1176,7 +1226,7 @@ export class LakeScene {
       if (this.lookMode === 'cursor') return;
       this.buildCamera = null;
       this.keys.add(code);
-      if (this.route) this.stopTravel();
+      if (this.route && !this.route.passive) this.stopTravel();
     } else this.keys.delete(code);
   }
 
@@ -1434,6 +1484,7 @@ export class LakeScene {
     for (const chapter of stories) {
       if (localOnly && !chapter.site) continue;
       const resident = this.residents.get(chapter.id);
+      if (!resident.root.visible) continue;
       for (const subject of [resident,resident.support]) {
         if (!subject?.hittable()) continue;
         const range = camera.position.distanceTo(subject.gaze) * metersPerUnit;
@@ -1524,7 +1575,7 @@ export class LakeScene {
         this.pitch = T.MathUtils.lerp(shot.start.pitch,pitch,t);
         if (t === 1) this.buildCamera = null;
       }
-      if (this.route) {
+      if (this.route && !this.route.passive) {
         const route = this.route;
         const [x,z] = route.point;
         const step = vectors.step.set(x - position.x, 0, z - position.z);
@@ -1648,6 +1699,7 @@ export class LakeScene {
     const marks=[];
     for (const guest of this.localCast) {
       const resident=this.residents.get(guest.id);
+      if (!resident.root.visible) continue;
       const distance=resident.gaze.distanceTo(camera.position);
       if (!resident.hittable() || distance<meters(2.4) || distance>this.scenicReach(guest)) continue;
       const point=this.markProjection(resident);
@@ -1842,6 +1894,100 @@ export class LakeScene {
     }
   }
 
+  placeDemoCamera(mode) {
+    const friend = mode === 'friend';
+    const spot = SHELTER_SPOTS.find(item => item.id === (mode === 'song' ? 'BLD-SU-001' : 'BLD-GS-001'));
+    const center = friend ? willowLocation() : spot.pos;
+    const [x, z] = friend ? offsetPoint(center, .245, 0, -14)
+      : offsetPoint(center, spot.angle ?? 0, -.45, mode === 'song' ? 9 : 1.5);
+    const [tx, tz] = friend ? center : offsetPoint(center, spot.angle ?? 0, .98, -.44);
+    const eye = mode === 'song' ? this.floor(...center, true) : this.floor(x, z, true);
+    this.camera.position.set(x, eye + flightClearance, z);
+    this.clearCameraPosition();
+    this.pointCamera(new T.Vector3(tx, this.floor(tx, tz, true) + meters(1.16), tz));
+    if (this.narrow && !friend && mode !== 'song') this.yaw -= .095;
+    this.updateView();
+    this.reportNavigation();
+  }
+
+  echoPathClear({ start, end }) {
+    const steps = Math.ceil(distanceM(start, end) / .55);
+    const eye = new T.Vector3();
+    for (let i = 0; i <= steps; i++) {
+      const [x, z] = along(start, end, i / steps);
+      const floor = this.floor(x, z, true);
+      if (floor <= 0 || !this.structures.isClear(eye.set(x, floor + flightClearance, z))) return false;
+    }
+    return true;
+  }
+
+  seesEcho({ id, position }) {
+    if (!this.echoes[id].ready) return false;
+    const [x, z] = position;
+    const head = new T.Vector3(x, this.floor(x, z, true) + meters(1.25), z);
+    const clip = head.clone().project(this.camera);
+    return Math.abs(clip.x) < 1 && Math.abs(clip.y) < 1 && Math.abs(clip.z) < 1
+      && this.hasLine(this.camera.position, head);
+  }
+
+  updateExploration(dt) {
+    if (!this.handlers.explore) return;
+    const { x, y, z } = this.camera.position;
+    const pos = [x, z];
+    const worldStage = this.campaignStage ?? (this.modern ? 'W4' : null);
+    const ground = this.floor(x, z, true);
+    const clearanceM = (y - ground) * metersPerUnit;
+    const nearby = SHELTER_SPOTS.find(spot => qualified(spot, worldStage)
+      && distanceM(pos, spot.pos) < 18);
+    let covered = false;
+    if (nearby && insideRoof(nearby, pos) && clearanceM <= 2.25) {
+      const ray = this.roofRay;
+      if (!ray.ray.origin.equals(this.camera.position) || this.roofWorld !== this.world) {
+        this.roofWorld = this.world;
+        ray.set(this.camera.position, new T.Vector3(0, 1, 0));
+        ray.far = meters(5.5);
+        this.hasRoof = ray.intersectObjects(this.blockers, false).length > 0;
+      }
+      covered = this.hasRoof;
+    }
+    const conflict = Boolean(this.memory || this.state === 'playing' || this.supportElapsed != null);
+    const result = this.handlers.explore({
+      dt, pos, worldStage, covered, clearanceM, conflict,
+      moving: this.velocity.length() > meters(.24) || Boolean(this.route && !this.route.passive),
+      pathClear: path => this.echoPathClear(path),
+      canSee: frame => this.seesEcho(frame),
+    });
+    this.shelterMark = null;
+    if (result?.recommendation) {
+      const { entryPos, name } = result.recommendation;
+      const [ex, ez] = entryPos;
+      const mark = new T.Vector3(ex, this.floor(ex, ez, true) + meters(1.65), ez);
+      const point = this.markProjection({ mark });
+      if (point && distanceM(pos, entryPos) >= 3) this.shelterMark = { ...point, name };
+    }
+    for (const echo of Object.values(this.echoes)) echo.root.visible = false;
+    const frame = result?.frame;
+    const passing = frame?.id === 'EVT-FRIEND' && frame.distance <= 55 && !conflict;
+    if (passing || this.passingFriend) {
+      for (const guest of this.localCastBySite.get('su-stele') ?? []) {
+        this.residents.get(guest.id).root.visible = this.modern && !passing;
+      }
+    }
+    this.passingFriend = passing;
+    if (frame && worldStage === 'W4' && !conflict) {
+      this.echoes[frame.id].show(frame, this.floor(...frame.position, true), this.handlers.reduced);
+    }
+    const wet = result?.wet && !this.memory?.effects;
+    this.shower.mesh.visible = Boolean(wet);
+    this.water.uniforms.uRain.value = wet ? 1 : result?.wind ? .4 : 0;
+    if (wet) {
+      const time = this.handlers.reduced ? 0 : result.now * 3.5;
+      this.shower.update(time, this.camera.position, Math.max(ground, y - meters(4)), nearby);
+    }
+    this.weatherMist = wet ? 1.32 : result?.period === 'dawn_mist' ? 1.52 : 1;
+    this.weatherAudio = result && { wet, wind: result.wind, roof: covered, steps: frame?.steps };
+  }
+
   frame(timestamp) {
     if (!this.chapter) return;
     if (typeof document !== 'undefined' && document.hidden) {
@@ -1868,6 +2014,7 @@ export class LakeScene {
       if (elapsed>=resident.duration) this.clearMemory();
       else this.handlers.onMemory(guest,guest.beats.findLast(([time])=>time<=elapsed)[1],elapsed/resident.duration);
     }
+    this.updateExploration(dt);
     this.updateInteraction(dt);
     this.navigationClock += dt;
     if (this.navigationClock >= (this.route || this.keys.size || this.lookMode!=='idle' ? .083 : .22)) {
@@ -1884,7 +2031,7 @@ export class LakeScene {
     const breeze=this.memory?.guest.action==='lotus' ? 1.7*smooth(this.memory.elapsed,2,4.8) : 0;
     setInkWind(this.handlers.reduced ? 0 : this.clock+breeze,this.camera.position);
     this.camera.updateMatrixWorld();
-    this.handlers.audio?.update(this.camera);
+    this.handlers.audio?.update(this.camera, this.weatherAudio);
     this.vegetation.update(this.camera.position,this.camera);
     this.lawn.update(this.camera.position, this.velocity.length() * metersPerUnit);
     this.world.updateVegetation(this.camera.position, this.camera);
@@ -1911,7 +2058,7 @@ export class LakeScene {
       time: effectTime,
       mistSystem: this.inkMist,
       calligraphySystem: this.inkCalligraphy,
-      mistDensity,
+      mistDensity: mistDensity * (this.weatherMist ?? 1),
     });
     this.projectNavigationMarkers();
     const budget = this.frameBudget;

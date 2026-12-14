@@ -1,6 +1,8 @@
 import './style.css';
 import './hud.css';
 import { createJournal } from './journal.js';
+import { createEncounterScheduler, createShelterTracking, DEMO_SEEDS } from './encounter-scheduler.js';
+import { willowLocation } from './shelters.js';
 import { createSoundscape } from './audio.js';
 import { createGameMap } from './game-map.js';
 import { chapters, fabricNotes, geography, landmarksAt, portraitNotes, spatialSources, supportStories } from './history.js';
@@ -15,7 +17,9 @@ import {
   createInitialCampaignState, deliverEngineeringPlan, finishConstruction, loadCampaignState,
   measureDepthSpot, recordCampaignFeature, saveCampaignState,
 } from './su-campaign.js';
-import { suBridgesAtStage, suSixBridges, suSurveyPoints, suFolkInterviews } from './su-campaign-data.js';
+import {
+  historicYadi as bridgePos, yadiMidpoint, suSixBridges, suSurveyPoints, suFolkInterviews,
+} from './su-campaign-data.js';
 
 const icons = {
   tools: '<path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
@@ -48,8 +52,6 @@ const startIndex = selected;
 let campaignState = loadCampaignState();
 let previewStage = null;
 let switchingStage = false;
-const bridgePos = suBridgesAtStage('W3').find(bridge => bridge.name === '压堤桥').pos;
-const modernBridgePos = suSixBridges.find(bridge => bridge.name === '压堤桥').pos;
 let scene;
 let episode = null;
 let navigation;
@@ -58,6 +60,12 @@ let silenceGazeUntil = 0;
 let guideMode=chapters[startIndex].id==='today'?'sights':'people';
 let guideSelection=null;
 let scenicPlayback=null;
+const natural = createEncounterScheduler();
+let scheduler = natural;
+let tracking = createShelterTracking();
+let exploration = null;
+let demo = null;
+window.addEventListener('pagehide', natural.save);
 const requestedStyle = new URLSearchParams(location.search).get('style');
 let styleMode = requestedStyle === 'realistic' || requestedStyle === 'ink'
   ? requestedStyle
@@ -123,12 +131,20 @@ app.innerHTML = `
         </section>
         <section class="event-line">
           <div class="task-heading"><span>临时事件</span><i></i></div>
+          <button id="rain-task" type="button" hidden aria-pressed="false">
+            <strong>寻一处屋檐避雨</strong>
+            <span></span>
+          </button>
+          <div id="history-cue" hidden>✦ 历史线索 · 孤山寺遇雨</div>
           <button type="button" id="local-story" hidden></button>
           <aside class="scenic-memory" id="scenic-memory" aria-label="景点故事" hidden><strong></strong><span></span><button type="button" hidden></button></aside>
           <div class="nearby" id="nearby" hidden></div>
           <button type="button" id="support-play" class="view-button" hidden>${icon('book')}<span></span></button>
         </section>
       </aside>
+      <div id="weather-caption" role="status" hidden></div>
+      <div id="shelter-mark" hidden></div>
+      <button id="end-demo" type="button" hidden>结束演示 · 返回游览</button>
       <div class="journal-launch hud-strip">
         <span id="visit-stamp" role="status" hidden></span>
         <button id="sources" type="button" aria-haspopup="dialog">${icon('book')}历史考据</button>
@@ -192,6 +208,18 @@ app.innerHTML = `
               <button type="button" data-campaign="preset-W4">梦醒今景 W4</button>
             </div>
           </section>
+          <section class="campaign-controls" aria-label="天气与支线测试">
+            <strong>天气与支线测试</strong>
+            <small>演示模式 · 不计入自然遇见次数，也不受已触发锁定限制</small>
+            <div>
+              <button type="button" data-demo="song">北宋途中下雨</button>
+              <button type="button" data-demo="rain">孤山遇雨 · 仅雨种子</button>
+              <button type="button" data-demo="bai">孤山遇雨 · 白居易种子</button>
+              <button type="button" data-demo="friend">W4 晨雾折返 · 故人</button>
+              <button type="button" id="clear-encounters">重置自然偶遇记录</button>
+            </div>
+            <label><input id="event-subtitles" type="checkbox" checked> 环境声字幕</label>
+          </section>
           <label class="dev-check"><input type="checkbox" id="all-pages">全解锁图鉴</label>
         </div>
       </div>
@@ -242,7 +270,7 @@ app.innerHTML = `
 `;
 
 const choose = selector => document.querySelector(selector);
-const audio = createSoundscape();
+const audio = createSoundscape({ defaultMuted: true });
 const soundToggle = choose('#sound-toggle');
 const soundVolume = choose('#sound-volume');
 Object.defineProperty(window, '__westLakeAudioDebug', { value: audio.debug });
@@ -297,6 +325,7 @@ const routeStatus = choose('#route-status');
 const present = chapters.at(-1);
 const mainStory = chapters.find(chapter => chapter.id === 'causeway');
 const journal = createJournal({
+  getNotes: () => scheduler.notes,
   dialog, icon, chapters, fabricNotes, spatialSources, supportStories, portraitNotes,
   modernSites, scenicStories, scenicGuestsBySite,
   go(id, isSite) {
@@ -361,10 +390,10 @@ function changeEpisode(chapter) {
   }
   if (chapter) {
     selected = chapterIndex(chapter.id);
-    if (!previewStage) journal.visit(chapter.id);
+    if (!previewStage && !demo) journal.visit(chapter.id);
   }
   const hash = chapter ? `#${chapter.id}` : location.pathname + location.search;
-  if (!previewStage) history.replaceState(null, '', hash);
+  if (!previewStage && !demo) history.replaceState(null, '', hash);
   silenceGazeUntil = performance.now() + 750;
   backdrop?.cancel();
   if (!reduced) backdrop = choose('.ink-transition').animate([{ opacity: .8 }, { opacity: 0 }], { duration: 770, easing: 'ease-out' });
@@ -446,7 +475,7 @@ function updateTask() {
     if (!action) return;
     if (button.dataset.campaign !== action[0]) button.dataset.campaign = action[0];
     if (button.textContent !== action[1]) button.textContent = action[1];
-    button.disabled = action[0] === 'willow' && !constructionDone;
+    button.disabled = Boolean(demo) || (action[0] === 'willow' && !constructionDone);
   });
   choose('#campaign-task').hidden = Boolean(local);
   play.hidden = !local;
@@ -455,7 +484,7 @@ function updateTask() {
   todayStory.hidden = episode !== present || Boolean(navigation?.scenicContext || route);
   if (!todayStory.hidden) set('#local-story', visited.has(present.id) ? '重看今人同游' : '今人同游 · 观看展演');
   choose('.task-rail').hidden = !scene || active || Boolean(previewStage);
-  compareBar.hidden = !scene || active || !(free || previewStage || node === 'M6');
+  compareBar.hidden = !scene || active || Boolean(demo) || !(free || previewStage || node === 'M6');
 }
 
 function renderNavigation(info) {
@@ -477,7 +506,7 @@ function renderNavigation(info) {
   if (!sidePlay.hidden) sidePlay.disabled = !scene?.actor?.support?.hittable();
   if (!scenicPlayback) updateTask();
   const place = info.site ?? info.scenicContext;
-  if (!switchingStage && !previewStage && place && (info.site || info.clearance < 30)) {
+  if (!demo && !switchingStage && !previewStage && place && (info.site || info.clearance < 30)) {
     journal.visit(place.id, place.name);
   }
   const focus = info.destination;
@@ -518,6 +547,15 @@ function positionLabels(elements,previous,markers) {
 }
 
 function renderMarkers(markers,actors) {
+  const mark = scene.shelterMark;
+  const entrance = choose('#shelter-mark');
+  entrance.hidden = !mark;
+  if (mark) {
+    entrance.style.left = mark.x * 100 + '%';
+    entrance.style.top = mark.y * 100 + '%';
+    const label = '◇ ' + mark.name + '入口';
+    if (entrance.textContent !== label) entrance.textContent = label;
+  }
   visibleMarkers=positionLabels(worldMarkers,visibleMarkers,markers);
   visibleActors=positionLabels(actorLabels,visibleActors,actors);
   if (!actors.length) return;
@@ -538,6 +576,10 @@ function renderMarkers(markers,actors) {
 
 function showScenicContext(site) {
   const panel=choose('#scenic-memory');
+  if (site?.id === 'su-stele' && scene?.passingFriend) {
+    panel.hidden = true;
+    return;
+  }
   const story=site && scenicStories[site.id];
   panel.hidden=!story || guideMode!=='sights' || Boolean(scenicPlayback);
   if (panel.hidden || panel.dataset.site===site.id) return;
@@ -778,6 +820,16 @@ function drawMap() {
       context.strokeStyle = '#a24b3a'; context.lineWidth = 2; context.stroke();
       context.setLineDash([]);
     }
+    const shelter = exploration?.recommendation;
+    if (shelter) {
+      context.save();
+      context.translate(x(shelter.entryPos[0]), y(shelter.entryPos[1]));
+      context.rotate(Math.PI / 4);
+      context.strokeStyle = '#007987';
+      context.lineWidth = 2;
+      context.strokeRect(-4, -4, 8, 8);
+      context.restore();
+    }
     context.save();
     context.translate(x(px), y(pz));
     context.rotate(-yaw);
@@ -805,7 +857,9 @@ function showFallback(error) {
 const gameMap = createGameMap({
   theater,
   getScene: () => scene,
-  getNavigation: () => navigation,
+  getNavigation: () => navigation && ({
+    ...navigation, shelter: exploration?.recommendation, trackingShelter: tracking.id,
+  }),
   getCampaignState: () => campaignState,
   onRecordCampaignFeature,
   onSelectSite(id, direct) {
@@ -849,6 +903,7 @@ const gameMap = createGameMap({
 try {
   scene = new LakeScene(choose('#scene'), {
     audio,
+    explore,
     onTarget: (position,focus)=>positionMarker(target,position,focus),
     onAim: renderAim,
     onSupportTarget: (position,focus)=>positionMarker(sideTarget,position,focus),
@@ -861,6 +916,9 @@ try {
       }
     },
     onNavigation: renderNavigation,
+    onNewDestination() {
+      if (tracking.id) tracking = createShelterTracking();
+    },
     onMarkers: renderMarkers,
     onEpisode: changeEpisode,
     onLocate: locateSelected,
@@ -884,7 +942,7 @@ try {
     guideMode,
     onPerformance(state, fraction, phase) {
       performanceState(state, fraction, phase);
-      if (state === 'complete' && episode) {
+      if (!demo && state === 'complete' && episode) {
         visited.add(episode.id);
         if (episode === mainStory && scene.campaignStage === 'W2' && campaignState.node === 'M5') {
           if (campaignState.worldStage === 'W2') commitCampaign(finishConstruction(campaignState));
@@ -1070,6 +1128,7 @@ function commitCampaign(next) {
 
 function onRecordCampaignFeature(feature) {
   try {
+    if (demo) return { ok: false, message: '结束支线演示后可继续主线调查。' };
     const result = recordCampaignFeature(campaignState, feature);
     if (!result.ok) return result;
     if (previewStage || scene?.campaignStage !== 'W1' || campaignState.worldStage !== 'W1') {
@@ -1099,8 +1158,8 @@ function showCampaignStage(stage, options = {}) {
 }
 
 function cameraSpot() {
-  const { x, z } = scene.camera.position;
-  return { x, z, yaw: scene.yaw, pitch: scene.pitch };
+  const { x, y, z } = scene.camera.position;
+  return { x, y, z, yaw: scene.yaw, pitch: scene.pitch };
 }
 
 function resumeCampaign() {
@@ -1110,8 +1169,8 @@ function resumeCampaign() {
     targetPos: worldStage === 'W3' && !willowSpot ? bridgePos : null,
   });
   if (willowSpot) {
-    const { x, z, yaw, pitch } = willowSpot;
-    scene.camera.position.set(x, scene.floor(x, z) + meters(3), z);
+    const { x, y, z, yaw, pitch } = willowSpot;
+    scene.camera.position.set(x, y ?? scene.floor(x, z) + meters(3), z);
     scene.yaw = yaw;
     scene.pitch = pitch ?? 0;
     scene.clearCameraPosition();
@@ -1192,11 +1251,13 @@ compareBar.addEventListener('click', event => {
   const stage = event.target.closest('button')?.dataset.compare;
   if (!stage) return;
   if (stage === 'lock') {
-    scene.arriveAtPoint(...(scene.campaignStage ? bridgePos : modernBridgePos));
+    scene.frameBridgeComparison(yadiMidpoint);
+    resumeFlight();
     return;
   }
   previewStage = stage === 'W4' ? null : stage;
   showCampaignStage(stage, { keepCamera: true });
+  resumeFlight();
 });
 
 let awakeningTimer;
@@ -1207,6 +1268,7 @@ awakening.addEventListener('close', () => {
 });
 
 function awaken() {
+  scene.frameBridgeComparison(yadiMidpoint);
   const next = awakenToModern({ ...campaignState, willowSpot: cameraSpot() });
   commitCampaign(next);
   releaseForPanel();
@@ -1220,6 +1282,7 @@ theater.addEventListener('click', event => {
   const button = event.target.closest('[data-campaign]');
   if (!button || !scene?.world) return;
   const action = button.dataset.campaign;
+  if (demo) endDemo();
   const message = choose('#task-message');
   message.textContent = '';
   try {
@@ -1276,6 +1339,157 @@ theater.addEventListener('click', event => {
   }
 });
 const devPanel = choose('#dev-panel');
+const rainTask = choose('#rain-task');
+const soundCaption = choose('#weather-caption');
+const subtitleOption = choose('#event-subtitles');
+const historyCue = choose('#history-cue');
+const demoExit = choose('#end-demo');
+
+function finishTracking() {
+  const route = tracking.finish(scene.route, old => old.stage === scene.campaignStage
+    && (!old.chapter || scene.visibleChapters.includes(old.chapter))
+    && (!old.site?.id || scene.world.sites.has(old.site.id)));
+  if (route && !scene.route) {
+    scene.route = { ...route, passive: true, progressAt: scene.clock, progressPos: null };
+    scene.reportNavigation();
+  }
+}
+
+rainTask.addEventListener('click', () => {
+  const spot = exploration?.recommendation;
+  if (!spot) return;
+  if (tracking.id) finishTracking();
+  else {
+    const previous = scene.route && { ...scene.route, stage: scene.campaignStage };
+    tracking.start(spot, previous);
+    if (previous) scene.stopTravel();
+  }
+  scene.container.focus({ preventScroll: true });
+});
+
+function showExploration(result) {
+  const spot = result?.recommendation;
+  const entering = result?.roof && !result.completed;
+  if (tracking.id && ((!entering && spot?.id !== tracking.id) || scene.route)) finishTracking();
+  rainTask.hidden = !spot;
+  if (spot) {
+    const [x, z] = spot.entryPos;
+    const p = scene.camera.position;
+    const angle = wrapHeading(headingTo(p.x, p.z, x, z) - scene.yaw);
+    const bearing = Math.abs(angle) < .35 ? '前方' : Math.abs(angle) > 2.8 ? '身后' : angle > 0 ? '左侧' : '右侧';
+    const action = tracking.id ? '停止追踪' : '追踪入口';
+    const label = spot.name + ' · ' + bearing + ' · 步行约 ' + Math.round(spot.walkM) + ' 米 · ' + action;
+    const line = rainTask.querySelector('span');
+    if (line.textContent !== label) line.textContent = label;
+    rainTask.setAttribute('aria-pressed', String(Boolean(tracking.id)));
+  }
+  const frame = result?.frame;
+  theater.toggleAttribute('data-bai', frame?.id === 'EVT-BAI' && frame.distance < 12);
+  if (frame?.id === 'EVT-FRIEND' && frame.distance <= 55) choose('#scenic-memory').hidden = true;
+  const verse = frame?.visible && frame.phase === 'verse';
+  historyCue.hidden = !verse;
+  let cue = '';
+  if (verse) cue = '拂波云色重，洒叶雨声繁。';
+  else if (subtitleOption.checked && result) {
+    if (frame?.steps) cue = '[檐滴渐密 · 柱后脚步声]';
+    else if (result.wind) cue = '[湖面风起 · 树叶翻动]';
+    else if (result.roof && result.dwell < 3) cue = '[雨落瓦上 · 檐滴声]';
+  }
+  soundCaption.hidden = !cue;
+  if (soundCaption.textContent !== cue) soundCaption.textContent = cue;
+}
+
+function explore(sample) {
+  if (previewStage || !sample.worldStage) {
+    if (exploration) showExploration(null);
+    exploration = null;
+    return null;
+  }
+  const sound = audio.preferences();
+  exploration = scheduler.tick({
+    ...sample,
+    campaignState: demo ? { awakened: demo.mode !== 'song' } : campaignState,
+    travelling: sample.moving,
+    manualId: tracking.id,
+    present: !dialog.open && !campaignModalOpen() && !gameMap.isOpen() && !navigationDialog.open,
+    subtitles: subtitleOption.checked,
+    audible: audio.supported && !sound.muted && sound.volume > 0,
+  });
+  showExploration(exploration);
+  return exploration;
+}
+
+function endDemo() {
+  if (!demo) return;
+  const previous = demo;
+  scheduler = natural;
+  tracking = previous.tracking;
+  exploration = previous.exploration;
+  previewStage = previous.previewStage;
+  switchingStage = true;
+  try {
+    if (previous.stage) scene.applyCampaignStage(previous.stage, { keepCamera: true });
+    else if (previous.episode) scene.enter(previous.episode);
+    else scene.applyCampaignStage('W4', { keepCamera: true });
+    gameMap.setWorldStage(previous.stage ?? 'W4');
+    gameMap.setThematicMode(Boolean(previous.stage || previewStage));
+    scene.camera.position.copy(previous.position);
+    scene.yaw = previous.yaw;
+    scene.pitch = previous.pitch;
+    scene.route = previous.route && { ...previous.route, progressAt: scene.clock, progressPos: null };
+    scene.siteReturn = previous.siteReturn;
+    scene.focusedSite = previous.site && scene.world.sites.get(previous.site);
+    scene.siteViewOrigin = previous.origin;
+    scene.applyLakeLight();
+    selected = previous.selected;
+    selectGuide(previous.guideMode);
+    scene.updateView();
+  } finally {
+    switchingStage = false;
+    demo = null;
+  }
+  demoExit.hidden = true;
+  choose('#clear-encounters').disabled = false;
+  renderChapter();
+  scene.reportNavigation();
+  showExploration(exploration);
+  resumeFlight();
+}
+
+demoExit.addEventListener('click', endDemo);
+choose('#clear-encounters').addEventListener('click', event => {
+  natural.resetHistory();
+  event.currentTarget.textContent = '已重置自然偶遇记录';
+});
+devPanel.addEventListener('click', event => {
+  const mode = event.target.closest('[data-demo]')?.dataset.demo;
+  if (!mode || !scene?.world || scene.state === 'playing' || scene.memory) return;
+  if (demo) endDemo();
+  demo = {
+    mode, tracking, exploration, previewStage, selected, guideMode,
+    stage: scene.campaignStage, episode, position: scene.camera.position.clone(),
+    yaw: scene.yaw, pitch: scene.pitch, route: scene.route,
+    site: scene.focusedSite?.id, origin: scene.siteViewOrigin, siteReturn: scene.siteReturn,
+  };
+  tracking = createShelterTracking();
+  exploration = null;
+  previewStage = null;
+  scheduler = createEncounterScheduler({ demoMode: true, seed: DEMO_SEEDS[mode] });
+  const song = mode === 'song';
+  const [x, z] = willowLocation();
+  scheduler.tick({
+    now: mode === 'friend' ? 0 : 82, pos: [x, z - meters(65)],
+    worldStage: song ? 'W1' : 'W4', campaignState: { awakened: !song },
+  });
+  showDeveloper(false);
+  selectGuide('sights');
+  showCampaignStage(song ? 'W1' : 'W4', { keepCamera: true });
+  scene.placeDemoCamera(mode);
+  demoExit.hidden = false;
+  choose('#clear-encounters').disabled = true;
+  resumeFlight();
+});
+
 const devToggle = choose('#dev-toggle');
 function showDeveloper(show) {
   devPanel.hidden = !show;

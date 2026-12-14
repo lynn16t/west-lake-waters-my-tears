@@ -27,7 +27,7 @@ function sitePage(site, story, guests) {
     <h3>史料出处</h3>${links([['景观沿革与构成',site.url], ...(story?.url ? [['查看原文',story.url]] : [])])}`;
 }
 
-export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSources, supportStories,
+export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSources, supportStories, getNotes,
   portraitNotes, modernSites, scenicStories, scenicGuestsBySite, go }) {
   const body = dialog.querySelector('#dialog-body');
   const toggle = document.querySelector('#all-pages');
@@ -66,10 +66,66 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
         <p lang="en">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>`,
     }] },
   ];
+  const personal = { title: '拾忆手札', pages: [] };
+  volumes.push(personal);
   let volume = 0;
   let page = 0;
   const current = () => volumes[volume].pages[page];
   const unlocked = p => !p.id || toggle.checked || visits.has(p.id);
+
+  function showNotes() {
+    const notes = getNotes();
+    const entries = notes.list();
+    const list = body.querySelector('.folio-list');
+    const leaf = body.querySelector('.folio-text');
+    list.replaceChildren();
+    leaf.replaceChildren();
+    leaf.scrollTop = 0;
+    body.querySelector('.folio-status').textContent = '拾忆手札 · ' + entries.length + ' 则';
+    if (!entries.length) leaf.textContent = '湖上所见，随行记下。';
+    function append(parent, tag, text) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      parent.append(element);
+      return element;
+    }
+    for (const entry of entries) {
+      const card = append(leaf, 'section', '');
+      card.className = 'memory-card';
+      const link = append(list, 'button', entry.title);
+      link.onclick = () => card.scrollIntoView({ block: 'nearest' });
+      append(card, 'h2', entry.title);
+      append(card, 'small', entry.place + ' · ' + entry.time);
+      append(card, 'p', entry.text);
+      const field = append(card, 'textarea', '');
+      field.placeholder = '自记';
+      field.setAttribute('aria-label', entry.title + ' · 自记');
+      field.value = entry.memo;
+      field.oninput = () => notes.edit(entry.id, field.value);
+      append(card, 'button', '清空自记').onclick = () => {
+        field.value = '';
+        notes.edit(entry.id, '');
+      };
+      append(card, 'button', '删除此条').onclick = () => {
+        notes.remove(entry.id);
+        showNotes();
+      };
+      if (entry.buildingId) {
+        const detail = append(card, 'details', '');
+        const source = entry.source;
+        append(detail, 'summary', source ? '原诗与取景 · ' + entry.sourceId : '取景说明');
+        if (source) {
+          append(detail, 'h3', source.title);
+          append(detail, 'blockquote', source.poem.join('\n'));
+          const anchor = append(detail, 'a', source.edition + ' · 查阅原文');
+          anchor.href = source.url;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+        }
+        append(detail, 'p', entry.buildingId + ' · ' + (source?.staging ?? entry.staging));
+      }
+    }
+  }
 
   function showPage(index, focusPage = false) {
     const pages = volumes[volume].pages;
@@ -97,6 +153,8 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
   function showVolume(index, initial = 0) {
     volume = index;
     body.querySelectorAll('[data-volume]').forEach((button,i) => button.setAttribute('aria-pressed',String(i === index)));
+    body.querySelector('.folio-foot').hidden = volumes[index] === personal;
+    if (volumes[index] === personal) return showNotes();
     const { pages } = volumes[index];
     const seen = pages.filter(p => visits.has(p.id)).length;
     body.querySelector('.folio-status').textContent = pages[0].id
@@ -121,6 +179,7 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
     }
   });
   dialog.addEventListener('keydown', event => {
+    if (volumes[volume] === personal) return;
     if (!dialog.classList.contains('journal') || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();

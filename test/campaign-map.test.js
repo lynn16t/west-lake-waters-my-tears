@@ -5,7 +5,8 @@ import { LakeScene } from '../src/scene.js';
 import { flightBounds, historicSuBridgeFractions, meters, widths } from '../src/world.js';
 import { roadAlignment } from '../src/roads.js';
 import {
-  buildQueryableFeatures, queryMapFeatures, suBridgesAtStage, suFolkInterviews, suSixBridges, suSurveyPoints,
+  buildQueryableFeatures, queryMapFeatures, historicYadi, yadiMidpoint, suBridgesAtStage, suFolkInterviews,
+  suSixBridges, suSurveyPoints,
 } from '../src/su-campaign-data.js';
 import {
   awakenToModern, checkBridgeGap, collectFolkInterview, completeConstructionAndWillow,
@@ -106,6 +107,30 @@ test('拟建留口和宋代桥位对齐三维桥心，今景沿用实测坐标',
         const { x, z } = path.getPointAt(historicSuBridgeFractions.at(-1 - index));
         assert.ok(Math.hypot(bridge.pos[0] - x, bridge.pos[1] - z) < meters(.3), name);
       }
+    }
+  }
+});
+
+test('压堤桥锁定镜头同时覆盖历史与今景桥位，切换分期保持机位', () => {
+  const scene = campaignScene();
+  scene.pointCamera = LakeScene.prototype.pointCamera;
+  const [x, z] = yadiMidpoint;
+  assert.deepEqual(suBridgesAtStage('W1')[3].pos, historicYadi);
+  assert.notDeepEqual(historicYadi, suSixBridges[3].pos);
+  for (const narrow of [false, true]) {
+    scene.narrow = narrow;
+    scene.frameBridgeComparison(yadiMidpoint);
+    const position = scene.camera.position.clone();
+    const { yaw, pitch } = scene;
+    const halfWidth = Math.hypot(position.x - x, position.z - z)
+      * Math.tan((narrow ? 62 : 55) * Math.PI / 360) * (narrow ? 390 / 844 : 1440 / 900);
+    for (const stage of ['W1', 'W3', 'W4']) {
+      scene.applyCampaignStage(stage, { keepCamera: true });
+      const [bx, bz] = suBridgesAtStage(stage)[3].pos;
+      assert.ok(Math.hypot(bx - x, bz - z) + meters(14) < halfWidth);
+      assert.deepEqual(scene.camera.position, position);
+      assert.equal(scene.yaw, yaw);
+      assert.equal(scene.pitch, pitch);
     }
   }
 });

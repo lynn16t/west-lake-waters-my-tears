@@ -188,7 +188,47 @@ html[data-layout=page] .theater:not(:fullscreen) {--panel-limit:360px}
   background:linear-gradient(90deg,#dbc99e21,transparent 80%,#64461a22 97%,#5a451c45);
   border-right:1px solid #877349;padding:20px 20px 12px;
 }
-.volume-tabs {display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.volume-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.volume-tabs button:last-child {
+  grid-column: 1 / -1;
+}
+.memory-card {
+  padding: 0 0 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #aa9568;
+}
+.memory-card small {
+  color: #74532a;
+}
+.memory-card textarea {
+  display: block;
+  width: 100%;
+  min-height: 6em;
+  padding: 10px;
+  resize: vertical;
+  background: #fffaf180;
+  border: 1px solid #ae9970;
+  color: #193d37;
+  font: 16px/1.6 var(--serif);
+}
+.memory-card button {
+  margin: 8px 12px 14px 0;
+  padding: 5px 9px;
+  color: #754831;
+  background: transparent;
+  border: 1px solid #a7875f;
+}
+.memory-card summary {
+  cursor: pointer;
+  color: #17534f;
+}
+.memory-card blockquote {
+  white-space: pre-line;
+}
 .volume-tabs button {background:none;color:#55604b;border:1px solid #93856585;padding:7px 0;font:600 15px var(--serif)}
 .volume-tabs button[aria-pressed=true] {background:#2e544b;color:#fff4d7;border-color:#254339}
 .folio-status {font:13px var(--sans);color:#786645;padding:13px 0 10px}
@@ -600,4 +640,119 @@ html[data-layout=page] .theater:not(:fullscreen) {--panel-limit:360px}
     max-height: calc(100% - 294px);
     top: 45%;
   }
+}
+
+/* Keep the scale and investigation panels readable at desktop and phone sizes. */
+.event-line .task-heading {
+  color: #8fe9fa;
+}
+.task-rail .event-line #rain-task {
+  width: 100%;
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-left: 2px solid #8fe9fa;
+  background: #103438e6;
+  color: #c4f6ff;
+  line-height: 1.65;
+}
+#rain-task span {
+  display: block;
+}
+#rain-task[aria-pressed=true] strong::before {
+  content: '◇ ';
+}
+#history-cue {
+  margin-top: 6px;
+  color: #eed0ff;
+  background: #301f40ce;
+  font: 13px/1.6 var(--serif);
+  text-wrap: balance;
+  padding: 6px 9px;
+}
+#weather-caption,
+#end-demo {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #112f30de;
+  color: #fff8df;
+  padding: 8px 14px;
+  font: 16px/1.65 var(--serif);
+  text-align: center;
+}
+#end-demo {
+  top: var(--edge);
+  border: 1px solid #cbb986;
+  cursor: pointer;
+  font-size: 13px;
+}
+#weather-caption {
+  bottom: 14%;
+  pointer-events: none;
+}
+#shelter-mark {
+  position: absolute;
+  transform: translate(-50%, -155%);
+  padding: 4px 7px;
+  font: 13px/1.4 var(--serif);
+  color: #b6f3ff;
+  background: #103438cc;
+  border-bottom: 1px solid #8fe9fa;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.theater[data-gamemap=true] :is(#weather-caption, #end-demo, #shelter-mark) {
+  visibility: hidden;
+}
+@media (max-width: 650px) {
+  .theater[data-bai] .task-rail {
+    top: 102px;
+    transform: none;
+    max-height: calc(100% - 232px);
+  }
+  .theater[data-bai] #task-goal {
+    display: none;
+  }
+  .theater[data-bai] #campaign-task {
+    padding: 5px;
+  }
+  #end-demo {
+    left: auto;
+    right: 7px;
+    top: 58px;
+    transform: none;
+    padding: 5px 8px;
+  }
+  #weather-caption {
+    width: max-content;
+    max-width: 90%;
+    bottom: 115px;
+    font-size: 14px;
+  }
+  .theater .task-rail:has(#rain-task:not([hidden])) {
+    max-height: calc(100% - 260px);
+    top: 46%;
+  }
+  .event-line {
+    margin-top: 8px;
+  }
+  .memory-card blockquote {
+    margin-inline: 0;
+    font-size: 17px;
+  }
+}
+.game-map-readout {max-width: min(460px, calc(100% - 28px))}
+.gm-scale {flex: none}
+.gm-query-controls li button {font-size: 14px}
+.gm-query-controls li small {float: right; line-height: 1.75}
+.gm-query-controls [data-query="empty"] {color: #903c2a}
+@media (min-width: 1000px) and (min-height: 780px) {
+  #folk-dialog {width: min(1100px, 94vw)}
+  #folk-pages {grid-template-columns: repeat(3, 1fr)}
+}
+@media (max-width: 780px) {
+  .gm-query[open] {top: 12px; left: 55px; max-height: calc(100% - 24px)}
+  .game-map-stage .gm-legend {width: 190px; padding: 6px 8px}
+  .game-map-readout {left: 12px; right: 12px; gap: 6px}
 }

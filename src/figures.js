@@ -128,6 +128,7 @@ function portrait(parent, id, style = {}) {
     uStill: { value: new T.Vector4() },
     uAction: { value: new T.Vector4() },
     uBlend: { value: 0 },
+    uPresence: { value: 1 },
     uMirror: { value: 0 },
     uJoints: { value:new T.Vector3() },
     uBreeze: { value:0 },
@@ -171,7 +172,7 @@ function portrait(parent, id, style = {}) {
     fragmentShader: `
       #include <fog_pars_fragment>
       ${atlasUniforms}
-      uniform float uWashAmount;
+      uniform float uWashAmount, uPresence;
       uniform vec3 uWash,uLight;
       void main(){
         ${sampleInk}
@@ -185,12 +186,13 @@ function portrait(parent, id, style = {}) {
         paint*=mix(vec3(1.),clamp(wash,.65,1.33),robe*ink*(1.-skin)*uWashAmount*smoothstep(.28,.84,c.a));
         float skyFill=mix(.08,.22,smoothstep(.08,.88,uv.y));
         paint*=mix(vec3(1.),uLight,skyFill)*mix(.95,1.025,smoothstep(.02,.85,uv.y));
-        gl_FragColor=vec4(paint,c.a);
+        gl_FragColor=vec4(paint,c.a * uPresence);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
   const object = mesh(parent, paperPlane, material);
+  if (style.echo) material.depthWrite = false;
   if (style.terrace) {
     const depth=new T.MeshDepthMaterial();
     depth.onBeforeCompile=shader=>{
@@ -242,6 +244,37 @@ function portrait(parent, id, style = {}) {
       const ix = Math.floor((rect.x + paperUv.x * rect.z) * atlas.width);
       const iy = Math.floor((1 - rect.y - paperUv.y * rect.w) * atlas.height);
       return atlas.alpha[iy * atlas.width + ix] > 57;
+    },
+  };
+}
+
+// Kept outside the resident cast, hit testing, name tags and collision registry.
+export function createEcho(parent, friend) {
+  const root = new T.Group();
+  root.visible = false;
+  root.scale.setScalar(meters(1));
+  parent.add(root);
+  const ink = portrait(root, friend ? 'causeway' : 'wells', {
+    echo: true, wash: friend ? 0x609d99 : 0xadc3d5,
+  });
+  const joints = new T.Vector3();
+  return {
+    root,
+    get ready() { return ink.ready; },
+    show(frame, ground, reduced) {
+      const { position, elapsed, phase, opacity } = frame;
+      const walking = phase === 'walk' || phase === 'entering';
+      const step = walking && !reduced ? Math.sin(elapsed * 5) : 0;
+      const look = friend
+        ? T.MathUtils.smoothstep(elapsed, 11, 14) - T.MathUtils.smoothstep(elapsed, 16, 19)
+        : T.MathUtils.smoothstep(elapsed, 34, 37);
+      const sleeve = friend ? look : T.MathUtils.smoothstep(elapsed, 9, 13) * (1 - look);
+      root.position.set(position[0], ground, position[1]);
+      root.rotation.y = (friend ? .245 : -.28) + look * .9;
+      root.visible = opacity > 0;
+      joints.set(.018 * step, .08 * sleeve, .035 * look);
+      ink.object.material.uniforms.uPresence.value = opacity;
+      ink.update(0, Math.abs(step) * .024, 0, sleeve, 0, false, null, joints, reduced ? 0 : elapsed);
     },
   };
 }

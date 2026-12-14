@@ -12,14 +12,14 @@ const eventSampleRate = 24000;
 const between = (low, high) => low + (high - low) * Math.random();
 const randomSeed = () => Math.floor(Math.random() * 4294967296);
 
-function readPreferences() {
+function readPreferences(defaultMuted) {
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey));
     if (saved && Number.isFinite(saved.volume)) {
       return { muted: saved.muted === true, volume: Math.max(0, Math.min(1, saved.volume)) };
     }
   } catch { /* Storage can be disabled. */ }
-  return { muted: false, volume: .42 };
+  return { muted: defaultMuted, volume: .42 };
 }
 
 function windLoop(context) {
@@ -153,10 +153,10 @@ function tone(context, bus, at, duration, high, low, strength, attack) {
   oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
 }
 
-export function createSoundscape() {
+export function createSoundscape({ defaultMuted = false } = {}) {
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   const supported = typeof Context === 'function' && !!Context.prototype.createStereoPanner;
-  const preferences = readPreferences();
+  const preferences = readPreferences(defaultMuted);
   const pose = {}, bank = {};
   const mix = { foliageGain: 0, foliagePan: 0, nearbyTreeCount: 0, shoreGain: 0, shorePan: 0,
     windGain: 0, bellGain: 0, birdGain: 0 };
@@ -167,6 +167,8 @@ export function createSoundscape() {
   let gust = null, nextGustAt = null, gustRestUntil = 0;
   let lap = null, nextLapAt = null, cluster = [];
   let oldBankX, oldBankZ, environmentPan = 0, templeGain = 0;
+  let nextStep = 0, nextDrop = 0;
+  let weatherBus;
 
   function masterLevel(seconds) {
     if (!graph) return;
@@ -276,7 +278,7 @@ export function createSoundscape() {
       temple = bell;
       pose.x = oldBankX = undefined;
     },
-    update(camera) {
+    update(camera, weather) {
       if (!trees) return;
       const { x, y, z } = camera.position;
       const matrix = camera.matrixWorld.elements;
@@ -303,7 +305,20 @@ export function createSoundscape() {
       const audible = !preferences.muted && preferences.volume > 0;
       updateFoliage(time, audible && mix.nearbyTreeCount > 0);
       updateShore(time, audible && mix.shoreGain > 0);
-      steer(graph.wind, audible ? mix.windGain : 0, 0, time);
+      const gustGain = weather?.wind ? .09 : weather?.wet ? .05 : 0;
+      steer(graph.wind, audible ? mix.windGain + gustGain : 0, 0, time);
+      if (audible && weather?.wet) {
+        weatherBus ??= spatialBus(context, graph.master);
+        steer(weatherBus, .46, -.22, time);
+        if (weather.steps && time >= nextStep) {
+          tone(context, weatherBus, time, .16, 165, 58, .11, .012);
+          nextStep = time + .59;
+        }
+        if (weather.roof && time >= nextDrop) {
+          tone(context, weatherBus, time, .07, between(950, 1450), 520, .038, .004);
+          nextDrop = time + between(.12, .43);
+        }
+      }
       if (nextBell === Infinity) nextBell = time + 3.5;
       if (nextBird === Infinity) nextBird = time + 4.5;
       accents(time, audible);

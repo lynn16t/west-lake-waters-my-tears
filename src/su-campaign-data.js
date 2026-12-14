@@ -72,6 +72,11 @@ export function suBridgesAtStage(worldStage) {
   return worldStage === 'W3' ? historicBridges : suSixBridges;
 }
 
+// A shared viewpoint spans both the reconstructed and surveyed bridge centres.
+export const historicYadi = historicBridges.find(bridge => bridge.name === '压堤桥').pos;
+const modernYadi = suSixBridges.find(bridge => bridge.name === '压堤桥').pos;
+export const yadiMidpoint = historicYadi.map((value, i) => (value + modernYadi[i]) / 2);
+
 export function buildQueryableFeatures({ worldStage = 'W4', modernSites = [], chapters = [], namedBridges = [] } = {}) {
   const bridges = namedBridges
     .filter(bridge => !suSixBridges.some(item => item.name === bridge.name))

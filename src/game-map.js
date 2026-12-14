@@ -537,7 +537,7 @@ export function createGameMap({
       const showBridgeLabels = view.zoom >= 2.15;
       ctx.font = `600 ${Math.round(10.5 * dpr)}px "Noto Serif SC", serif`;
       for (const b of namedBridges) {
-        if (thematicMode && suSixBridges.some(bridge => bridge.name === b.name)) continue;
+        if (thematicMode && (worldStage !== 'W4' || suSixBridges.some(bridge => bridge.name === b.name))) continue;
         const [sx, sy] = worldToScreen(b.pos[0], b.pos[1]);
         if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
         const active = selection?.id === `bridge-${b.name}` || hovered?.id === `bridge-${b.name}`;
@@ -571,7 +571,7 @@ export function createGameMap({
     }
 
     // 9. Modern Scenic Sights & Gardens
-    if (layers.sights) {
+    if (layers.sights && (!thematicMode || worldStage === 'W4')) {
       ctx.save();
       const font = `700 ${Math.round(11.5 * dpr)}px "Noto Serif SC", "Songti SC", serif`;
       for (const site of modernSites) {
@@ -662,18 +662,25 @@ export function createGameMap({
     if (layers.thematic) drawThematicLayer(dpr);
 
     // 11. Selected Arbitrary Point Pin
-    if (selection?.kind === 'point') {
+    if (selection && ['point', 'thematic'].includes(selection.kind)) {
       const [sx, sy] = worldToScreen(selection.x, selection.z);
       ctx.save();
       ctx.strokeStyle = '#8b3e33';
       ctx.lineWidth = 2 * dpr;
       ctx.beginPath();
-      ctx.arc(sx, sy, 9 * dpr, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 13 * dpr, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#8b3e33';
       ctx.beginPath();
-      ctx.arc(sx, sy, 3.2 * dpr, 0, Math.PI * 2);
-      ctx.fill();
+      if (selection.kind === 'point') {
+        ctx.arc(sx, sy, 3.2 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        drawLabelPill(selection.title, sx, sy, {
+          font: 'bold ' + 14 * dpr + 'px serif', offsetY: -26 * dpr,
+          bg: '#8b3e33', border: '#fff7dc', color: '#fff7dc',
+        });
+      }
       ctx.restore();
     }
 
@@ -708,6 +715,22 @@ export function createGameMap({
       ctx.restore();
     }
 
+    const shelter = nav?.shelter;
+    if (shelter?.visibleWorlds.includes(worldStage)) {
+      const [sx, sy] = worldToScreen(...shelter.entryPos);
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = '#006974';
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeRect(-5 * dpr, -5 * dpr, 10 * dpr, 10 * dpr);
+      ctx.restore();
+      const action = nav.trackingShelter === shelter.id ? '追踪中' : '避雨';
+      drawLabelPill(action + ' · ' + shelter.name + '入口 · ' + shelter.id, sx, sy, {
+        font: 'bold ' + 12 * dpr + 'px serif', offsetY: -28 * dpr,
+        bg: '#125665', border: '#baf1ed', color: '#fff7dc',
+      });
+    }
     updateScaleBar();
   }
 
@@ -716,7 +739,9 @@ export function createGameMap({
     const [x, z] = feature.pos;
     let note = feature.note ?? feature.quote ?? feature.credibility;
     if (feature.category === '测深点') {
-      note = state?.measurements[feature.id]?.label ?? '待测点，测量后显示教学模拟相对值。';
+      const readings = state?.measurements ?? {};
+      note = (readings[feature.id]?.label ?? '待测点，测量后显示教学模拟相对值。')
+        + ' · 测深 ' + Object.keys(readings).length + '/2 · 主题据《乞开杭州西湖状》';
     } else if (feature.category === '民情点') {
       note = feature.oralSummary + '「' + feature.quote + '」' + feature.credibility;
       if (state?.interviews[feature.id]) note += ' · 已采集';
@@ -755,7 +780,8 @@ export function createGameMap({
     ctx.fill();
     ctx.font = 11 * dpr + 'px serif';
     ctx.fillStyle = '#455541';
-    ctx.fillText('葑田示意区（历史推定）', ...worldToScreen(-34, -17));
+    ctx.textAlign = 'right';
+    ctx.fillText('葑田示意区（历史推定）', ...worldToScreen(-35, -17));
 
     const reported = ['M3', 'M4', 'M5', 'M6'].includes(state?.node);
     for (const folk of suFolkInterviews) {
@@ -770,7 +796,7 @@ export function createGameMap({
     }
 
     if (planned()) stroke(geography.su, '#a34c38', 2, [7, 5]);
-    const progress = worldStage === 'W2' ? getScene()?.construction ?? .48 : 1;
+    const progress = worldStage === 'W2' ? (getScene()?.campaignStage === 'W2' ? getScene().construction : .48) : 1;
     if (worldStage !== 'W1' && progress > 0) {
       const alignment = worldStage === 'W4' ? modernPaths.su : geography.su;
       stroke(pathPrefix(alignment, progress), '#a34c38', 3.5);
@@ -785,6 +811,11 @@ export function createGameMap({
       ctx.lineWidth = 1.6 * dpr;
       ctx.fill();
       ctx.stroke();
+      if (selection?.id !== bridge.id && view.zoom >= 1.65 && !compact.matches) {
+        drawLabelPill(bridge.name.replace('拟建留口', ''), sx - 41 * dpr, sy, {
+          font: 'bold ' + 13 * dpr + 'px serif', offsetY: 0, color: '#823e2e',
+        });
+      }
       mark(bridge, sx, sy);
     }
     for (const spot of suSurveyPoints) {
@@ -825,6 +856,11 @@ export function createGameMap({
     const belong = modal.querySelector('[data-query="belong"]').value;
     const keyword = modal.querySelector('[data-query="keyword"]').value;
     const results = queryMapFeatures(campaignFeatures(), { category, belong, keyword, worldStage });
+    if (selection?.kind === 'thematic' && !results.some(item => item.id === selection.id)) {
+      selection = null;
+      renderCard();
+      draw();
+    }
     modal.querySelector('[data-query="count"]').textContent = '匹配 ' + results.length + ' 项';
     modal.querySelector('[data-query="empty"]').hidden = results.length > 0;
     modal.querySelector('[data-query="results"]').innerHTML = results.map(feature =>
@@ -845,10 +881,15 @@ export function createGameMap({
   }
 
   function setThematicMode(on) {
+    if (thematicMode !== Boolean(on)) {
+      selection = hovered = null;
+      renderCard();
+    }
     thematicMode = Boolean(on);
     layers.thematic = thematicMode;
     modal.querySelector('[data-layer="thematic"]').checked = thematicMode;
     syncThematicUi();
+    runQuery();
     draw();
   }
 
@@ -912,6 +953,7 @@ export function createGameMap({
   function open() {
     if (isOpen) return;
     isOpen = true;
+    runQuery();
     modal.hidden = false;
     theater.dataset.gamemap = 'true';
     onOpenChange?.(true);
@@ -1007,7 +1049,7 @@ export function createGameMap({
   modal.querySelectorAll('[data-layer]').forEach(input => {
     input.addEventListener('change', () => {
       layers[input.dataset.layer] = input.checked;
-      if (input.dataset.layer === 'thematic') thematicMode = input.checked;
+      if (input.dataset.layer === 'thematic') return setThematicMode(input.checked);
       syncThematicUi();
       draw();
     });

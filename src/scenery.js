@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { SHELTER_SPOTS } from './shelters.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { architectureMaterial, finishArchitectureGeometry } from './architecture-materials.js';
 import { gardenWall, hallFront, ornament, pavilionBay, pillarBase, wallSkirt } from './architecture-details.js';
@@ -1407,6 +1408,18 @@ export function scenery(chapter, elevation, audit) {
   const rng = randomizer(89);
   const pavedDecks=[];
   const sites = shoreBuildings(root,palette,chapter,elevation,state.modern?pavedDecks:undefined);
+  if (chapter.id === 'causeway') {
+    const shelter = SHELTER_SPOTS.find(spot => spot.id === 'BLD-SU-001');
+    const [x, z] = shelter.pos;
+    const pavilion = new T.Group();
+    pavilion.userData.structure = shelter.name;
+    pavilion.scale.setScalar(meters(1));
+    pavilion.position.set(x, elevation(x, z), z);
+    root.add(pavilion);
+    shorePavilion(pavilion, palette, {
+      width: 5.6, depth: 5.6, eaves: 3.3, rise: 1.6, passage: true, elevation,
+    });
+  }
   const modern=state.modern;
   const shore = shoreline(modern);
   shoreTrees(root, shore, 29, elevation, chapter.position,modern);
