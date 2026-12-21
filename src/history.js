@@ -1,3 +1,5 @@
+import { modernPaths } from './modern-survey.js';
+
 const suMemorial = ['苏轼《乞开杭州西湖状》', 'https://zh.wikisource.org/zh-hant/乞開杭州西湖狀'];
 const songHistory = ['《宋史》卷三三八〈苏轼传〉', 'https://zh.wikisource.org/zh-hant/宋史/卷338'];
 const leifeng = ['杭州文保导览 · 雷峰塔遗址', 'https://wbdl.hzwbzx.cn/house?id=85'];
@@ -7,23 +9,32 @@ const snowRecord = ['张岱《陶庵梦忆》〈湖心亭看雪〉', 'https://zh
 const yangRecord = ['《古今图书集成》〈西湖水利〉', 'https://zh.wikisource.org/zh-hans/欽定古今圖書集成/方輿彙編/職方典/第0936卷'];
 const wupeng = ['浙江省政府 · 绍兴乌篷船制作技艺', 'https://www.ezhejiang.gov.cn/2018-12/16/c_305869.htm'];
 
+// The era in a subtitle describes the story. Only the Su campaign uses the Song world.
+export function visitMetadata(subtitle, sceneBucket = 'modern_full') {
+  return { subtitle, sceneBucket, replayDykeIntro: false };
+}
+
 export const supportStories = {
   plum: {
+    ...visitMetadata('北宋 · 孤山南麓 · 一鹤报客'),
     actor:'attendant', role:'林家童子', title:'一鹤报客', duration:7.8,
     beats:[[0,'童子迎住来客，请客人稍候。'], [2.1,'他抬手打开鹤笼。鹤一离岸，湖上的林逋便知道家里来了客人。'], [5.2,'沈括记下的这只鹤，是孤山与小舟之间的信使。']],
     evidence:'沈括记林逋泛舟时，童子在门前迎客，开笼放鹤。取景地点、衣着和开笼动作按记载演绎。', sources:[craneRecord],
   },
   causeway: {
+    ...visitMetadata('北宋 · 苏堤北岸 · 舟工运泥', 'song_sushi'),
     actor:'song-worker', role:'运泥舟工', title:'一篮葑泥', duration:7.8,
     beats:[[0,'舟工在岸边俯身握住泥篮。'], [2.3,'他提起一篮带草根的湖泥。这里挖出的葑泥，被运去堆筑长堤。'], [5.5,'一篮接一篮，疏浚出的葑泥最终连起了南北两岸。']],
     evidence:'《宋史》记载苏轼取葑田积于湖中为长堤。舟工无名，岸边提篮是对工地日常的演绎。', sources:[suMemorial,songHistory],
   },
   survey: {
+    ...visitMetadata('明 · 西里湖 · 葑田复水'),
     actor:'ming-worker', role:'疏浚舟工', title:'葑田复水', duration:7.8,
     beats:[[0,'舟工把清出来的草根和淤泥拢到一处。'], [2.3,'他提起泥篮，给浅水里的船让出行路。'], [5.5,'杨孟瑛疏湖后，原先被葑田挤占的地方重新见水。']],
     evidence:'地方文献记杨孟瑛清退葑田、疏湖筑堤。舟工及搬运细节为演绎。', sources:[yangRecord],
   },
   snow: {
+    ...visitMetadata('明 · 外西湖岸 · 舟子一叹'),
     actor:'snow-boatman', role:'雪夜舟子', title:'舟子一叹', duration:9.3,
     beats:[[0,'小舟泊在岸外，舟子拢了拢蓑衣。'], [2.8,'亭上早已有两位看雪的人。舟子想起这番相遇，低声念叨。'], [5.2,'「莫说相公痴，更有痴似相公者。」']],
     evidence:'张岱在《湖心亭看雪》结尾记下舟子的这句话。小舟借鉴江南乌篷船形制，原文只称「小舟」。', sources:[snowRecord,wupeng],
@@ -33,6 +44,7 @@ export const supportStories = {
 export const chapters = [
   {
     id: 'wells', date: '781–784', era: '唐', reign: '建中至兴元', title: '六井引湖',
+    ...visitMetadata('唐 · 钱塘湖东岸 · 六井引湖'),
     person: '李泌', place: '钱塘湖东岸', theme: 'spring', voice: '一瓢湖水，流入人间。', caption: '李泌在湖滨俯身，察看新开的引水口。',
     quote: '自唐李泌始引湖水作六井。', credit: '苏轼《乞开杭州西湖状》',
     history: '李泌在杭州刺史任内组织开凿六井，引西湖水供城中居民使用。苏轼在三个世纪后的奏状中追述了这项工程。',
@@ -42,6 +54,7 @@ export const chapters = [
   },
   {
     id: 'spring', date: '823–824', era: '唐', reign: '长庆年间', title: '白沙堤上',
+    ...visitMetadata('唐 · 白沙堤口 · 驻马春行'),
     person: '白居易', place: '孤山东端 · 白沙堤口', theme: 'spring', voice: '绿杨阴里，春光正好。', caption: '白居易驻马堤口，望向柳阴下的白沙堤。',
     quote: '最爱湖东行不足，\n绿杨阴里白沙堤。', credit: '白居易《钱塘湖春行》',
     history: '《钱塘湖春行》写到孤山、白沙堤和浅草马蹄。白沙堤即今白堤一带。白居易另主持湖岸水利工程，并于长庆四年作《钱塘湖石记》。',
@@ -51,6 +64,7 @@ export const chapters = [
   },
   {
     id: 'relic', date: '977', era: '吴越', reign: '太平兴国二年', title: '夕照起塔',
+    ...visitMetadata('吴越 · 夕照山 · 建雷峰塔'),
     person: '钱俶', place: '南岸夕照山', theme: 'amber', voice: '山前新塔，照入湖光。', caption: '钱俶展开经卷，抬眼望向山上的新塔。',
     quote: '舍入西关砖塔，永充供养。', credit: '吴越王雷峰塔陀罗尼经卷题记',
     history: '吴越国王钱俶兴建雷峰塔。经卷题记纪于乙亥（975），杭州文保导览将建塔系于977年，记初建为八面七层。此章采用977年作叙事节点。',
@@ -60,6 +74,7 @@ export const chapters = [
   },
   {
     id: 'plum', date: '约1020', era: '北宋', reign: '真宗朝 · 取景年代', title: '孤山疏影',
+    ...visitMetadata('北宋 · 孤山南麓 · 赏梅观鹤'),
     person: '林逋', place: '孤山南麓', theme: 'winter', voice: '梅影横斜，暗香自来。', caption: '林逋拨开梅枝，目送一只鹤飞过水面。',
     quote: '疏影横斜水清浅，\n暗香浮动月黄昏。', credit: '林逋《山园小梅》',
     history: '《咸淳临安志》载林逋结庐孤山。《梦溪笔谈》记他常泛舟，家中养鹤，童子以放鹤报客。约1020年为其居孤山时期的取景年份。',
@@ -69,6 +84,7 @@ export const chapters = [
   },
   {
     id: 'causeway', date: '1090', era: '北宋', reign: '元祐五年', title: '一堤初筑',
+    ...visitMetadata('北宋 · 苏堤北岸 · 开湖筑堤', 'song_sushi'),
     person: '苏轼', place: '苏堤北岸 · 筑堤工地', theme: 'mist', voice: '一抔葑泥，堆成南北长堤。', caption: '苏轼和舟工站在北岸，沿湖面察看将要筑起的堤线。',
     quote: '杭州之有西湖，\n如人之有眉目。', credit: '苏轼《乞开杭州西湖状》',
     history: '元祐五年，苏轼上奏请疏浚西湖。《宋史》记载取葑田堆于湖中，筑长堤沟通南北，成为后来所称的苏堤。',
@@ -78,6 +94,7 @@ export const chapters = [
   },
   {
     id: 'survey', date: '1508', era: '明', reign: '正德三年', title: '重开西湖',
+    ...visitMetadata('明 · 西里湖 · 清淤筑杨堤'),
     person: '杨孟瑛', place: '西里湖 · 杨堤初筑', theme: 'amber', voice: '归田为水，重新见湖。', caption: '杨孟瑛持图踏勘，船工把挖出的湖泥向西运送。',
     quote: '正德三年，郡守杨孟瑛锐情恢拓，力排群议。', credit: '《古今图书集成》〈西湖水利〉',
     history: '杭州知府杨孟瑛推动疏浚西湖，清退湖中葑田。《西湖志纂》引《西湖游览志》，记疏湖后在苏堤以西筑杨堤。',
@@ -87,6 +104,7 @@ export const chapters = [
   },
   {
     id: 'snow', date: '1632', era: '明', reign: '崇祯五年 冬', title: '湖心看雪',
+    ...visitMetadata('明 · 外西湖岸 · 夜看湖心亭雪'),
     person: '张岱', place: '外西湖岸 · 遥望湖心亭', theme: 'snow', voice: '长堤一痕，湖心亭一点。', caption: '张岱裹着毳衣，和舟子在岸边望向雪中的湖心亭。',
     quote: '天与云、与山、与水，\n上下一白。', credit: '张岱《陶庵梦忆》〈湖心亭看雪〉',
     history: '张岱自记崇祯五年十二月，大雪三日后乘小舟往湖心亭。湖心亭在1552年始建，1600年改建清喜阁，早于这次夜游。',
@@ -96,6 +114,7 @@ export const chapters = [
   },
   {
     id: 'rubble', date: '1924', era: '民国', reign: '民国十三年 · 塔圮之后', title: '塔倒经存',
+    ...visitMetadata('民国 · 雷峰塔遗址 · 塔倒经存'),
     person: '陈曾寿', place: '雷峰塔遗址', theme: 'mist', voice: '塔影已去，文字尚在。', caption: '陈曾寿在塔基旁捧起一卷旧经。',
     quote: '', credit: '',
     history: '1924年雷峰塔倒塌，塔砖中的经卷散出。上海博物馆记诗人陈曾寿当时居杭州，觅得数卷，后来围绕塔与经卷题画、邀友人题跋。',
@@ -105,6 +124,7 @@ export const chapters = [
   },
   {
     id: 'today', date: '今', era: '当代', reign: '今景 · 2011年列入世界遗产', title: '今人同游',
+    ...visitMetadata('当代 · 西湖 · 今人同游'),
     person: '湖上游人', place: '西湖 · 今景', theme: 'spring', voice: '湖光仍在，轮到你来。', caption: '一位游人停步望湖，与你看见同一片山水。',
     quote: '', credit: '',
     history: '新雷峰塔2002年建成，覆盖和保护旧塔遗址。杨公堤一带2003年整治并开放。2011年杭州西湖文化景观列入《世界遗产名录》。',
@@ -119,7 +139,7 @@ export const chapters = [
 export const geography = {
   lake: [[-38,-23],[-28,-23],[-20,-24],[-15,-29],[-4,-34],[5,-42],[11,-43],[19,-45],[25,-46],[28,-40],[31,-30],[36,-22],[37,-19],[32,-16],[30,-12],[29,-7],[27,-3],[24,1],[20,4],[17,9],[17,15],[17.5,22],[19,28],[18,34],[14,36],[10,30],[7.1,24],[4.6,26],[3.1,29],[-2.7,30],[-2.6,33],[-.1,36],[-5.4,38],[-11,40],[-19,44],[-25,44],[-28,37],[-30,33],[-28,27],[-27,23],[-24,19],[-23,14],[-23,11],[-27,8],[-31,9],[-34,11],[-40,11],[-40,3],[-38,-6],[-39,-12]],
   bai: [[-4.7,-22.45],[-2.1,-24.46],[1.2,-29.08],[4.4,-33.55],[8.2,-38.44],[12.6,-42.1]],
-  su: [[-26.99,-25.73],[-26.1,-22.3],[-24.5,-16.1],[-22.5,-8.9],[-20.4,-1.4],[-18.7,5.3],[-16.8,11.9],[-14.8,19.4],[-12.9,24.5],[-10.1,29.9],[-7,37.3],[-5.64,40.57]],
+  su: [[-26.99,-25.73], ...modernPaths.su, [-5.64,40.57]],
   yang: [[-35.9,-25.2],[-34.25,-15.5],[-32.5,-5.4],[-30.3,3.4],[-31.55,11.1],[-34.6,18],[-29.5,26.4],[-23.2,33.4],[-19.3,43.3]],
   yangModern: [[-37.5,-25],[-36.6,-13.1],[-35.6,-3.4],[-34.6,4.4],[-32.9,8.5],[-39.9,14.1],[-38.1,21.3],[-34.1,25.8],[-26.1,28.4],[-22.7,33.1],[-19.6,43.8]],
   gushan: [-11.5,-22.7,7.65,4.55],
@@ -212,7 +232,7 @@ export const fabricNotes = [
   },
   {
     title: '苏堤与杨堤',
-    detail: '苏堤随1090年工程从水面上形成。简化堤线两端延至陆路接头，按现状全长约2797米校准。堤宽采用现状范围的中值35米，六桥的局部跨径取实测现状作比例参照，宋代桥栏与施工次序作示意。明杨堤与现代杨公堤分别使用近似线位。',
+    detail: '苏堤随1090年工程从水面上形成。堤线沿今天的六处水口延伸，两端接上南北岸。',
     sources: [songHistory,['杭州发布 · 苏堤六桥测量资料','https://m.thepaper.cn/newsDetail_forward_19443734'],['杭州 · 苏堤春晓申遗资料','https://z.hangzhou.com.cn/011xhsy/content/2011-06/21/content_3772923.htm'],['杭州网 · 景行古桥与杨堤旧址', 'https://pic.hangzhou.com.cn/hzyx/content/content_8744674_0.html'],['2003年西湖综合保护工程开放报道', 'https://zjnews.zjol.com.cn/system/2003/10/01/001985907.shtml']],
   },
   {

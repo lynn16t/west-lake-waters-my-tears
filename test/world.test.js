@@ -45,13 +45,13 @@ test('水面可泛舟，地标按期影响岸面和通行', () => {
 test('苏堤展演从无堤开始，土堤先于最后一批桥孔完工', () => {
   const state = landmarksAt('causeway');
   assert.deepEqual(suConstruction(0),{earth:0,bridges:0});
-  assert.equal(surfaceHeight(-18.7,5.3,state,0),0);
+  assert.equal(surfaceHeight(...geography.su[6],state,0),0);
   const midway = suConstruction(12);
   assert.ok(midway.earth > midway.bridges && midway.bridges > 0);
   assert.equal(suConstruction(18).earth,1);
   assert.ok(suConstruction(18).bridges < 1);
   assert.deepEqual(suConstruction(22),{earth:1,bridges:1});
-  assert.equal(surfaceHeight(-18.7,5.3,state,1),suDeckHeight);
+  assert.equal(surfaceHeight(...geography.su[6],state,1),suDeckHeight);
   assert.equal(widths.su*metersPerUnit*2,35);
   assert.equal(structureMeters.suBridges.length,6);
   const length = geography.su.slice(1).reduce((sum,[x,z],i)=>sum+Math.hypot(x-geography.su[i][0],z-geography.su[i][1]),0);

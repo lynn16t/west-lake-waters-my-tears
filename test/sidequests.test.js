@@ -33,12 +33,12 @@ const tick = (s, now, patch) => s.tick({ ...visit, now, ...patch });
 const newVisit = options => createEncounterScheduler({ storage: memory(), seed: DEMO_SEEDS.bai, ...options });
 
 function rain(s, patch = {}, start = 0) {
-  for (const n of [0, 5, 7, 16.99]) {
+  for (const n of [0, 2, 4, 4.99]) {
     const step = tick(s, start + n, patch);
-    assert.equal(step.completed, n >= 7);
+    assert.equal(step.completed, false);
     assert.ok(!step.frame);
   }
-  return tick(s, start + 17, patch);
+  return tick(s, start + 5, patch);
 }
 
 test('T01 · W1–W3 北岸连续降雨只发避雨提示，保留主线与输入', () => {
@@ -110,16 +110,16 @@ test('T04 · 檐下起雨，无绕路指引，站定 2 秒，复雨和读档沿�
   assert.equal(isUnderQualifiedShelter(hill, { ...visit, clearanceM: 8 }), false);
   tick(s, 0);
   tick(s, 4, { intensity: .2 });
-  tick(s, 5);
-  assert.ok(!tick(s, 9.9).raining);
+  tick(s, 5, { moving: true });
+  assert.ok(!tick(s, 9.9, { moving: true }).raining);
   assert.equal(tick(s, 10).recommendation, null);
   tick(s, 11, { moving: true });
   assert.ok(!tick(s, 12).completed);
   assert.ok(tick(s, 14).completed);
   tick(s, 15, { covered: false });
   tick(s, 16);
-  assert.equal(tick(s, 27).draw, null);
-  const first = tick(s, 28);
+  assert.equal(tick(s, 19.99).draw, null);
+  const first = tick(s, 20);
   assert.equal(first.draw.result, 'NONE');
   assert.equal(tick(s, 29, { intensity: 0 }).raining, false);
   s = newVisit({ storage });
@@ -185,15 +185,15 @@ test('T07 · 迟到、中途走远、雨停后回头只见剩余片段', () => {
   const s = newVisit();
   rain(s, { subtitles: false, visible: false });
   assert.deepEqual(s.history(), []);
-  assert.equal(tick(s, 19, { visible: false, subtitles: false }).frame.phase, 'steps');
+  assert.equal(tick(s, 7, { visible: false, subtitles: false }).frame.phase, 'steps');
   assert.deepEqual(s.history(), []);
-  assert.equal(tick(s, 29).frame.phase, 'sleeves');
+  assert.equal(tick(s, 17).frame.phase, 'sleeves');
   assert.deepEqual(s.history(), ['EVT-BAI']);
-  tick(s, 36, { pos: [0, 0], intensity: 0 });
-  const end = tick(s, 55, { intensity: 0 });
+  tick(s, 24, { pos: [0, 0], intensity: 0 });
+  const end = tick(s, 43, { intensity: 0 });
   assert.equal(end.frame.phase, 'boat');
   assert.equal(end.frame.elapsed, 38);
-  assert.equal(tick(s, 62).frame, null);
+  assert.equal(tick(s, 50).frame, null);
   const entry = s.notes.list()[0];
   assert.equal(entry.kind, 'midway');
   assert.match(entry.text, /我来时/);
@@ -208,7 +208,7 @@ test('T08 · 默认静音，可选环境声字幕，弱动效保留脚步和诗�
     const s = newVisit();
     const result = rain(s, { subtitles, audible: false, reduced: true });
     assert.equal(result.frame.steps, subtitles);
-    assert.equal(tick(s, 36).frame.phase, 'verse');
+    assert.equal(tick(s, 24).frame.phase, 'verse');
   }
 });
 
@@ -221,7 +221,7 @@ test('T09 · 听雨与全程手札，建筑换版后按编号查原诗和取景�
   assert.equal(plain.source, undefined);
   const s = newVisit();
   rain(s);
-  for (let now = 18; now <= 62; now++) tick(s, now);
+  for (let now = 6; now <= 50; now++) tick(s, now);
   const [note] = s.notes.list();
   assert.equal(note.kind, 'full');
   assert.match(note.text, /脚步.*走入.*衣袖.*拂波.*望舟/);
@@ -296,7 +296,7 @@ test('S10 · 编辑、清空、删除和读档独立于主线凭据与自然去�
   tick(s, 5, { pos: willow, intensity: 0 });
   tick(s, 42, { intensity: 0 });
   rain(s, {}, 50);
-  for (let now = 68; now <= 112; now++) tick(s, now);
+  for (let now = 56; now <= 100; now++) tick(s, now);
   const history = storage.getItem(HISTORY_KEY);
   assert.deepEqual(JSON.parse(history), ['EVT-FRIEND', 'EVT-BAI']);
   assert.deepEqual(notes.list().map(n => n.kind), ['full', 'friend']);

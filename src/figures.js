@@ -14,8 +14,9 @@ function footprint(parent) {
       void main(){
         vec2 p=vShade-.5;
         float penumbra=1.-smoothstep(.04,.50,length(p));
-        float contact=1.-smoothstep(.025,.31,length(p*vec2(.91,1.55)));
-        gl_FragColor=vec4(.12,.14,.105,penumbra*.22+contact*.30);
+        vec2 feet=vec2(abs(p.x)-.083,p.y);
+        float contact=1.-smoothstep(.02,.185,length(feet*vec2(1.15,1.55)));
+        gl_FragColor=vec4(.105,.116,.088,penumbra*.26+contact*.39);
       }`,
   });
   const shadow = mesh(parent, new T.PlaneGeometry(1, 1), material);
@@ -36,6 +37,8 @@ const portraits = {
   rubble: [2, 1, 4, 1.74],
   today: [2, 2, 4, 1.78],
   attendant: [3, 0, 4, 1.34],
+  'water-carrier': [3, 0, 4, 1.59],
+  'lake-farmer': [2, 3, 4, 1.66],
   'song-worker': [3, 1, 4, 1.69],
   'snow-boatman': [3, 2, 4, 1.68],
   'ming-worker': [3, 3, 4, 1.70],
@@ -56,7 +59,7 @@ export function setPortraitLight(sun, sky, moonlight) {
 
 function loadAtlas(index) {
   if (atlasCache.has(index)) return atlasCache.get(index);
-  const promise = new T.TextureLoader().loadAsync(`/assets/${atlasFiles[index]}`).then(texture => {
+  const promise = new T.TextureLoader().loadAsync(`${import.meta.env?.BASE_URL ?? '/'}assets/${atlasFiles[index]}`).then(texture => {
     texture.colorSpace = T.SRGBColorSpace;
     texture.anisotropy = 4;
     const image = texture.image;
@@ -184,11 +187,11 @@ function portrait(parent, id, style = {}) {
         float ink=smoothstep(.035,.22,luminance)*(1.-smoothstep(.66,.91,luminance));
         float skin=smoothstep(.025,.14,paint.r-paint.b)*smoothstep(.28,.60,luminance);
         paint*=mix(vec3(1.),clamp(wash,.65,1.33),robe*ink*(1.-skin)*uWashAmount*smoothstep(.28,.84,c.a));
-        float skyFill=mix(.08,.22,smoothstep(.08,.88,uv.y));
+        float skyFill=mix(.16,.39,smoothstep(.08,.88,uv.y));
         paint*=mix(vec3(1.),uLight,skyFill)*mix(.95,1.025,smoothstep(.02,.85,uv.y));
         gl_FragColor=vec4(paint,c.a * uPresence);
-        #include <colorspace_fragment>
         #include <fog_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const object = mesh(parent, paperPlane, material);
@@ -249,6 +252,27 @@ function portrait(parent, id, style = {}) {
 }
 
 // Kept outside the resident cast, hit testing, name tags and collision registry.
+export function willowVisitor(parent) {
+  const root=new T.Group();
+  root.scale.setScalar(meters(1));
+  parent.add(root);
+  const visitor=portrait(root,'today',{echo:true});
+  const eye=new T.Vector3(), joints=new T.Vector3();
+  return {
+    walk(x,y,z,t,camera) {
+      root.position.set(x,y,z);
+      const step=Math.sin(t*26);
+      eye.subVectors(camera.position,root.position);
+      visitor.object.material.uniforms.uPresence.value=T.MathUtils.smoothstep(Math.min(t,1-t),0,.15);
+      visitor.update(0,.025*Math.abs(step),0,0,0,false,eye,joints.set(.018*step,0,0),t*4.6);
+    },
+    dispose() {
+      root.removeFromParent();
+      visitor.object.material.dispose();
+    },
+  };
+}
+
 export function createEcho(parent, friend) {
   const root = new T.Group();
   root.visible = false;

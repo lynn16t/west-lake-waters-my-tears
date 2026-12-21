@@ -1,6 +1,7 @@
 import * as T from 'three';
+import { replaceShell } from './model-assets.js';
 import { architectureMaterial } from './architecture-materials.js';
-import { auditBuilding, batchMasonry, box, link, mesh, pigment, shorePlaque, stoneFooting } from './scenery.js';
+import { auditBuilding, batchMasonry, box, entranceSteps, link, mesh, pigment, shorePlaque, stoneFooting } from './scenery.js';
 import { meters } from './world.js';
 
 const TAU = Math.PI * 2;
@@ -20,7 +21,7 @@ export function createGushanPalette(base) {
     vermilion: architectureMaterial(0x8c352a, 'wood-timber'),
     granite: architectureMaterial(0x8e938e, 'stone-masonry'),
     bluestone: architectureMaterial(0x7c8284, 'stone-masonry'),
-    marble: pigment(0xf0eee6, { roughness: 0.72 }),
+    marble: architectureMaterial(0xb2b1a6, 'rock', { map: null, roughness: 0.82, normalScale: new T.Vector2(.34,.34) }),
     gold: pigment(0xc9a452, { roughness: 0.42, metalness: 0.45 }),
     lattice: pigment(0x35251c, { roughness: 0.68 }),
     glass: pigment(0x425256, { roughness: 0.32, metalness: 0.15 }),
@@ -166,12 +167,27 @@ export function jiangnanRoof(parent, mat, ridgeMat, {
       if (s === 1) m.rotation.y = Math.PI;
     }
   }
-  // Hip ridges to flying corners
+  // Trace the actual triangulated roof, including its curvature and corner flare.
+  // A straight ridge from the peak to the eave floats above the concave tiles.
+  function ridgePoint(sx,sz,t) {
+    const x=T.MathUtils.lerp(ridgeHalf,halfW,t);
+    const u=(1+sx*x/halfW)*nx/2, v=(1+sz*t)*nz/2;
+    const i=Math.min(nx-1,Math.floor(u)), j=Math.min(nz-1,Math.floor(v));
+    const a=j*(nx+1)+i,b=a+nx+1,fx=u-i,fz=v-j;
+    return [0,1,2].map(k=>{
+      const at=n=>pos[3*n+k];
+      const coord=fx+fz<=1 ? at(a)*(1-fx-fz)+at(a+1)*fx+at(b)*fz
+        : at(b+1)*(fx+fz-1)+at(a+1)*(1-fz)+at(b)*(1-fx);
+      return k===1 ? coord+.032 : coord;
+    });
+  }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    link(group, ridgeMat,
-      [sx * ridgeHalf, rise + 0.04, 0],
-      [sx * halfW * 1.04, rise * upturn * 1.02, sz * halfD * 1.04],
-      0.065, 0.05, 5);
+    let prev=ridgePoint(sx,sz,0);
+    for(let i=1;i<=nz;i++){
+      const next=ridgePoint(sx,sz,i/nz);
+      link(group,ridgeMat,prev,next,.068,.068,6);
+      prev=next;
+    }
   }
   return group;
 }
@@ -222,11 +238,11 @@ export function buildJiangnanHall(parent, palette, elevation, {
   // Bluestone plinth + ground footing + front stairs
   stoneFooting(root, palette.granite, elevation, { width: width + 1.2, depth: depth + 1.2, top: plinthH - 0.08 });
   box(root, palette.stoneLight, 0, plinthH - 0.04, 0, width + 1.35, 0.08, depth + 1.35).userData.footing = true;
-  const stairW = Math.min(4.6, width * 0.28);
-  for (let s = 0; s < 3; s++) {
-    box(root, palette.stoneLight, 0, plinthH * (1 - (s + 0.5) / 3) - 0.04, depth * 0.5 + 0.7 + s * 0.34, stairW, plinthH / 3, 0.36).userData.footing = true;
-  }
+  entranceSteps(root, palette.stoneLight, elevation, {
+    edge: depth / 2 + .675, width: Math.min(4.6, width * .28), top: plinthH,
+  });
 
+  const hallStart = root.children.length;
   const colDia = Math.max(0.24, Math.min(0.34, floorH * 0.095));
   const baySpan = width / bays;
 
@@ -335,6 +351,12 @@ export function buildJiangnanHall(parent, palette, elevation, {
 
   auditBuilding(root, name, plinthH, width * 0.5 + 0.9, depth * 0.5 + 0.9,
     root.children.slice(roofStart), root.children.slice(shellStart, roofStart));
+  if (name.startsWith('浙博') || name==='楼外楼 · 主楼') {
+    const museum=name.startsWith('浙博');
+    const [w,d,h]=museum ? [26,11.6,3.3] : [28,12.2,3.45];
+    replaceShell(root,hallStart,museum?'hall_museum':'hall_louwailou',[0,plinthH,0],
+      [width/w,floorH/h,depth/d],model=>shorePlaque(model,plaque,h-.56,d/2+.878,3.07));
+  }
   batchMasonry(root);
   return root;
 }
@@ -358,7 +380,8 @@ export function buildStoneArchway(parent, palette, elevation, {
   const centerH = height * 0.66;
   const sideH = height * 0.54;
 
-  stoneFooting(root, palette.granite, elevation, { width: width + 1.0, depth: 2.2, top: 0.22 });
+  // Keep the passage at paving height. Only the posts sit on raised bases.
+  for (const x of xs) stoneFooting(root, palette.granite, elevation, { x, width: .86, depth: 1.64, top: .20 });
   for (const [i, px] of xs.entries()) {
     const inner = i === 1 || i === 2;
     const h = inner ? centerH : sideH;
@@ -472,6 +495,7 @@ export function buildJiangnanPavilion(parent, palette, elevation, {
   tombMound = false,
   rearCliffWall = false,
   sideWallArches = false,
+  stepWidth,
   terrace = null, // { width, depth, height }
   stele = false,
   plaque = null,
@@ -485,10 +509,12 @@ export function buildJiangnanPavilion(parent, palette, elevation, {
 
   if (terrace) {
     stoneFooting(root, palette.granite, elevation, { width: terrace.width, depth: terrace.depth, top: plinthTop - 0.08 });
-    box(root, palette.stoneLight, 0, plinthTop - 0.04, 0, terrace.width + 0.18, 0.08, terrace.depth + 0.18).userData.footing = true;
+    const deck = box(root, palette.stoneLight, 0, plinthTop - 0.04, 0, terrace.width + 0.18, 0.08, terrace.depth + 0.18);
+    deck.userData.footing = true;
+    deck.userData.plantWalkway = true;
     // Carved lakeside stone balustrade along front & sides
     const tw = terrace.width * 0.5 - 0.15, td = terrace.depth * 0.5 - 0.15;
-    for (const [ax, az, bx, bz] of [[-tw, td, tw, td], [-tw, -td, -tw, td], [tw, -td, tw, td]]) {
+    for (const [ax, az, bx, bz] of [[-tw, td, -1.5, td], [1.5, td, tw, td], [-tw, -td, -tw, td], [tw, -td, tw, td]]) {
       const len = Math.hypot(bx - ax, bz - az);
       const posts = Math.max(2, Math.round(len / 2.2));
       for (let i = 0; i <= posts; i++) {
@@ -500,9 +526,16 @@ export function buildJiangnanPavilion(parent, palette, elevation, {
     }
   } else {
     stoneFooting(root, palette.granite, elevation, { width: width + 1.2, depth: depth + 1.2, top: plinthTop - 0.06, corners });
-    box(root, palette.stoneLight, 0, plinthTop - 0.03, 0, width + 1.25, 0.06, depth + 1.25).userData.footing = true;
+    const plinth = box(root, palette.stoneLight, 0, plinthTop - 0.03, 0, width + 1.25, 0.06, depth + 1.25);
+    plinth.userData.footing = true;
+    plinth.userData.plantWalkway = true;
   }
+  entranceSteps(root, palette.stoneLight, elevation, {
+    edge: terrace ? terrace.depth / 2 + .09 : depth / 2 + .625,
+    width: stepWidth ?? Math.min(2.4, width * .48), top: plinthTop,
+  });
 
+  const pavilionStart=root.children.length;
   // Columns
   if (corners >= 6) {
     const rad = width * 0.48;
@@ -573,6 +606,10 @@ export function buildJiangnanPavilion(parent, palette, elevation, {
   const rz = Math.max(depth * 0.5 + 0.85, (terrace?.depth ?? 0) * 0.5);
   auditBuilding(root, name, plinthTop, rx, rz,
     root.children.slice(roofStart), root.children.slice(shellStart, roofStart));
+  if (name==='放鹤亭' || name==='西湖天下景亭') {
+    replaceShell(root,pavilionStart,name==='放鹤亭'?'pavilion_fanghe':'pavilion_tianxiajing',
+      [0,plinthTop,0],undefined,model=>shorePlaque(model,plaque,eaves-.53,width*.44+.35,2.31));
+  }
   batchMasonry(root);
   return root;
 }

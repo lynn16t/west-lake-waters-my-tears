@@ -1,5 +1,15 @@
+import { buildFolkCourts } from './folk-courts.js';
+import { syncWillow } from './willow-memory.js';
+import { createLakeStops, plumCourt } from './lake-stops.js';
+import { suConstructionNpcs, suPosts, suWillowPlantingSpots } from './su-campaign-data.js';
+import { initWalker } from './ground-walker.js';
+import { createSceneLoader } from './scene-loader.js';
 import * as T from 'three';
-import { buildingCollision, keepSceneryPlants } from './building-collision.js';
+import { setWindowLight } from './model-assets.js';
+import { prepareWoodland } from './ez-woodland.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { createLakeReflection } from './lake-reflection.js';
+import { buildingCollision, keepSceneryPlants, trunkBounds, walkwayClearance } from './building-collision.js';
 import { actorFooting, createEcho, encounter, preloadPortraits, setPortraitLight } from './figures.js';
 import { SHELTER_SPOTS, along, distanceM, insideRoof, qualified, willowLocation } from './shelters.js';
 import { chapters, geography } from './history.js';
@@ -15,24 +25,24 @@ import { createInkPostPipeline } from './ink-post.js';
 import { randomizer, removeTree, scenery } from './scenery.js';
 import { sceneTreeIndex } from './soundscape-trees.js';
 import { loadTerrain } from './terrain.js';
-import { setInkFloraStyleMix, setInkWind } from './ink-flora.js';
+import { inkBounds, inkCanopyBounds, setInkFloraStyleMix, setInkWind } from './ink-flora.js';
 import { lakesideLawn } from './lawn.js';
 import { vegetation } from './vegetation.js';
-import { wildlife } from './wildlife.js';
+import { wildlife, makeInkBird } from './wildlife.js';
 import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightBounds, flightClearance, gazeScore, headingTo, inspectionPoint, isAtFlightBoundary, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
 
 const lakeThemes = {
-  spring: { fog: 0xc9d9ce, near: 0x629e94, far: 0xb4cdca, sky: 0xffebca, bank: 0xa0b18a, air:0xa8c9d4 },
-  mist: { fog: 0xc3d3d0, near: 0x6b9b92, far: 0xa9c9c4, sky: 0xffebd1, bank: 0x97ad95, air:0xb3ccd1 },
-  amber: { fog: 0xe2d7bf, near: 0x759f97, far: 0xc0d1c5, sky: 0xffdfab, bank: 0xaaaf8d, air:0xc1d3d1 },
-  winter: { fog: 0xd1dad6, near: 0x91afa8, far: 0xbdcdcd, sky: 0xeceadf, bank: 0xa7b2a5, air:0xbacbd5 },
-  snow: { fog: 0xc5d3d9, near: 0x738f9b, far: 0xaac1ca, sky: 0xdde7eb, bank: 0xa7b8b8, air:0xb6cad8 },
-  present: { fog: 0xc7dad7, near: 0x62a2a1, far: 0xa9cbd1, sky: 0xffeac9, bank: 0xa8b592, air:0xa2c6d6 },
+  spring: { fog: 0xd4e4df, near: 0x24593b, far: 0x527360, sky: 0xffefd0, bank: 0x7a9670, air: 0x72aed6 },
+  mist: { fog: 0xcbdad8, near: 0x28543e, far: 0x627e70, sky: 0xffefd5, bank: 0x7b937c, air: 0x88b8cc },
+  amber: { fog: 0xe6d4bc, near: 0x354f32, far: 0x73795c, sky: 0xffd59c, bank: 0x8c9374, air: 0x9bb5ca, glow: 0.42 },
+  winter: { fog: 0xd3dde0, near: 0x324f41, far: 0x70867b, sky: 0xf1ece0, bank: 0x879588, air: 0x9ab7cc },
+  snow: { fog: 0xcbd9e2, near: 0x324c46, far: 0x718681, sky: 0xe4edf2, bank: 0x8ea0a4, air: 0x9ab6cc },
+  present: { fog: 0xd5e6e8, near: 0x24492d, far: 0x45654e, sky: 0xfff0d4, bank: 0x7b9473, air: 0x6aa8d6 },
 };
 const scenicLight = {
-  'leifeng-view':{fog:0xdfc9ab,near:0x789f9b,far:0xcab7a8,sky:0xffcb98,air:0xb0bacf,glow:.58},
-  jingci:{fog:0xd4c9b3,near:0x789c9a,far:0xbdcbc2,sky:0xffd5a2,air:0xb0c2cc,glow:.29},
-  peaks:{fog:0xc5d6d4,near:0x78a6a0,far:0xb7d0d4,air:0xb4cbd5,mist:true},
+  'leifeng-view': { fog: 0xe3cab0, near: 0x344c2d, far: 0x817960, sky: 0xffc890, air: 0x92a8c8, glow: 0.64 },
+  jingci: { fog: 0xd9cbb4, near: 0x2b4d31, far: 0x6a7759, sky: 0xffd39e, air: 0x8aa9c2, glow: 0.34 },
+  peaks: { fog: 0xcad9da, near: 0x28523b, far: 0x577769, air: 0x8ab5ce, mist: true },
 };
 const vectors = {
   focus: new T.Vector3(),
@@ -54,7 +64,7 @@ const centerRay = new T.Vector2(0, 0);
 const smooth = (value, min, max) => T.MathUtils.smoothstep(value, min, max);
 const holdSeconds = .67;
 const lookLimit = Math.PI / 2 - .018;
-const shadowRadius = meters(48);
+const shadowRadius = meters(56);
 const overviewSun = new T.Vector3(-14,27,7).normalize();
 const sunOffset = new T.Vector3(-.70,.62,.714).normalize();
 const shadowRight = new T.Vector3();
@@ -65,8 +75,89 @@ const clampRoutePoint = (x, z) => [
   T.MathUtils.clamp(z, flightBounds.north + .5, flightBounds.south - .5),
 ];
 
+function createSkyEnvironment(renderer) {
+  if (typeof document === 'undefined' || typeof T.PMREMGenerator !== 'function') return null;
+  try {
+    const pmrem = new T.PMREMGenerator(renderer);
+    const envScene = new T.Scene();
+    const dome = new T.Mesh(
+      new T.SphereGeometry(20, 24, 16),
+      new T.ShaderMaterial({
+        side: T.BackSide,
+        depthWrite: false,
+        vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          varying vec3 vDir;
+          void main() {
+            vec3 d = normalize(vDir);
+            float h = d.y;
+            vec3 zenith = vec3(0.42, 0.67, 0.90);
+            vec3 horizon = vec3(0.95, 0.91, 0.84);
+            vec3 ground = vec3(0.32, 0.42, 0.36);
+            vec3 col = h >= 0.0
+              ? mix(horizon, zenith, smoothstep(0.0, 0.68, h))
+              : mix(horizon * 0.78, ground, smoothstep(0.0, 0.45, -h));
+            float sunHalo = pow(max(0.0, dot(d, normalize(vec3(-0.46, 0.56, 0.32)))), 12.0);
+            col += vec3(0.32, 0.25, 0.14) * sunHalo;
+            gl_FragColor = vec4(col, 1.0);
+          }`,
+      })
+    );
+    envScene.add(dome);
+    const target = pmrem.fromScene(envScene, 0.04);
+    dome.geometry.dispose();
+    dome.material.dispose();
+    pmrem.dispose();
+    return target;
+  } catch {
+    return null;
+  }
+}
+
+function westLakeSky(renderer,stage,sky) {
+  let fallback=createSkyEnvironment(renderer);
+  stage.environment=fallback?.texture ?? null;
+  const skies=new Map();
+  let selected;
+  async function load(name) {
+    const texture=await new HDRLoader().loadAsync(`${import.meta.env?.BASE_URL ?? '/'}assets/hdri/${name}.hdr`);
+    texture.name=name;
+    texture.wrapS=T.RepeatWrapping;
+    const pmrem=new T.PMREMGenerator(renderer);
+    try {
+      const target=pmrem.fromEquirectangular(texture);
+      target.texture.name=`西湖 · ${name}`;
+      return {target,texture};
+    } catch (error) {
+      texture.dispose();
+      throw error;
+    } finally {
+      pmrem.dispose();
+    }
+  }
+  return async name=>{
+    if (selected===name || typeof document==='undefined' || typeof fetch!=='function') return;
+    selected=name;
+    setWindowLight(name);
+    if (!skies.has(name)) skies.set(name,load(name));
+    try {
+      const {target,texture}=await skies.get(name);
+      if (name!==selected) return;
+      stage.environment=target.texture;
+      sky.uniforms.tSky.value=texture;
+      sky.uniforms.skyStrength.value=.72;
+      fallback?.dispose();
+      fallback=null;
+    } catch (error) {
+      skies.delete(name);
+      console.warn(`沿用当前天光，${name} 载入失败`,error);
+    }
+  };
+}
+
 function atmosphere() {
   const uniforms = { horizon:{value:new T.Color()}, upper:{value:new T.Color()}, drift:{value:0}, glow:{value:0},
+    tSky:{value:null},skyStrength:{value:0},
     moonlight:{value:0}, moonDir:{value:new T.Vector3()}, uInkMix:{value:0} };
   const material = new T.ShaderMaterial({
     uniforms,side:T.BackSide,depthWrite:false,depthTest:false,
@@ -74,6 +165,8 @@ function atmosphere() {
       void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`
       uniform vec3 horizon,upper;
+      uniform sampler2D tSky;
+      uniform float skyStrength;
       uniform float drift,glow,moonlight,uInkMix;
       uniform vec3 moonDir;
       varying vec3 vDir;
@@ -82,24 +175,33 @@ function atmosphere() {
         vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(pigment(i),pigment(i+vec2(1,0)),f.x),mix(pigment(i+vec2(0,1)),pigment(i+1.),f.x),f.y);
       }
+      float fbmCloud(vec2 p){
+        return 0.56*cloud(p) + 0.28*cloud(p*2.15 + vec2(7.3,3.1)) + 0.16*cloud(p*4.4 + vec2(-5.2,11.7));
+      }
       void main(){
         vec3 d=normalize(vDir);
         float altitude=max(0.,d.y);
-        vec3 paper=mix(horizon,upper,smoothstep(-.04,.53,d.y));
-        vec2 p=d.xz/(.19+altitude)*2.15 + vec2(drift*.006,-drift*.002);
-        float vapour=.71*cloud(p)+.29*cloud(p*2.45+7.);
-        float wisps=smoothstep(.42,.78,vapour)*smoothstep(.015,.15,altitude)*(1.-smoothstep(.44,.82,altitude));
-        float light=pow(max(0.,dot(d,normalize(vec3(-.51,.18,.63)))),10.);
-        paper=mix(paper,vec3(.92,.90,.84),wisps*.47 + light*.12);
+        vec3 paper=mix(horizon,upper,smoothstep(-.04,.55,d.y));
+        vec2 skyUV=vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5);
+        vec3 radiance=texture2D(tSky,skyUV).rgb;
+        float luminanceSky=dot(radiance,vec3(.2126,.7152,.0722));
+        paper=mix(paper,radiance/(1.+.48*luminanceSky),skyStrength*smoothstep(-.01,.18,altitude));
+        vec2 p=d.xz/(.18+altitude)*2.10 + vec2(drift*.006,-drift*.002);
+        float vapour=fbmCloud(p);
+        float wisps=smoothstep(.40,.76,vapour)*smoothstep(.015,.15,altitude)*(1.-smoothstep(.46,.84,altitude));
+        float cloudRim=smoothstep(.44,.64,vapour)*(1.-smoothstep(.64,.82,vapour))*smoothstep(.02,.18,altitude);
+        float light=pow(max(0.,dot(d,normalize(vec3(-.51,.22,.63)))),9.);
+        vec3 cloudBase=mix(vec3(.88,.90,.92),vec3(.98,.95,.89),light*.75 + .25);
+        paper=mix(paper,cloudBase,wisps*.54) + vec3(.11,.09,.06)*cloudRim*light + vec3(.08,.07,.04)*light;
         if (uInkMix > .001) {
-          vec3 xuanSky = mix(vec3(.935,.905,.840), vec3(.975,.955,.908), smoothstep(-.03,.58,d.y));
-          float inkWisps = smoothstep(.34,.82,vapour)*smoothstep(.01,.18,altitude)*(1.-smoothstep(.38,.78,altitude));
-          xuanSky = mix(xuanSky, vec3(.82,.78,.71), inkWisps*.24);
-          xuanSky += vec3(.06,.05,.03)*light;
+          vec3 xuanSky = mix(vec3(.955,.930,.875), vec3(.985,.970,.935), smoothstep(-.03,.58,d.y));
+          float inkWisps = smoothstep(.38,.82,vapour)*smoothstep(.015,.18,altitude)*(1.-smoothstep(.40,.78,altitude));
+          xuanSky = mix(xuanSky, vec3(.86,.83,.77), inkWisps*.22);
+          xuanSky += vec3(.05,.045,.025)*light;
           paper = mix(paper, xuanSky, uInkMix);
         }
-        float sunset=pow(max(0.,dot(d,normalize(vec3(-.91,.095,.25)))),11.);
-        paper=mix(paper,vec3(1.,.65,.42),sunset*glow*(1.-smoothstep(.07,.55,altitude))*(1.-uInkMix*.45));
+        float sunset=pow(max(0.,dot(d,normalize(vec3(-.91,.095,.25)))),9.);
+        paper=mix(paper,vec3(1.,.63,.38),sunset*glow*(1.-smoothstep(.06,.56,altitude))*(1.-uInkMix*.42));
         float lunar=length(d-moonDir);
         vec3 night=mix(vec3(.14,.25,.35),vec3(.07,.12,.23),smoothstep(.0,.55,altitude));
         night+=vec3(.45,.46,.35)*(1.-smoothstep(.026,.16,lunar))*.56;
@@ -166,7 +268,12 @@ function water() {
       uMoonDir: {value:new T.Vector3()},
       uShore: {value:null},
       uShoreBounds: {value:null},
+      tReflection: {value:null},
+      reflectionProjection: {value:new T.Matrix4()},
+      reflectionReady: {value:0},
+      uSurveyView: {value:0},
       uInkMix: {value:0},
+      uGlow: {value:0},
     },
     vertexShader: `
       varying vec3 vLake;
@@ -177,7 +284,7 @@ function water() {
       }
     `,
     fragmentShader: `
-      uniform float uTime,uMoonlight,uInkMix;
+      uniform float uTime,uMoonlight,uInkMix,uGlow;
       uniform float uRain;
       uniform vec3 uEye;
       uniform vec3 uNear;
@@ -185,6 +292,9 @@ function water() {
       uniform vec3 uAir,uSky,uSun;
       uniform vec3 uMoonDir;
       uniform sampler2D uShore;
+      uniform sampler2D tReflection;
+      uniform mat4 reflectionProjection;
+      uniform float reflectionReady, uSurveyView;
       uniform vec4 uShoreBounds;
       varying vec3 vLake;
       vec2 hash2(vec2 p) {
@@ -246,8 +356,9 @@ function water() {
             if (gLen>1e-4) shoreInward=-g/gLen;
           }
         }
-        // Preserve exact 6.5m shallow sandy shelf (shoal) and 2.8m shoreline calm edge (wash) under 26m field reach
-        float shoal=(1.-smoothstep(.01,.25,bank))*shoreDetail;
+        // Vary the shallow shelf along the bank, independently of moving ripples.
+        float shelf=bank<.6 ? gradNoise(p*.115).x : 0.;
+        float shoal=(1.-smoothstep(.012,.23+.12*shelf,bank))*shoreDetail;
         float wash=(1.-smoothstep(.015,.11,bank))*shoreDetail;
         // 26m shoreline lapping belt surrounding ALL four sides of every island (三潭/湖心亭/阮公墩), causeway, & shore
         float shoreWaveBand=(1.-smoothstep(.10,.96,bank))*smoothstep(.02,.13,bank)*shoreDetail;
@@ -273,62 +384,90 @@ function water() {
         vec2 g3 = n3.yz * rot3;
 
         // Shoreline inward-lapping waves along every island & land bank (+uTime pushes wave crests onto bank=0!)
-        float shoreWobble = n2.x * 1.15 + n1.x * .85;
-        float shorePhase = bank * 34.0 + shoreWobble + uTime * 1.38;
+        float shoreWobble = n2.x * 1.15 + n1.x * .85 + shelf * 2.4;
+        float shorePhase = bank * 26.0 + shoreWobble + uTime * 1.38;
+        shoreWaveBand *= (1. - smoothstep(.12,.62,bank)) * (.55+.35*n1.x);
         float shoreVis = (1. - smoothstep(.14, .52, fwidth(shorePhase))) * (1. - smoothstep(1.2, 4.2, pxM));
-        float shoreSlopeAmp = cos(shorePhase) * shoreWaveBand * shoreVis * .078;
+        float shoreSlopeAmp = cos(shorePhase) * shoreWaveBand * shoreVis * .044;
         float shoreCrest = pow(max(0., sin(shorePhase)), 4.5) * shoreWaveBand * shoreVis;
 
         // Combine open-lake random-current slopes + all-shores inward-lapping wave slopes
         vec2 openSlope = g1 * (.058 * w1) + g2 * (.048 * w2) + g3 * (.034 * w3);
         vec2 slope = openSlope * (1. - wash * .72) + shoreInward * shoreSlopeAmp;
+        // Small wind ripples break up mirror images near eye level.
+        float capillary=(1.-smoothstep(.08,.35,pxM))*w3;
+        if (capillary>.001) {
+          vec2 wave=gradNoise(p*vec2(1.8,2.7)+vec2(.42,-.67)*uTime).yz;
+          slope+=wave*.018*capillary*(1.-wash*.64);
+        }
+        float ripple=0.;
+        if (uRain>0. && w3>0.) {
+          vec2 cell=p*1.8;
+          vec2 scatter=hash2(floor(cell));
+          float age=fract(uTime*1.4+scatter.x);
+          vec2 radius=fract(cell)-.5-.21*scatter;
+          float ring=length(radius)-.31*age;
+          ripple=(1.-smoothstep(.01,.05+pxM,abs(ring)))*(1.-age)*uRain*w3;
+          slope+=radius/max(length(radius),.001)*ripple*clamp(ring*45.,-1.,1.)*.13;
+        }
         slope *= 1. - uInkMix * .20;
         vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
         float facing = clamp(dot(view, normal), 0., 1.);
         float fresnel = .024 + .976 * pow(1. - facing, 5.);
         float reflectedHeight = clamp(reflect(-view, normal).y, 0., 1.);
         vec3 sky = mix(uAir, uSky, smoothstep(.045, .68, reflectedHeight));
-        sky = mix(sky, uFar * .88, (1. - smoothstep(.01, .19, reflectedHeight)) * .65);
-        float aerial = smoothstep(${meters(45)}, ${meters(2100)}, range);
+        vec3 hillMirror = mix(uFar * vec3(.62, .72, .74), uAir * .82, smoothstep(.0, .14, reflectedHeight));
+        sky = mix(sky, hillMirror, (1. - smoothstep(.01, .21, reflectedHeight)) * .74);
+        float aerial = smoothstep(${meters(45)}, ${meters(2100)}, range) * (1. - .82*uSurveyView);
         vec3 color = mix(uNear, uFar, aerial * .69);
         float swellHeight = (n1.x * .62 * w1 + n2.x * .38 * w2) * 1.35 + sin(shorePhase) * shoreWaveBand * shoreVis * .32;
         if (uInkMix > .001) {
-          vec3 inkTrough = vec3(.49, .465, .422);
-          vec3 inkCrest  = vec3(.65, .622, .568);
-          vec3 inkNear   = mix(inkTrough, inkCrest, clamp(.52 + swellHeight * .40, 0., 1.));
-          vec3 inkFar    = vec3(.895, .865, .805);
-          vec3 inkLake   = mix(inkNear, inkFar, clamp(aerial * .76 + fresnel * .40, 0., 1.));
-          color = mix(color, inkLake, uInkMix * .88);
+          vec3 inkTrough = vec3(.24, .37, .36);
+          vec3 inkCrest  = vec3(.56, .67, .64);
+          vec3 inkNear   = mix(inkTrough, inkCrest, clamp(.52 + swellHeight * .42, 0., 1.));
+          vec3 inkFar    = vec3(.84, .87, .83);
+          vec3 inkLake   = mix(inkNear, inkFar, clamp(aerial * .74 + fresnel * .36, 0., 1.));
+          color = mix(color, inkLake, uInkMix * .80);
         }
         float waterDetail = 1. - smoothstep(${meters(110)}, ${meters(520)}, range);
         color *= 1. + swellHeight * .062 * (.28 + .72 * waterDetail);
-        if (uRain > 0. && w3 > 0.) {
-          vec2 cell = p * 1.8;
-          vec2 scatter = hash2(floor(cell));
-          float age = fract(uTime * 1.4 + scatter.x);
-          float radius = length(fract(cell) - .5 - .21 * scatter);
-          float ring = 1. - smoothstep(.01, .05 + pxM, abs(radius - .31 * age));
-          color += uRain * w3 * (ring * (1. - age) * .12 - .018);
-        }
-        // Organic non-periodic wavelet glints + gentle shore-lapping foam crests around every island & land bank
-        float openCrest = smoothstep(.28, .82, n1.x * .55 + n2.x * .55 + .22) * w2 * (1. - wash * .85);
-        float tipFoam = clamp(openCrest * .45 + shoreCrest * .85, 0., 1.) * (1. - smoothstep(${meters(140)}, ${meters(560)}, range));
-        vec3 crestTint = mix(vec3(.96, .96, .93), vec3(.98, .96, .91), uInkMix);
-        color = mix(color, crestTint, clamp(tipFoam * mix(.30, .24, uInkMix), 0., .30) * (1. - uMoonlight * .7));
+        color+=ripple*.12-uRain*w3*.018;
+        // Muted green body colour with broad, stationary variations in silt.
+        float daylight=(1.-uInkMix)*(1.-uMoonlight);
+        color*=1.+.16*currentPot.x*daylight;
+        float glimmer=smoothstep(.15,.66,n1.x*.55+n2.x*.55)*w2;
+        color+=vec3(.65,.84,.68)*(.007*glimmer+.014*shoreCrest)*(1.-uMoonlight);
         if (shoal > 0.) {
-          vec3 sand = mix(uNear * vec3(1.30, 1.10, .88), vec3(.48, .43, .25), .34);
-          sand = mix(sand, vec3(.56, .52, .44), uInkMix * .75);
-          color = mix(color, sand, shoal * .62);
-          // Fine white shoreline lap hugging the exact water's edge of every island, causeway, & bank
-          float lap = sin(bank * 78. + n2.x * .95 + uTime * 1.45);
-          float foam = smoothstep(.62, .98, lap) * (1. - smoothstep(.8, 2.8, pxM));
-          color += uAir * foam * shoal * (1. - wash * .65) * .055;
+          vec3 bed=mix(vec3(.066,.119,.050),vec3(.155,.162,.073),.5+shelf);
+          bed=mix(bed,vec3(.48,.52,.43),uInkMix);
+          color=mix(color,bed,shoal*(.35+.20*facing));
+          color*=1.-wash*.24;
         }
-        color = mix(color, sky, min(.82, fresnel * .74 + aerial * .22));
+        vec4 projected=reflectionProjection*vec4(vLake.x,0.,vLake.z,1.);
+        vec2 reflectedUV=projected.xy/max(.0001,projected.w)*.5+.5;
+        vec2 margin=min(reflectedUV,1.-reflectedUV);
+        float valid=reflectionReady*step(.0001,projected.w)*smoothstep(.001,.024,min(margin.x,margin.y));
+        vec3 deflection=reflect(-view,normal)-reflect(-view,vec3(0.,1.,0.));
+        vec2 distortion=(mat3(reflectionProjection)*deflection).xy;
+        reflectedUV=clamp(reflectedUV+clamp(distortion,vec2(-.42),vec2(.42))*.038*valid,.002,.998);
+        vec3 mirror=min(texture2D(tReflection,reflectedUV).rgb,vec3(3.));
+        vec3 inkMirror=mix(mirror*vec3(.8,.97,.94),vec3(.37,.54,.50),.24);
+        sky=mix(sky,mix(mirror,inkMirror,uInkMix),valid);
+        // Bright sky dominates at grazing angles. Keep dark tree reflections
+        // legible without letting the sky bleach the lake in overhead views.
+        float brightSky=smoothstep(.14,.68,dot(sky,vec3(.2126,.7152,.0722)));
+        float mirrorWeight=mix(.82,.41,brightSky);
+        float greenReflection=(.022+.014*aerial+fresnel*mirrorWeight)*(1.-shoal*.25);
+        float reflectance=mix(clamp(fresnel*.79+.08+aerial*.085,.03,.91)*(1.-shoal*.46),
+                              greenReflection,daylight);
+        sky*=mix(vec3(1.),vec3(.79,.94,.78),daylight);
+
+        color=mix(color,sky,reflectance);
         vec3 halfSun=normalize(uSun+view);
-        float sun=pow(max(0.,dot(normal,halfSun)),92.)*.18
-          +pow(max(0.,dot(normal,halfSun)),22.)*.035;
-        color+=vec3(.96,.88,.69)*sun*(1.-uMoonlight);
+        float sun=pow(max(0.,dot(normal,halfSun)),240.)*.62
+          +pow(max(0.,dot(normal,halfSun)),26.)*.13;
+        vec3 glintTint=mix(vec3(1.0,.94,.78),vec3(1.0,.76,.46),clamp(uGlow,0.,1.));
+        color+=glintTint*sun*(1.-uMoonlight)*(1.-uInkMix*.38);
         if (uMoonlight>0.) {
           vec2 toward=-toEye.xz;
           float alignment=dot(toward,normalize(uMoonDir.xz))/max(length(toward),.0001);
@@ -340,7 +479,7 @@ function water() {
           vec3 night=color*vec3(.23,.34,.51)+vec3(.75,.68,.47)*reflectionLine*reflected;
           color=mix(color,night,uMoonlight);
         }
-        float opacity=.99-shoal*(.22+.34*facing);
+        float opacity=.998-shoal*(.06+.14*facing);
         gl_FragColor=vec4(color,opacity);
         #include <colorspace_fragment>
       }
@@ -426,20 +565,18 @@ export class LakeScene {
   constructor(container, handlers) {
     this.container = container;
     this.handlers = handlers;
-    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer = new T.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0xffffee, 0);
-    this.maximumPixelRatio = Math.min(devicePixelRatio, 1.25);
-    this.renderer.setPixelRatio(this.maximumPixelRatio);
-    this.frameBudget = { time: 0, frames: 0, lowStreak: 0, highStreak: 0 };
+    this.frameBudget = { time: 0, frames: 0 };
     this.atBoundary = false;
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = .96;
     this.renderer.shadowMap.enabled = true;
-    // Smart shadow-map cadence: refresh on movement or every 3rd frame (cuts shadow CPU/GPU load by ~67%!)
+    // Refresh nearby shadows on movement and at a lower cadence for wind.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
-    this.shadowFrame = 0;
+    this.lastShadowUpdate = -Infinity;
     this.lastShadowAnchor = new T.Vector3(Infinity, Infinity, Infinity);
     // Three r187 folds PCFSoftShadowMap into the filtered PCF implementation.
     this.renderer.shadowMap.type = T.PCFShadowMap;
@@ -448,15 +585,17 @@ export class LakeScene {
     this.camera = new T.PerspectiveCamera(44, 1, meters(.073), 320);
     this.camera.rotation.order = 'YXZ';
     this.stage.fog = new T.Fog(0xb1b7a5, 16, 62);
-    this.ambient = new T.HemisphereLight(0xf2f7eb, 0xa8b592, 2.04);
-    this.light = new T.DirectionalLight(0xffeac9, 1.88);
+    this.constructionFog = new T.Fog(0xb1b7a5, meters(2450), meters(5000));
+    this.stage.environmentIntensity = 0.56;
+    this.ambient = new T.HemisphereLight(0xc4dff7, 0x7b9473, 0.96);
+    this.light = new T.DirectionalLight(0xfff0d4, 2.55);
     this.light.position.copy(overviewSun).multiplyScalar(meters(105));
     this.light.castShadow = true;
     const {shadow} = this.light;
-    shadow.mapSize.set(1024,1024);
-    shadow.bias = -.00015;
-    shadow.normalBias = meters(.028);
-    shadow.radius = 2;
+    shadow.mapSize.set(2048,2048);
+    shadow.bias = -.00018;
+    shadow.normalBias = meters(.024);
+    shadow.radius = 2.6;
     Object.assign(shadow.camera,{left:-shadowRadius,right:shadowRadius,bottom:-shadowRadius,top:shadowRadius,
       near:meters(2),far:meters(205)});
     shadow.camera.updateProjectionMatrix();
@@ -464,6 +603,8 @@ export class LakeScene {
     this.sunDirection = new T.Vector3();
     this.water = water();
     this.sky = atmosphere();
+    this.selectSky=westLakeSky(this.renderer,this.stage,this.sky);
+    this.reflection=typeof document==='undefined' ? null : createLakeReflection(this.renderer);
     this.snow = snowfield();
     this.shower = snowfield();
     this.shower.rain.value = 1;
@@ -486,6 +627,15 @@ export class LakeScene {
     this.ray = new T.Raycaster();
     this.obstacles = new T.Raycaster();
     this.keys = new Set();
+    this.walker = initWalker({camera:this.camera, keys:this.keys, unitsPerMeter:meters(1), eyeHeight:1.68, speed:5.4, sprintSpeed:14, gravity:19, enabled:false});
+    this.loader = createSceneLoader({
+      renderer:this.renderer, scene:this.stage, camera:this.camera, container,
+      renderFrame:()=>{
+        this.drawScene(performance.now());
+        return this.inkPost.lastStats;
+      },
+      onAudit:report=>{ this.sceneAudit=report; },
+    });
     this.velocity = new T.Vector3();
     this.mouseDelta = new T.Vector2();
     this.blocked = new Set();
@@ -514,15 +664,68 @@ export class LakeScene {
   fit() {
     const { clientWidth: width, clientHeight: height } = this.container;
     if (!width || !height) return;
+    // Bound full-screen HDR targets on high-DPI and ultrawide displays.
+    const cap=Math.min(devicePixelRatio,1.25,Math.sqrt(2304000/(width*height)));
+    if (this.viewportWidth===width && this.viewportHeight===height && this.renderer.getPixelRatio()===cap) return;
+    this.viewportWidth=width;
+    this.viewportHeight=height;
     this.narrow = width / height < 1.14;
     this.camera.fov = this.narrow ? 62 : 55;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height, false);
+    // Changing the canvas backing store clears the presented frame. Resize only
+    // on layout changes, and draw before the browser presents the new surface.
+    this.renderer.setDrawingBufferSize(width,height,cap);
+    if (this.world && !this.loading) this.drawScene(performance.now());
   }
 
-  async start(chapter) {
-    this.terrain = await loadTerrain(this.stage);
+  start(chapter) {
+    return this.prepareScene(chapter, async ()=>{
+      await this.initializeWorld(chapter);
+      return this.world;
+    });
+  }
+
+  prepareScene(chapter, loadAssets, setupMs=0) {
+    const bucket=chapter.id==='today' ? 'modern_full' : 'song_sushi';
+    const previous=this.sceneReady;
+    const revision=this.loadRevision=(this.loadRevision??0)+1;
+    this.loading=true;
+    this.clearInput();
+    this.sceneReady=(async()=>{
+      try {
+        if (previous) await previous;
+        if (revision!==this.loadRevision) return;
+        await this.loader.load(bucket,{
+          loadAssets, setupMs,
+          rebuildCollider:()=>{
+            if (revision!==this.loadRevision) return;
+            const walkable=[(this.modern ? this.terrain.modern : this.terrain.historic).ground];
+            this.movingDecks=[];
+            this.deckState=null;
+            this.world.root.traverse(node=>{
+              if (!node.isMesh) return;
+              const d=node.userData;
+              if (d.staticEmbankment===false || node.parent?.userData.plantFinalY) {
+                if (d.plantWalkway==='deck') this.movingDecks.push(node);
+              } else if (node.visible && node.parent.visible && (d.plantWalkway || d.footing || d.staticEmbankment)) walkable.push(node);
+            });
+            this.walker.rebuildCollider({walkable});
+          },
+        });
+      } finally {
+        if (revision===this.loadRevision) {
+          this.lastTime=0;
+          this.loading=false;
+          this.frameBudget={time:0,frames:0};
+        }
+      }
+    })();
+    return this.sceneReady;
+  }
+
+  async initializeWorld(chapter) {
+    [this.terrain] = await Promise.all([loadTerrain(this.stage), prepareWoodland(inkBounds,inkCanopyBounds)]);
     this.terrainHeight = this.terrain.historic.heightAt;
     this.inkMist = createInkMistSystem(this.terrain.modern.heightAt);
     this.inkCalligraphy = createInkCalligraphy(this.terrain.modern.heightAt);
@@ -531,6 +734,10 @@ export class LakeScene {
     this.vegetationModes = new Map();
     this.wildlife = wildlife((x,z)=>this.terrainHeight(x,z),(x,z)=>this.chapter?.id==='today' ? modernBankDistance(x,z)<0 : null);
     this.stage.add(this.wildlife.root);
+    this.crane=makeInkBird(this.stage,'crane');
+    this.crane.root.visible=false;
+    this.crane.root.scale.setScalar(meters(1));
+    await this.crane.ready;
     this.localCastBySite = new Map(Array.from(scenicGuestsBySite,([id,entries])=>{
       const site=modernSites.find(site=>site.id===id);
       const [x,z]=site.position;
@@ -546,7 +753,9 @@ export class LakeScene {
       })];
     }));
     this.localCast = Array.from(this.localCastBySite.values()).flat();
-    this.residents = new Map([...chapters,...this.localCast].map(story=>{
+    this.songCast=suConstructionNpcs.map((n,i)=>({...n,position:[n.pos[0],0,n.pos[1]],
+      view:[n.pos[0]+.3,0,n.pos[1]+1],flip:i%2===1,wash:[0x7b9f91,0x9e704f,0x5d7890][i%3]}));
+    this.residents = new Map([...chapters,...this.localCast,...this.songCast].map(story=>{
       const surface = story.id==='today'||story.site ? this.terrain.modern : this.terrain.historic;
       const resident = encounter(story,surface.heightAt);
       this.stage.add(resident.root);
@@ -557,9 +766,21 @@ export class LakeScene {
   }
 
   loadWorld(chapter) {
+    this.endWalking();
+    this.arrival=null;
+    this.crane.root.visible=false;
+    const switching=!!this.world && this.chapter?.id!==chapter.id;
+    const started=performance.now();
     const modern = chapter.id==='today';
     const people = visiblePeopleAtStage(chapters, chapter.id === 'causeway' ? 'W1' : 'W4');
     const rebuild = this.chapter?.id !== chapter.id;
+    // Keep the already cleared modern garden during the Song campaign. Rebuilding
+    // all lake-wide placements synchronously would stall the planting dissolve.
+    const returning=modern && rebuild && this.savedPresent;
+    if (this.modern && chapter.id==='causeway' && this.campaignStage) {
+      this.savedPresent={world:this.world,structures:this.structures};
+      this.world.root.removeFromParent();
+    }
     this.visibleChapters = people;
     for (const story of chapters) {
       this.residents.get(story.id).root.visible = people.includes(story);
@@ -583,13 +804,18 @@ export class LakeScene {
       this.vegetation.root.visible=true;
     }
     if (rebuild) {
-      removeTree(this.world?.root);
-      this.world = scenery(chapter, this.terrainHeight);
+      if (this.world!==this.savedPresent?.world) removeTree(this.world?.root);
+      this.world = returning ? returning.world : scenery(chapter, this.terrainHeight);
+      if (chapter.id==='causeway') {
+        this.world.courts=buildFolkCourts(this.world.root,this.world.palette,this.terrainHeight,this.songCast);
+      }
       this.stage.add(this.world.root);
       this.world.root.updateMatrixWorld(true);
-      this.structures=buildingCollision(this.world.root);
+      this.structures=returning ? returning.structures : buildingCollision(this.world.root);
+      if (returning) this.savedPresent=null;
     }
     this.chapter = chapter;
+    for (const story of this.songCast) this.residents.get(story.id).root.visible=false;
     for (const story of this.localCast) this.residents.get(story.id).root.visible=modern;
     this.applyLakeLight();
     this.snow.mesh.visible = chapter.id === 'snow' && !this.handlers.reduced;
@@ -597,35 +823,63 @@ export class LakeScene {
     this.wildlife.setChapter(chapter);
     this.construction = 0;
     this.world.update(0);
-    if (rebuild) {
+    if (returning) {
+      this.stops=null;
+      this.suAnchors=null;
+      this.placeResidents();
+      this.lawn.setGround(this.terrainHeight,modernBankDistance,this.world.lawnClear,chapter.theme);
+      if (this.handlers.audio) this.handlers.audio.setEnvironment(...this.world.soundEnvironment);
+    } else if (rebuild) {
+      this.stops=null;
+      this.suAnchors=null;
       const cast=this.placeResidents();
+      if (this.suAnchors) {
+        this.stops=createLakeStops(this);
+        this.world.root.add(this.stops.root);
+      }
       const feet=cast.map(bounds=>bounds.clone()
         .expandByVector(new T.Vector3(meters(.95),0,meters(.95))));
       for (const bounds of feet) bounds.min.y-=meters(.34);
-      const band=new T.Box3(), roadClearBox=new T.Box3();
-      const roadMargin=new T.Vector3(meters(1.15),0,meters(1.15));
-      const overlaps=bounds=>feet.some(person=>person.intersectsBox(bounds)) || this.structures.intersectsPlant(bounds);
+      const band=new T.Box3(), clearRoad=walkwayClearance(this.structures);
+      const overlaps=bounds=>this.stops?.overlaps(bounds) || feet.some(person=>person.intersectsBox(bounds)) || this.structures.intersectsPlant(bounds);
       const clearance=(bounds,trunk=bounds,crown,matrix)=>{
-        const roadBox=crown ? roadClearBox.copy(trunk).expandByVector(roadMargin) : trunk;
-        return !this.structures.intersectsWalkway(roadBox) &&
-          (!overlaps(bounds) || Boolean(crown && crown.every(part=>
-            !overlaps(band.copy(part).applyMatrix4(matrix).expandByScalar(meters(.055))))));
+        if (modern && crown && suWillowPlantingSpots.some(({pos})=>
+          Math.abs(matrix.elements[12]-pos[0])<meters(4) &&
+          Math.hypot(matrix.elements[12]-pos[0],matrix.elements[14]-pos[1])<meters(4))) return false;
+        if (!clearRoad(bounds,trunk,crown,matrix)) return false;
+        if (!crown) return !overlaps(bounds);
+        return crown.every(part=>!overlaps(band.copy(part).applyMatrix4(matrix).expandByScalar(meters(.055))));
       };
-      for (const bounds of cast) this.structures.addBody(bounds);
+      for (const bounds of cast) this.structures.addBody(bounds,bounds.phase);
       keepSceneryPlants(this.world.root,clearance,this.structures.addBody);
-      this.vegetation.setClearance(clearance,this.structures.addBody);
-      this.lawn.setGround(this.terrainHeight,modern ? modernBankDistance : historicBankDistance,
-        bounds=>clearance(bounds) && !this.vegetation.hasGroundObstacle(bounds),chapter.theme);
+      this.vegetation.setClearance(clearance,this.structures.addBody,this.world.root);
+      this.world.lawnClear=bounds=>clearance(bounds) && !this.vegetation.hasGroundObstacle(bounds);
+      this.lawn.setGround(this.terrainHeight,modern ? modernBankDistance : historicBankDistance,this.world.lawnClear,chapter.theme);
       if (this.handlers.audio) {
         const [x,z]=modernCompounds.jingci.point(0,0);
-        this.handlers.audio.setEnvironment(sceneTreeIndex(this.vegetation.root,this.world.root),
-          modern ? modernBankDistance : historicBankDistance,{x,y:this.terrainHeight(x,z)+meters(3),z});
+        this.world.soundEnvironment=[sceneTreeIndex(this.vegetation.root,this.world.root),
+          modern ? modernBankDistance : historicBankDistance,{x,y:this.terrainHeight(x,z)+meters(3),z}];
+        this.handlers.audio.setEnvironment(...this.world.soundEnvironment);
       }
     }
+    if (modern && rebuild) {
+      const previous=this.world.willow;
+      const willow=syncWillow(this);
+      if (willow && willow!==previous) {
+        const {position:p,scale}=willow;
+        this.structures.addBody(trunkBounds(p.x,p.y,p.z,scale.y),willow);
+      }
+    }
+    this.moveSuperintendent(this.campaignStage??'W2');
     this.refreshBlockers();
     this.guideSights=this.sightGuides();
     this.guidePeople=this.peopleGuides();
     this.visibleGuide=[];
+    if (switching) {
+      // Campaign callbacks need the world synchronously. Include that work in the audit.
+      const setupMs=performance.now()-started;
+      this.prepareScene(chapter,()=>this.world,setupMs).catch(this.handlers.onLoadError ?? console.error);
+    }
   }
 
   setStyleMode(mode, instant = false) {
@@ -648,25 +902,32 @@ export class LakeScene {
     const scenic=this.modern ? scenicLight[this.focusedSite?.id] : null;
     const theme=this.modern ? {...lakeThemes.present,...scenic} : lakeThemes[chapter.theme];
     const ink = this.inkWeight ?? 0;
+    const isSnow = chapter.id === 'snow';
+    this.skyTheme=theme.mist || chapter.theme==='mist' || isSnow ? 'mist' : theme.glow ? 'gold' : 'day';
+    this.selectSky(this.weatherMist>1 ? 'mist' : this.skyTheme);
     this.stage.fog.color.setHex(theme.fog);
-    this.stage.fog.near = chapter.id === 'snow' ? meters(62) : meters(190);
-    this.stage.fog.far = chapter.id === 'snow' ? 38 : theme.mist ? 105 : 132;
+    this.stage.fog.near = isSnow ? meters(68) : meters(210);
+    this.stage.fog.far = isSnow ? 42 : theme.mist ? 112 : 148;
     this.light.color.setHex(theme.sky);
-    this.light.intensity = chapter.id === 'snow' ? 1.05 : 1.86;
-    this.ambient.intensity = chapter.id === 'snow' ? 1.82 : 2.04;
-    this.ambient.groundColor.setHex(theme.bank);
+    this.light.intensity = T.MathUtils.lerp(isSnow ? 1.55 : 2.55, isSnow ? 1.35 : 2.18, ink);
+    this.ambient.intensity = T.MathUtils.lerp(isSnow ? 1.15 : 0.96, isSnow ? 1.25 : 1.18, ink);
+    const coolSkyHex = isSnow ? 0xd4e2ef : (theme.glow ? 0xffd6b0 : 0xc4dff7);
+    this.ambient.color.setHex(coolSkyHex).lerp(this.inkSunColor, ink * 0.55);
+    this.ambient.groundColor.setHex(theme.bank).multiplyScalar(0.84);
+    this.stage.environmentIntensity = T.MathUtils.lerp(isSnow ? 0.45 : 0.58, 0.36, ink);
     this.water.uniforms.uNear.value.setHex(theme.near);
     this.water.uniforms.uFar.value.setHex(theme.far);
-    this.sky.uniforms.horizon.value.setHex(theme.fog).lerp(new T.Color(0xf8efda),.51);
+    this.sky.uniforms.horizon.value.setHex(theme.fog).lerp(new T.Color(0xf8efda),.42);
     this.sky.uniforms.upper.value.setHex(theme.air);
     this.sky.uniforms.glow.value=theme.glow??0;
+    this.water.uniforms.uGlow.value=this.sky.uniforms.glow.value;
     if (ink > 0.001) {
-      this.stage.fog.color.lerp(this.inkFogColor, ink * .92);
+      this.stage.fog.color.lerp(this.inkFogColor, ink * .90);
       // Keep linear background fog kink-free from 0m in ink mode so aerial ink diffusion is completely smooth
       this.stage.fog.near = T.MathUtils.lerp(this.stage.fog.near, 0, ink);
-      this.stage.fog.far = T.MathUtils.lerp(this.stage.fog.far, chapter.id === 'snow' ? 120 : 285, ink);
-      this.light.color.lerp(this.inkSunColor, ink * .72);
-      this.ambient.groundColor.lerp(this.inkGroundColor, ink * .85);
+      this.stage.fog.far = T.MathUtils.lerp(this.stage.fog.far, isSnow ? 124 : 295, ink);
+      this.light.color.lerp(this.inkSunColor, ink * .64);
+      this.ambient.groundColor.lerp(this.inkGroundColor, ink * .72);
       this.sky.uniforms.horizon.value.lerp(this.inkFogColor, ink * .82);
       this.sky.uniforms.upper.value.lerp(this.inkSunColor, ink * .88);
     }
@@ -675,6 +936,17 @@ export class LakeScene {
     setInkFloraStyleMix(ink);
     this.water.uniforms.uAir.value.copy(this.sky.uniforms.horizon.value);
     this.water.uniforms.uSky.value.copy(this.sky.uniforms.upper.value);
+  }
+
+  moveSuperintendent(stage) {
+    if (!this.suAnchors) return;
+    for (const [key,a] of Object.entries(this.suAnchors)) a.visible=key===stage;
+    const {x,z}=this.suAnchors[stage];
+    const su=this.residents.get('causeway');
+    const surface=(px,pz)=>this.floor(px,pz,true);
+    su.setAnchor(x,Math.max(meters(.18),surface(x,z)),z,surface);
+    su.setPropsVisible(stage==='W2' && this.episode?.id==='causeway');
+    this.guidePeople=this.peopleGuides();
   }
 
   placeResidents() {
@@ -696,13 +968,23 @@ export class LakeScene {
       const pad=meters(.56);
       return new T.Box3(new T.Vector3(x-pad,y+meters(.08),z-pad),new T.Vector3(x+pad,y+meters(height+.12),z+pad));
     };
-    const lineUp = this.modern ? [...chapters, ...this.localCast] : this.visibleChapters;
+    const lineUp = this.modern ? [...chapters, ...this.localCast] :
+      this.chapter.id==='causeway' ? [...this.visibleChapters,...this.songCast] : this.visibleChapters;
+    if (!this.modern && this.chapter.id==='causeway') {
+      this.suAnchors={};
+      const official=chapters.find(c=>c.id==='causeway');
+      lineUp.splice(lineUp.indexOf(official),1,...['W1','W2'].map(post=>({...official,post})));
+    }
     for (const entry of lineUp) {
       const resident=this.residents.get(entry.id);
       let [x,,z]=entry.position;
+      const atPlumCourt=entry.id==='plum' && this.suAnchors;
+      if (atPlumCourt) [x,z]=plumCourt;
+      if (entry.post) [x,z]=suPosts[entry.post].pos;
       let y=surface(x,z);
       const side=resident.support?.feet.clone().sub(resident.feet);
       const suitable=(px,py,pz)=>{
+        if (atPlumCourt && historicBankDistance(px,pz)<meters(13)) return false;
         const positions=[[px,py,pz,resident]];
         if (side) positions.push([px+side.x,surface(px+side.x,pz+side.z),pz+side.z,resident.support]);
         return positions.every(([gx,gy,gz,person])=>{
@@ -725,11 +1007,24 @@ export class LakeScene {
           }
         }
       }
+      if (entry.post) this.suAnchors[entry.post]={x,z,visible:false};
       resident.setAnchor(x,Math.max(y,meters(.18)),z,surface);
       for (const person of [resident,resident.support]) {
         if (!person) continue;
         const {x,y,z}=person.feet;
-        occupied.push(footprint(x,y,z,person.height));
+        const bounds=footprint(x,y,z,person.height);
+        if (entry.post) bounds.phase=this.suAnchors[entry.post];
+        occupied.push(bounds);
+      }
+    }
+    if (this.suAnchors) {
+      const [x,z]=suPosts.W3.pos;
+      const anchor=this.suAnchors.W3={x,z,visible:false};
+      const su=this.residents.get('causeway');
+      for (const who of [su,su.support]) {
+        const bounds=footprint(x+who.feet.x-su.feet.x,0,z+who.feet.z-su.feet.z,who.height+4);
+        bounds.phase=anchor;
+        occupied.push(bounds);
       }
     }
     return occupied;
@@ -895,15 +1190,17 @@ export class LakeScene {
         this.construction = stage === 'W1' ? 0 : stage === 'W3' ? 1 : progress ?? .48;
         const bridges = stage === 'W2' ? Math.max(0, this.construction - .2) : this.construction;
         this.world.update(this.construction, bridges);
+        this.moveSuperintendent(stage);
         this.refreshBlockers();
       }
     }
+    if (this.handlers?.willowSite) syncWillow(this);
     if (position) {
       this.camera.position.copy(position);
       this.yaw = yaw;
       this.pitch = pitch;
     }
-    if (targetPos) this.arriveAtPoint(...targetPos);
+    if (targetPos) this.arriveAtPoint(...targetPos,targetPos,stage==='W3'?'压堤桥':'目的地');
     else {
       this.clearCameraPosition();
       this.updateView();
@@ -924,7 +1221,7 @@ export class LakeScene {
     this.loadWorld(chapter);
     this.episode = chapter;
     this.actor = this.residents.get(chapter.id);
-    this.actor.setPropsVisible(true);
+    this.actor.setPropsVisible(chapter.id!=='causeway' || !campaignStage || campaignStage==='W2');
     this.actor.root.updateMatrixWorld(true);
     this.gazeElapsed = 0;
     this.sightAt = -Infinity;
@@ -967,9 +1264,24 @@ export class LakeScene {
     this.actor.update(0,this.clock,this.handlers.reduced,this.camera);
   }
 
-  frameSubject(subject, offset) {
+  meetPerson(id) {
+    const person=this.songCast.find(n=>n.id===id) ?? chapters.find(c=>c.id===id);
+    const subject=this.residents.get(id);
+    if (!person || !subject || this.loading) return false;
+    this.endWalking();
+    this.stopTravel();
+    this.clearInput();
+    this.buildCamera=null;
+    this.frameSubject(subject,0,person);
+    subject.root.visible=true;
+    subject.update(0,this.clock,this.handlers.reduced,this.camera);
+    this.reportNavigation();
+    return true;
+  }
+
+  frameSubject(subject, offset, person=this.episode) {
     const aim = subject.gaze;
-    const view = inspectionPoint(this.episode, aim,
+    const view = inspectionPoint(this.stops?.viewFor(subject)??person, aim,
       (x,z) => this.floor(x,z),
       ([x,y,z], target) => (canMoveTo(x,z,this.world.state) || y - this.floor(x,z) > meters(22)) &&
         this.clearView([x,y,z],target));
@@ -981,6 +1293,7 @@ export class LakeScene {
 
   locate(chapter) {
     if (!this.world) return;
+    this.arrival=null;
     this.handlers?.onNewDestination?.();
     if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.enter(chapter, true);
@@ -1002,6 +1315,7 @@ export class LakeScene {
   viewLandmark(id) {
     const site = this.world?.sites.get(id);
     if (!site) return false;
+    this.arrival=null;
     this.handlers?.onNewDestination?.();
     if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.clearMemory();
@@ -1046,6 +1360,7 @@ export class LakeScene {
     }
     this.pointCamera(aim);
     this.siteViewOrigin=this.camera.position.clone();
+    this.settleArrival(site.name);
     this.updateView();
     this.reportNavigation();
     return true;
@@ -1117,6 +1432,7 @@ export class LakeScene {
 
   goTo(chapter) {
     if (!this.world) return;
+    this.arrival=null;
     this.handlers?.onNewDestination?.();
     this.clearMemory();
     this.focusedSite = null;
@@ -1137,6 +1453,7 @@ export class LakeScene {
 
   goToSite(id,direct=false) {
     if (!this.world) return;
+    this.arrival=null;
     this.handlers?.onNewDestination?.();
     if (!this.modern) this.leave();
     const site=this.world.sites.get(id);
@@ -1155,8 +1472,41 @@ export class LakeScene {
     this.reportNavigation();
   }
 
+  releaseCrane() {
+    if (this.loading || !this.crane) return;
+    const {x,z}=this.residents.get('plum').feet;
+    this.endWalking();
+    if (!this.stops) this.flyToPoint(x,z,'孤山放鹤',false,{preserveEpoch:true});
+    if (this.arrival) {
+      this.camera.position.copy(this.arrival.end);
+      this.arrival=null;
+    }
+    const origin=this.camera.position.clone();
+    const forward=this.camera.getWorldDirection(new T.Vector3());
+    const side=new T.Vector3().crossVectors(forward,up).normalize();
+    this.crane.flight={origin,forward,side,start:this.clock};
+    this.crane.root.visible=true;
+    this.updateCrane();
+    return true;
+  }
+
+  updateCrane() {
+    if (!this.crane?.root.visible) return;
+    const {origin,forward,side,start}=this.crane.flight;
+    const t=this.clock-start;
+    if (t>=9) { this.crane.root.visible=false; return; }
+    const bird=this.crane.root;
+    bird.position.copy(origin).addScaledVector(forward,meters(7+t*3))
+      .addScaledVector(side,meters(-2+t*1.5));
+    bird.position.y+=meters(t*1.52-.6+.09*Math.sin(t*5.6));
+    bird.rotation.y=Math.atan2(-3*forward.x-1.5*side.x,-3*forward.z-1.5*side.z);
+    this.crane.pose(t);
+  }
+
   flyToPoint(x, z, label = '地图选点', routeOnly = false, options = {}) {
     if (!this.world) return;
+    this.endWalking();
+    this.arrival=null;
     this.handlers?.onNewDestination?.();
     if (!this.modern && !options.preserveEpoch) this.leave();
     this.clearMemory();
@@ -1165,14 +1515,16 @@ export class LakeScene {
     this.velocity.setScalar(0);
     this.applyLakeLight();
     const [rx, rz] = clampRoutePoint(x, z);
+    const personId=this.campaignStage && this.residents?.has(options.personId) ? options.personId : null;
+    if (personId && !routeOnly) return this.meetPerson(personId);
     if (routeOnly) {
-      this.route = { site: { name: label, position: [x, z] }, point: [rx, rz], lookTarget: [x, z], progressAt: this.clock, progressPos: [this.camera.position.x, this.camera.position.z] };
+      this.route = { personId,site: { name: label, position: [x, z] }, point: [rx, rz], lookTarget: [x, z], progressAt: this.clock, progressPos: [this.camera.position.x, this.camera.position.z] };
       this.resumeRoute();
       if (this.lookMode === 'cursor') this.setLookMode('idle');
       this.reportNavigation();
       return;
     }
-    this.arriveAtPoint(rx, rz, [x, z]);
+    this.arriveAtPoint(rx, rz, [x, z],label);
   }
 
   frameBridgeComparison([x, z]) {
@@ -1189,7 +1541,20 @@ export class LakeScene {
     this.reportNavigation();
   }
 
-  arriveAtPoint(x, z, lookTarget = [x, z]) {
+  settleArrival(label) {
+    this.endWalking();
+    this.handlers.onArrival?.(label);
+    if (this.handlers.reduced || this.keys.size) return;
+    // Ease the final descent locally, without flying through intervening buildings.
+    const end=this.camera.position.clone();
+    const start=end.clone();
+    start.y+=meters(2.4);
+    if (this.structures.move(end,start,vectors.cameraProbe)) return;
+    this.arrival={end,start,elapsed:0};
+    this.camera.position.copy(start);
+  }
+
+  arriveAtPoint(x, z, lookTarget = [x, z],label='目的地') {
     this.stopTravel();
     this.velocity.setScalar(0);
     this.buildCamera = null;
@@ -1204,14 +1569,22 @@ export class LakeScene {
     const camY = Math.max(ground + meters(16), this.floor(camX, camZ) + meters(10));
     const clamped = clampFlight(camX, camY, camZ, (px, pz) => this.floor(px, pz));
     this.camera.position.set(...clamped);
+    // Aiming from the lake side puts the viewer over water. Land over the actual deck instead.
+    const deck=this.structures.footingHeight?.(x,z);
+    if (deck>0 && this.campaignStage==='W3') {
+      this.camera.position.set(x,deck+meters(3.4),z);
+      lookTarget=[x,z-meters(12)];
+    }
     this.clearCameraPosition();
     this.pointCamera(vectors.origin.set(lookTarget[0], this.floor(lookTarget[0], lookTarget[1]) + meters(2.5), lookTarget[1]));
+    this.settleArrival(label);
     this.updateView();
     if (this.lookMode === 'cursor') this.setLookMode('idle');
     this.reportNavigation();
   }
 
   stopTravel() {
+    this.arrival=null;
     this.route = null;
     this.cursorMotion = false;
     this.reportNavigation();
@@ -1222,9 +1595,11 @@ export class LakeScene {
   }
 
   moveKey(code, active) {
+    if (active && this.loading) return;
     if (active) {
       if (this.lookMode === 'cursor') return;
       this.buildCamera = null;
+      if (code==='Space' && !this.keys.has(code)) this.walker?.requestJump();
       this.keys.add(code);
       if (this.route && !this.route.passive) this.stopTravel();
     } else this.keys.delete(code);
@@ -1376,7 +1751,14 @@ export class LakeScene {
       if (this.lookMode === 'cursor' || !this.world || !this.handlers.controlsEnabled() ||
         (this.lookMode === 'idle' && active !== target && active !== document.body) ||
         event.altKey || event.metaKey || event.ctrlKey) return;
-      if (allowedKeys.has(event.code)) {
+      if (this.loading) return;
+      if (event.code==='KeyT' && !event.repeat) {
+        this.handlers.onTalk?.();
+      } else if (event.code==='KeyX' && !event.repeat) {
+        this.handlers.onTask?.();
+      } else if (event.code==='KeyV' && !event.repeat) {
+        this.toggleWalking();
+      } else if (allowedKeys.has(event.code)) {
         this.moveKey(event.code, true);
       } else if (!event.repeat && event.code === 'KeyF') {
         this.handlers.onLocate();
@@ -1415,7 +1797,7 @@ export class LakeScene {
     this.refreshBlockers();
     if (this.episode.id === 'causeway' && !this.handlers.reduced) {
       if (replay) this.frameActor();
-      this.buildCamera = { start:null, end:new T.Vector3(44,meters(755),14) };
+      this.buildCamera = { start:null, end:new T.Vector3() };
     }
     this.setState('playing');
     this.handlers.onTarget(null, 0);
@@ -1551,11 +1933,62 @@ export class LakeScene {
     position.y=meters(780);
   }
 
+  endWalking() {
+    if (!this.walker?.enabled) return;
+    this.walker.setEnabled(false);
+    this.handlers.onLookMode(this.lookMode);
+  }
+
+  syncDecks() {
+    if (!this.movingDecks?.length) return;
+    const state=this.movingDecks.map(m=>m.visible && m.parent.visible ?
+      [m.geometry.drawRange.count,m.position.y,m.parent.position.y].join(':') : '-').join('|');
+    if (this.deckState===state) return;
+    this.walker.updateDecks(this.movingDecks);
+    this.deckState=state;
+    if (this.walker.enabled) this.walker.snapToWalkableGround(.4);
+  }
+
+  toggleWalking() {
+    if (this.walker.enabled) return this.endWalking();
+    if (this.loading || !this.world || this.buildCamera) return;
+    const {x,z}=this.camera.position;
+    const floor=this.floor(x,z,true);
+    this.syncDecks();
+    const feet=this.walker.position.set(x,floor,z);
+    if (floor<=0 || !this.walker.snapToWalkableGround(.6) || feet.y<=0 ||
+      !this.structures.isClear(vectors.cameraProbe.copy(feet).addScaledVector(up,flightClearance))) {
+      this.handlers.onWalkBlocked?.();
+      return;
+    }
+    this.stopTravel();
+    this.velocity.setScalar(0);
+    this.walker.setEnabled(true);
+    this.walker.update(0);
+    this.handlers.onLookMode(this.lookMode);
+  }
+
   updateCamera(dt) {
+    // A scripted camera cut or route hands control back to flight.
+    if (this.walker?.enabled && (this.route || this.buildCamera ||
+      vectors.cameraProbe.copy(this.walker.position).addScaledVector(up,flightClearance)
+        .distanceToSquared(this.camera.position)>meters(.01)**2)) this.endWalking();
     if (this.lookMode === 'cursor' && !this.cursorMotion) return;
     const position = this.camera.position;
     const start=vectors.cameraStart.copy(position);
     if (this.handlers.controlsEnabled()) {
+      if (this.arrival) {
+        const a=this.arrival;
+        if (this.keys.size || this.mouseDelta.lengthSq() || this.route || this.buildCamera || this.walker?.enabled)
+          this.arrival=null;
+        else {
+          a.elapsed+=dt;
+          position.lerpVectors(a.start,a.end,smooth(a.elapsed,0,.56));
+          if (a.elapsed>=.56) this.arrival=null;
+          this.updateView();
+          return;
+        }
+      }
       if (this.mouseDelta.lengthSq()) {
         this.buildCamera = null;
         this.lastManualLook=this.clock;
@@ -1566,14 +1999,41 @@ export class LakeScene {
       if (this.buildCamera && this.elapsed >= 4) {
         const shot = this.buildCamera;
         shot.start ??= { position:position.clone(), yaw:this.yaw, pitch:this.pitch };
-        const t = smooth(this.elapsed,4,9.8);
+        // Follow the advancing fill, pulling back to include the south landing.
+        const t = smooth(this.elapsed,4,8.8);
+        const fill=suConstruction(this.elapsed).earth;
+        const x=T.MathUtils.lerp(-26.99,-16.4,fill);
+        const z=T.MathUtils.lerp(-25.73,7.4,fill);
+        const scale=.29+.71*fill;
+        shot.end.set(x+37.4*scale,meters(825)*scale,z-11.9*scale);
         position.lerpVectors(shot.start.position,shot.end,t);
-        const [x,z] = [-19.2,7.5];
         const yaw = headingTo(shot.end.x,shot.end.z,x,z);
         const pitch = Math.atan2(-shot.end.y,Math.hypot(shot.end.x-x,shot.end.z-z));
         this.yaw = shot.start.yaw + wrapHeading(yaw-shot.start.yaw)*t;
         this.pitch = T.MathUtils.lerp(shot.start.pitch,pitch,t);
-        if (t === 1) this.buildCamera = null;
+        if (fill === 1) this.buildCamera = null;
+      }
+      if (this.walker?.enabled) {
+        this.syncDecks();
+        const key=code=>Number(this.keys.has(code));
+        this.rotateLook((key('KeyE')-key('KeyQ'))*dt*1.65,(key('PageDown')-key('PageUp'))*dt*1.28);
+        this.updateView();
+        this.walker.update(dt);
+        const goal=vectors.cameraGoal.copy(position);
+        const blocked=this.structures.move(start,goal,position);
+        // Keep the tangential displacement computed by structures.move along a wall.
+        const invalid=this.walker.position.y<=0 || isAtFlightBoundary(position.x,position.z,0);
+        if (blocked || invalid) {
+          this.walker.position.copy(position).y-=flightClearance;
+          if (invalid || !this.walker.snapToWalkableGround(.4) || this.walker.position.y<=0 ||
+            !this.structures.isClear(position)) {
+            position.copy(start);
+            this.walker.position.copy(start).y-=flightClearance;
+            this.walker.snapToWalkableGround(.4);
+          }
+        }
+        this.updateView();
+        return;
       }
       if (this.route && !this.route.passive) {
         const route = this.route;
@@ -1589,12 +2049,13 @@ export class LakeScene {
         }
         if (length < meters(10) || (this.clock - route.progressAt >= 1.8 && movement < meters(.25))) {
           let arrived = false;
-          if (route.site?.id && this.world?.sites.has(route.site.id)) arrived = this.viewLandmark(route.site.id);
+          if (route.personId) arrived=this.meetPerson(route.personId);
+          else if (route.site?.id && this.world?.sites.has(route.site.id)) arrived = this.viewLandmark(route.site.id);
           else if (route.chapter) {
             this.locate(route.chapter);
             arrived = true;
           } else {
-            this.arriveAtPoint(route.point[0], route.point[1], route.lookTarget ?? route.site?.position);
+            this.arriveAtPoint(route.point[0], route.point[1], route.lookTarget ?? route.site?.position,route.site?.name);
             arrived = true;
           }
           if (!arrived) this.stopTravel();
@@ -1623,9 +2084,9 @@ export class LakeScene {
         step.y = Number(has('Space')) - Number(has('KeyC'));
         const height = position.y - this.floor(position.x,position.z);
         const fast = has('ShiftLeft','ShiftRight');
-        const speed = fast ? 145 : 9 + 25 * smooth(height, meters(8), meters(110));
+        const speed = fast ? 210 : 22 + 44 * smooth(height, meters(6), meters(95));
         step.normalize().multiplyScalar(meters(speed));
-        step.y *= fast ? .55 : 1.25;
+        step.y *= fast ? .55 : .9;
         this.velocity.lerp(step, 1 - Math.exp(-dt / (step.lengthSq() ? .035 : .021)));
         if (!step.lengthSq() && this.velocity.lengthSq() < 1e-7) this.velocity.setScalar(0);
         position.addScaledVector(this.velocity, dt);
@@ -1806,9 +2267,9 @@ export class LakeScene {
         this.setState('complete');
       }
       else {
-        const phase = su ? moment < 5 ? '苏轼和舟工在北岸察看将要筑起的堤线。'
-          : moment < 11 ? '葑泥逐段堆筑，湖面上渐渐显出堤身。'
-          : moment < 19.2 ? '堤身向对岸延伸，留出的水道上陆续架起石桥。' : '六桥接通南北两岸，舟船仍可从桥孔往来。' : '';
+        const phase = su ? moment < 5 ? '苏轼 · 监工　先通泥船的浅口！别叫人挑着百斤泥，再绕半个湖。'
+          : moment < 11 ? '石头哥 · 挑泥　接筐喽！这一担压堤心，下一担填低洼。'
+          : moment < 19.2 ? '鲁木匠 · 打桩　听这声！桩脚坐稳了，抬梁，桥孔给船家留足！' : '苏轼 · 松了口气　慢些收工，先请满载的菱船过一趟！' : '';
         this.handlers.onPerformance(this.state,moment/this.actor.duration,phase);
       }
     }
@@ -1887,7 +2348,8 @@ export class LakeScene {
     this.water.uniforms.uSun.value.copy(direction);
     if (light.castShadow) {
       const movedShadow = target.distanceToSquared(this.lastShadowAnchor) > meters(0.35) ** 2;
-      if (movedShadow || (this.shadowFrame++ % 3 === 0)) {
+      if (movedShadow || this.clock-this.lastShadowUpdate>.12) {
+        this.lastShadowUpdate=this.clock;
         this.lastShadowAnchor.copy(target);
         this.renderer.shadowMap.needsUpdate = true;
       }
@@ -1985,11 +2447,66 @@ export class LakeScene {
       this.shower.update(time, this.camera.position, Math.max(ground, y - meters(4)), nearby);
     }
     this.weatherMist = wet ? 1.32 : result?.period === 'dawn_mist' ? 1.52 : 1;
+    this.selectSky(this.weatherMist>1 ? 'mist' : this.skyTheme);
     this.weatherAudio = result && { wet, wind: result.wind, roof: covered, steps: frame?.steps };
   }
 
+  drawScene(timestamp,dt=0) {
+    this.camera.updateMatrixWorld();
+    this.handlers.audio?.update(this.camera, this.weatherAudio);
+    this.vegetation.update(this.camera.position,this.camera,this.renderer.domElement.height);
+    this.lawn.update(this.camera, this.velocity.length() * metersPerUnit, this.renderer.domElement.height);
+    if (this.world.courts) for (const building of this.world.courts) {
+      const range=building.visible ? 340 : 310;
+      building.visible=building.position.distanceToSquared(this.camera.position)<meters(range)**2;
+    }
+    this.world.updateVegetation(this.camera.position, this.camera);
+    this.world.animate(this.handlers.reduced ? 0 : this.clock,this.camera.position,this.handlers.reduced);
+    this.wildlife.update(this.clock,this.camera.position);
+    this.updateCrane();
+    this.updateLocalShadow();
+    if (Math.abs(this.inkTarget - this.inkWeight) > 0.001) {
+      const step = this.handlers.reduced ? 1 : Math.min(1, dt * 1.45);
+      this.inkWeight = Math.abs(this.inkTarget - this.inkWeight) <= step
+        ? this.inkTarget : this.inkWeight + Math.sign(this.inkTarget - this.inkWeight) * step;
+      this.applyLakeLight();
+    }
+    const effectTime = this.handlers.reduced ? 0 : this.clock;
+    const activePoemProgress = this.memory
+      ? this.memory.elapsed / Math.max(0.1, this.memory.resident.duration)
+      : this.state === 'playing' && this.actor
+        ? this.elapsed / Math.max(0.1, this.actor.duration)
+        : 1;
+    this.inkMist?.update(effectTime, this.camera.position, this.inkWeight);
+    this.inkCalligraphy?.update(effectTime, this.camera, this.inkWeight, activePoemProgress);
+    const mistDensity = this.chapter.id === 'snow' ? 1.18 : this.focusedSite?.id === 'peaks' ? 1.24 : 1.0;
+    // Keep the whole causeway inside clear air during the aerial reveal.
+    // The regular weather and fog are restored even when the player skips the shot.
+    const survey=this.campaignStage==='W2' ||
+      (this.episode?.id==='causeway' && this.state==='playing');
+    const fog=this.stage.fog;
+    if (survey) {
+      this.constructionFog.color.copy(fog.color);
+      this.stage.fog=this.constructionFog;
+    }
+    this.water.uniforms.uSurveyView.value=survey ? 1 : 0;
+    try {
+      this.reflection?.render(this,timestamp);
+      this.inkPost.render(this.stage, this.camera, {
+        inkMix: this.inkWeight,
+        time: effectTime,
+        mistSystem: this.inkMist,
+        calligraphySystem: this.inkCalligraphy,
+        mistDensity: survey ? 0 : mistDensity * (this.weatherMist ?? 1),
+        enhanceRealistic: true,
+      });
+    } finally {
+      this.stage.fog=fog;
+    }
+  }
+
   frame(timestamp) {
-    if (!this.chapter) return;
+    if (!this.chapter || this.loading) return;
     if (typeof document !== 'undefined' && document.hidden) {
       this.lastTime = timestamp;
       return;
@@ -2000,6 +2517,11 @@ export class LakeScene {
     this.clock += dt;
     this.updateCamera(dt);
     this.updateRegion();
+    this.stops?.update(this.camera.position,this.campaignStage);
+    if (this.campaignStage) for (const person of this.songCast) {
+      const resident=this.residents.get(person.id);
+      resident.root.visible=resident.feet.distanceToSquared(this.camera.position)<meters(64)**2;
+    }
     for (const resident of this.residents.values()) {
       if (resident.root.visible && resident !== this.actor && resident!==this.memory?.resident) {
         resident.update(0,this.clock,this.handlers.reduced,this.camera);
@@ -2030,36 +2552,7 @@ export class LakeScene {
       this.memory?.resident.feet.y??0);
     const breeze=this.memory?.guest.action==='lotus' ? 1.7*smooth(this.memory.elapsed,2,4.8) : 0;
     setInkWind(this.handlers.reduced ? 0 : this.clock+breeze,this.camera.position);
-    this.camera.updateMatrixWorld();
-    this.handlers.audio?.update(this.camera, this.weatherAudio);
-    this.vegetation.update(this.camera.position,this.camera);
-    this.lawn.update(this.camera.position, this.velocity.length() * metersPerUnit);
-    this.world.updateVegetation(this.camera.position, this.camera);
-    this.world.animate(this.handlers.reduced ? 0 : this.clock,this.camera.position,this.handlers.reduced);
-    this.wildlife.update(this.clock,this.camera.position);
-    this.updateLocalShadow();
-    if (Math.abs(this.inkTarget - this.inkWeight) > 0.001) {
-      const step = this.handlers.reduced ? 1 : Math.min(1, dt * 1.45);
-      this.inkWeight = Math.abs(this.inkTarget - this.inkWeight) <= step
-        ? this.inkTarget : this.inkWeight + Math.sign(this.inkTarget - this.inkWeight) * step;
-      this.applyLakeLight();
-    }
-    const effectTime = this.handlers.reduced ? 0 : this.clock;
-    const activePoemProgress = this.memory
-      ? this.memory.elapsed / Math.max(0.1, this.memory.resident.duration)
-      : this.state === 'playing' && this.actor
-        ? this.elapsed / Math.max(0.1, this.actor.duration)
-        : 1;
-    this.inkMist?.update(effectTime, this.camera.position, this.inkWeight);
-    this.inkCalligraphy?.update(effectTime, this.camera, this.inkWeight, activePoemProgress);
-    const mistDensity = this.chapter.id === 'snow' ? 1.18 : this.focusedSite?.id === 'peaks' ? 1.24 : 1.0;
-    this.inkPost.render(this.stage, this.camera, {
-      inkMix: this.inkWeight,
-      time: effectTime,
-      mistSystem: this.inkMist,
-      calligraphySystem: this.inkCalligraphy,
-      mistDensity: mistDensity * (this.weatherMist ?? 1),
-    });
+    this.drawScene(timestamp,dt);
     this.projectNavigationMarkers();
     const budget = this.frameBudget;
     if (interval > 0 && !document.hidden) {
@@ -2067,23 +2560,7 @@ export class LakeScene {
       budget.frames++;
     }
     if (budget.time < 1.5) return;
-    const ratio = this.renderer.getPixelRatio();
-    const average = budget.time / budget.frames;
-    if (average > .0185) {
-      budget.lowStreak++;
-      budget.highStreak = 0;
-    } else if (average < .0135) {
-      budget.highStreak++;
-      budget.lowStreak = 0;
-    } else {
-      budget.lowStreak = budget.highStreak = 0;
-    }
-    const desired = budget.lowStreak >= 1 ? Math.max(.68, Math.round((ratio - .16) * 100) / 100)
-      : budget.highStreak >= 3 ? Math.min(this.maximumPixelRatio, Math.round((ratio + .12) * 100) / 100) : ratio;
-    if (desired !== ratio) {
-      this.renderer.setPixelRatio(desired);
-      budget.lowStreak = budget.highStreak = 0;
-    }
-    budget.time = budget.frames = 0;
+    this.reflection?.adapt(budget.time/budget.frames);
+    budget.time=budget.frames=0;
   }
 }

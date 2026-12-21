@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import * as T from 'three';
 import { encounter } from '../src/figures.js';
-import { ezTreeLevels, ezWoodlandSpecies, farMountainGeometry, farMountainMaterial, isEzWoodland } from '../src/ez-woodland.js';
+import { ezTreeLevels, ezWoodlandSpecies, isEzWoodland, variantCount } from '../src/ez-woodland.js';
 import { chapters } from '../src/history.js';
 import { ambientPoems, createInkCalligraphy, parseCalligraphyColumns, renderCalligraphyTexture } from '../src/ink-calligraphy.js';
-import { createInkTree, inkBounds, inkCanopyBounds, inkGeometry, updateTreeLOD } from '../src/ink-flora.js';
+import { createInkTree, inkBounds, inkCanopyBounds, inkGeometry, setInkWind, updateTreeLOD } from '../src/ink-flora.js';
 import { isNativeUnderstory, nativeUnderstorySpecies, understoryMaterial } from '../src/native-understory.js';
 import { buildMistCloudSpecs, createInkMistSystem } from '../src/ink-mist.js';
 import { createInkPostPipeline, inkPostShaderSources } from '../src/ink-post.js';
@@ -109,7 +110,7 @@ test('水墨烟岚后处理保持世界空间独立烟雾与远树墨韵晕染�
   assert.match(inkPostShaderSources.inkCompositeFragment, /xuanPaperGrain/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /reconstructWorld/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /euclidDistM/, '雾气与空气透视须采用旋转不变的欧氏距离');
-  assert.match(inkPostShaderSources.inkCompositeFragment, /distTreeWash/, '远树须应用墨色晕染模糊并加深色阶');
+  assert.match(inkPostShaderSources.inkCompositeFragment, /distTreeWash/, '远树晕染应独立于建筑调色');
   assert.match(inkPostShaderSources.inkCompositeFragment, /archMask/, '建筑与桥梁须与远树保持明度及轮廓分离');
   assert.match(inkPostShaderSources.inkCompositeFragment, /tMist/);
   assert.match(inkPostShaderSources.inkCompositeFragment, /tBloom/);
@@ -118,47 +119,86 @@ test('水墨烟岚后处理保持世界空间独立烟雾与远树墨韵晕染�
   pipeline.dispose();
 });
 
-test('西湖本土多树种 ez-tree 具备错落冠型与亲水向湖倾斜饱满树冠', () => {
-  assert.ok(ezWoodlandSpecies.length >= 9, `应包含全部 9 类西湖本土树种，当前 ${ezWoodlandSpecies.length}`);
-  for (const kind of ezWoodlandSpecies) {
-    assert.equal(isEzWoodland(kind), true);
-    const levels = ezTreeLevels(kind);
-    assert.equal(levels.length, 3, `${kind} 应包含 3 档 LOD`);
-    let prevLeaves = 0;
-    for (const [lodIdx, { bark, foliage }] of levels.entries()) {
-      assert.ok(bark.attributes.position.count >= 16, `${kind} 树干顶点数`);
-      assert.ok(bark.attributes.plantPivot && bark.attributes.plantPivot.count === bark.attributes.position.count,
-        `${kind} LOD ${lodIdx} 树干须携带 plantPivot 生长枢轴属性`);
-      assert.ok(foliage.attributes.plantPivot && foliage.attributes.plantPivot.count === foliage.attributes.position.count,
-        `${kind} LOD ${lodIdx} 枝叶须携带 plantPivot 生长枢轴属性`);
-      assert.ok(bark.attributes.plantDetail && bark.attributes.plantDetail.count === bark.attributes.position.count,
-        `${kind} LOD ${lodIdx} 树干须携带 plantDetail 渐进层级属性`);
-      assert.ok(foliage.attributes.plantDetail && foliage.attributes.plantDetail.count === foliage.attributes.position.count,
-        `${kind} LOD ${lodIdx} 枝叶须携带 plantDetail 渐进层级属性`);
-      const leafTiers = new Set();
-      for (let i = 0; i < foliage.attributes.plantDetail.count; i++) leafTiers.add(foliage.attributes.plantDetail.getX(i));
-      assert.ok(leafTiers.has(-1), `${kind} LOD ${lodIdx} 须保留远景柔和叶团 (-1) 用于无缝渐进生长`);
-      if (lodIdx >= 1) assert.ok(leafTiers.has(1), `${kind} LOD ${lodIdx} 须包含中景渐进叶簇 (+1)`);
-      if (lodIdx === 2) assert.ok(leafTiers.has(2), `${kind} LOD 2 须包含近景繁茂立体叶簇 (+2)`);
-      if (lodIdx === 0) assert.ok(bark.index.count / 3 <= 100, `${kind} LOD 0 树干面数须保持轻量 (${bark.index.count / 3} tris)`);
-      assert.ok(foliage.attributes.position.count > prevLeaves, `${kind} 枝叶随 LOD 递增`);
-      prevLeaves = foliage.attributes.position.count;
-      assert.ok(bark.boundingBox.min.y < 0 && foliage.boundingBox.max.y <= 1.06, `${kind} 单位高归一化与入土根基`);
+test('11 种乔木与竹丛均有完整的树干、叶片和 Blender 变体', async () => {
+  const trees = ['ezCamphor','ezShoreWillow','ezShorePterocarya','ezMetasequoia','ezPine',
+    'ezMaple','ezOsmanthus','ezAsh','ezAspen','ezBamboo','ezGinkgo'];
+  assert.deepEqual(new Set(ezWoodlandSpecies),new Set(trees));
+  for (const kind of trees) {
+    assert.equal(isEzWoodland(kind),true);
+    assert.equal(variantCount(kind),['ezCamphor','ezShoreWillow'].includes(kind) ? 3 : 2);
+    for (let i=1;i<=variantCount(kind);i++) {
+      const file=new URL('../public/assets/models/trees/'+kind+'_v'+i+'.glb',import.meta.url);
+      const bytes=await readFile(file);
+      assert.equal(bytes.readUInt32LE(8),bytes.length,kind);
+      const gltf=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
+      for (const name of ['trunk','foliage']) {
+        const node=gltf.nodes.find(n=>n.name===name);
+        const prim=gltf.meshes[node.mesh].primitives[0];
+        assert.ok(gltf.accessors[prim.indices].count>=300,kind+' '+name);
+        assert.ok(gltf.accessors[prim.attributes.TEXCOORD_0],kind+' '+name);
+      }
     }
-    const bounds = inkBounds(kind);
-    const canopy = inkCanopyBounds(kind);
-    assert.ok(!bounds.isEmpty() && canopy.length >= 2);
-    const inst = createInkTree(kind, 8);
-    assert.equal(inst.isInstancedMesh, true);
-    assert.equal(inst.children[0].isInstancedMesh, true);
-    updateTreeLOD(inst, meters(60));
-    assert.equal(inst.userData.treeDetail, 2, `${kind} 在 60m 内应保持满细节近景档`);
-    updateTreeLOD(inst, meters(115));
-    assert.equal(inst.userData.treeDetail, 1, `${kind} 在 115m 应处于中景渐进档`);
-    updateTreeLOD(inst, meters(200));
-    assert.equal(inst.userData.treeDetail, 0, `${kind} 在 200m 应处于远景柔边墨团档`);
+    const {bark,foliage}=ezTreeLevels(kind)[2];
+    assert.ok(bark.attributes.position.count>=400 && foliage.index.count>=1200,kind);
+    const top=Math.max(bark.boundingBox.max.y,foliage.boundingBox.max.y);
+    assert.ok(bark.boundingBox.min.y<0 && top>.85 && top<=1.06,kind);
   }
+});
 
+test('树干、叶簇和颜色在近景、对岸与远山之间保持一致', () => {
+  for (const kind of ezWoodlandSpecies) {
+    const tree=createInkTree(kind,2), crown=tree.children[0];
+    assert.ok(tree.isInstancedMesh && crown.isInstancedMesh);
+    assert.equal(tree.instanceMatrix,crown.instanceMatrix);
+    const wood=tree.material, leaf=crown.material, map=leaf.map, tint=leaf.color.clone();
+    const {bark,foliage}=ezTreeLevels(kind)[2];
+    for (const distance of [3,60,115,200,440,1500,4500,120,5]) {
+      updateTreeLOD(tree,meters(distance));
+      assert.equal(tree.geometry,bark,kind);
+      assert.equal(crown.geometry,foliage,kind);
+      assert.equal(tree.material,wood,kind);
+      assert.equal(crown.material,leaf,kind);
+      assert.equal(leaf.map,map,kind);
+      assert.ok(leaf.color.equals(tint),kind);
+      assert.equal(tree.userData.treeDetail,2);
+    }
+  }
+});
+
+test('树冠随风摆动时仍在净空分层内，枝叶与投影保留相同的透明度覆盖', () => {
+  const p=new T.Vector3();
+  for (const kind of ezWoodlandSpecies) {
+    const bounds=inkBounds(kind), canopy=inkCanopyBounds(kind);
+    assert.ok(canopy.length>=2 && canopy.every(b=>!b.isEmpty() && bounds.containsBox(b)),kind);
+    const tree=createInkTree(kind,1), crown=tree.children[0];
+    for (const part of [tree,crown]) {
+      const {position,plantFlex}=part.geometry.attributes;
+      assert.equal(plantFlex.count,position.count,kind);
+      for (let i=0;i<position.count;i++) for (const sign of [-1,1]) {
+        p.fromBufferAttribute(position,i);
+        p.x+=sign*(1.3*plantFlex.getX(i)+plantFlex.getY(i));
+        p.z+=sign*.42*(plantFlex.getX(i)+plantFlex.getY(i));
+        assert.ok(canopy.some(box=>box.containsPoint(p)),kind);
+      }
+    }
+    const shader={...T.ShaderLib.lambert,uniforms:{}};
+    const shadow={...T.ShaderLib.depth,uniforms:{}};
+    crown.material.onBeforeCompile(shader);
+    crown.customDepthMaterial.onBeforeCompile(shadow);
+    assert.equal(crown.customDepthMaterial.map,crown.material.map);
+    assert.equal(crown.customDepthMaterial.alphaTest,crown.material.alphaTest);
+    assert.equal(shader.uniforms.uPlantTime,shadow.uniforms.uPlantTime);
+    setInkWind(9.5,new T.Vector3());
+    for (const pass of [shader,shadow]) {
+      assert.equal(pass.uniforms.uPlantTime.value,9.5);
+      assert.match(pass.vertexShader,/ezBend \* plantFlex\.x/);
+      assert.doesNotMatch(pass.vertexShader,/plantPivot|ezGrowth|vEzFarLobe/);
+      assert.match(pass.fragmentShader,/dFdx\(texel\)[\s\S]*leafSample\.a = min[\s\S]*<alphatest_fragment>/);
+    }
+  }
+});
+
+test('水杉、香樟、枫杨与垂柳保留各自的冠幅和湖侧倾角', () => {
   // 水杉尖塔冠幅须显著窄于香樟阔冠，形成错落天际线
   const camphorW = inkBounds('ezCamphor').max.x - inkBounds('ezCamphor').min.x;
   const spireW = inkBounds('ezMetasequoia').max.x - inkBounds('ezMetasequoia').min.x;
@@ -170,43 +210,23 @@ test('西湖本土多树种 ez-tree 具备错落冠型与亲水向湖倾斜饱�
     assert.ok(foliageBox.max.z > Math.abs(foliageBox.min.z) * 1.15, `${shoreKind} 树冠应明显朝 +Z 湖侧饱满探出`);
     assert.ok(foliageBox.min.y < 0.25, `${shoreKind} 湖侧叶幕应低垂遮蔽主干，当前 minY=${foliageBox.min.y.toFixed(2)}`);
   }
-
-  // 单骨架零跳变 LOD 检验：全部 9 类树种三档 LOD 树高、冠心与宽度必须严格同包络，贴近时无形态突变
-  const sizeA = new T.Vector3(), sizeB = new T.Vector3();
-  const ctrA = new T.Vector3(), ctrB = new T.Vector3();
-  for (const kind of ezWoodlandSpecies) {
-    const levels = ezTreeLevels(kind);
-    const box2 = new T.Box3().copy(levels[2].bark.boundingBox).union(levels[2].foliage.boundingBox);
-    box2.getSize(sizeB);
-    box2.getCenter(ctrB);
-    for (const detail of [0, 1]) {
-      const box = new T.Box3().copy(levels[detail].bark.boundingBox).union(levels[detail].foliage.boundingBox);
-      box.getSize(sizeA);
-      box.getCenter(ctrA);
-      assert.ok(Math.abs(sizeA.y - sizeB.y) <= 0.12, `${kind} LOD ${detail} 与 LOD 2 高度差过大: ${sizeA.y.toFixed(2)} vs ${sizeB.y.toFixed(2)}`);
-      assert.ok(ctrA.distanceTo(ctrB) <= 0.12, `${kind} LOD ${detail} 与 LOD 2 质心偏移过大: ${ctrA.distanceTo(ctrB).toFixed(2)}`);
-      if (detail === 1) {
-        assert.ok(Math.abs(sizeA.x - sizeB.x) / sizeB.x <= 0.08 && Math.abs(sizeA.z - sizeB.z) / sizeB.z <= 0.08,
-          `${kind} LOD 1 与 LOD 2 冠幅必须高度一致`);
-      }
-    }
-  }
 });
 
-test('中国本土山坡蕨类（贯众/狗脊蕨/芒萁）、草本（麦冬）与滨水灌丛多档几何完备', () => {
-  assert.equal(nativeUnderstorySpecies.length, 6);
+test('九种林下植物的完整叶片、株色和风动属性按种类共用', () => {
+  assert.deepEqual(new Set(nativeUnderstorySpecies),new Set([
+    'fernCyrtomium','fernWoodwardia','fernBracken','herbOphiopogon','herbHosta','herbIris',
+    'shrubAzalea','shrubShore','shrubBamboo',
+  ]));
   assert.equal(understoryMaterial.vertexColors, true);
   assert.equal(understoryMaterial.side, T.DoubleSide);
   for (const kind of nativeUnderstorySpecies) {
     assert.equal(isNativeUnderstory(kind), true);
-    let prevTris = 0;
-    for (const detail of [0, 1, 2]) {
-      const geom = inkGeometry(kind, detail);
-      assert.ok(geom.index.count > prevTris, `${kind} LOD ${detail} 三角面数应递增`);
-      prevTris = geom.index.count;
-      assert.equal(geom.attributes.color.count, geom.attributes.position.count);
-      assert.equal(geom.attributes.plantFlex.count, geom.attributes.position.count);
-    }
+    const geom=inkGeometry(kind);
+    assert.equal(inkGeometry(kind,0),geom);
+    assert.equal(inkGeometry(kind,2),geom);
+    assert.ok(geom.index.count>=900,kind);
+    assert.equal(geom.attributes.color.count, geom.attributes.position.count);
+    assert.equal(geom.attributes.plantFlex.count, geom.attributes.position.count);
     const b = inkBounds(kind);
     assert.ok(!b.isEmpty() && b.max.y > 0.3);
   }
@@ -222,7 +242,7 @@ test('历史人物写入真实深度避免地平线上遮头，且站立视线�
   assert.match(portraitMesh.material.fragmentShader, /if\s*\(\s*c\.a\s*<\s*\.16\s*\)\s*discard/, '透明边缘须剔除后再写入深度');
 });
 
-test('场景空气墙完整包络西湖全景点并拦截外围空山，远山剪影仅 6 三角面且具重度晕染', () => {
+test('飞行边界包围西湖景点，外围林带延伸至边界外', () => {
   for (const site of modernSites) {
     const [x, z] = site.position;
     assert.ok(x > flightBounds.west && x < flightBounds.east && z > flightBounds.north && z < flightBounds.south,
@@ -240,19 +260,8 @@ test('场景空气墙完整包络西湖全景点并拦截外围空山，远山�
   assert.equal(isAtFlightBoundary(0, 0), false);
   assert.ok(innerForestBounds.west < flightBounds.west && innerForestBounds.east > flightBounds.east &&
     innerForestBounds.north < flightBounds.north && innerForestBounds.south > flightBounds.south,
-    '内林真三维树群须外扩包覆空气墙至少 200 米，防止近距离贴脸看到远山剪影卡片');
-
-  // 远山超轻量剪影每株严格 6 三角面 (18 索引)，单材质渲染
-  for (const farKind of ['farBroad', 'farPine']) {
-    const geom = farMountainGeometry(farKind);
-    assert.equal(geom.index.count, 18, `${farKind} 应为 6 三角面超轻量剪影`);
-    assert.equal(farMountainMaterial(farKind).alphaTest > 0.2, true);
-  }
-  // 近景精细化香樟 LOD 2 具备丰富枝干与三向立体叶簇
-  const camphorHero = ezTreeLevels('ezCamphor')[2];
-  assert.ok(camphorHero.bark.attributes.position.count >= 400, '近景香樟主干与多级枝杈顶点数应显著精细化');
-  assert.ok(camphorHero.foliage.index.count >= 1200, '近景香樟三向立体叶簇面数应充实饱满');
-  assert.match(inkPostShaderSources.inkCompositeFragment, /farMountainWash/, '远端不可达山体须应用更强水墨晕染');
-  assert.match(inkPostShaderSources.inkCompositeFragment, /float rPx = distTreeWash \*/, '远树晕染半径须从 0px 随距离连续展开，不得硬起跳');
-  assert.match(inkPostShaderSources.inkCompositeFragment, /pow\(euclidDistM \/ 1180\.0/, '空气透视与远山晕染须采用无折点连续幂指数曲线');
+    '林带应向外覆盖飞行边界');
+  const fragment=inkPostShaderSources.inkCompositeFragment;
+  assert.match(fragment,/farMountainWash/);
+  assert.match(fragment,/opticalDepth\s*=\s*pow\(euclidDistM/, '空气透视按欧氏距离连续变化');
 });

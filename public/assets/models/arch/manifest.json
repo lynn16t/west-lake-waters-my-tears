@@ -1,0 +1,202 @@
+{
+  "bridge_duan": {
+    "KB": 1511.56,
+    "dimensions_m": [
+      24.4065,
+      5.525,
+      9.2065
+    ],
+    "path": "assets/models/arch/bridge_duan.glb",
+    "triangles": 8818
+  },
+  "bridge_su1": {
+    "KB": 1530.6,
+    "dimensions_m": [
+      27.3654,
+      4.965,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_su1.glb",
+    "triangles": 10042
+  },
+  "bridge_su2": {
+    "KB": 1513.25,
+    "dimensions_m": [
+      22.9764,
+      4.7048,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_su2.glb",
+    "triangles": 8818
+  },
+  "bridge_su3": {
+    "KB": 1511.52,
+    "dimensions_m": [
+      25.7195,
+      4.965,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_su3.glb",
+    "triangles": 8818
+  },
+  "bridge_su4": {
+    "KB": 1503.75,
+    "dimensions_m": [
+      20.7818,
+      4.625,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_su4.glb",
+    "triangles": 7594
+  },
+  "bridge_su5": {
+    "KB": 1525.94,
+    "dimensions_m": [
+      27.914,
+      4.965,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_su5.glb",
+    "triangles": 10042
+  },
+  "bridge_su6": {
+    "KB": 1516.32,
+    "dimensions_m": [
+      25.1709,
+      4.965,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_su6.glb",
+    "triangles": 8818
+  },
+  "bridge_xiling": {
+    "KB": 1634.0,
+    "dimensions_m": [
+      48.9498,
+      5.385,
+      8.8065
+    ],
+    "path": "assets/models/arch/bridge_xiling.glb",
+    "triangles": 16162
+  },
+  "garden_bench": {
+    "KB": 1298.4,
+    "dimensions_m": [
+      2.2625,
+      1.0675,
+      0.6085
+    ],
+    "path": "assets/models/arch/garden_bench.glb",
+    "triangles": 1848
+  },
+  "garden_lantern": {
+    "KB": 1305.19,
+    "dimensions_m": [
+      0.8383,
+      2.09,
+      0.968
+    ],
+    "path": "assets/models/arch/garden_lantern.glb",
+    "triangles": 596
+  },
+  "garden_mooring": {
+    "KB": 1072.3,
+    "dimensions_m": [
+      0.425,
+      0.654,
+      0.425
+    ],
+    "path": "assets/models/arch/garden_mooring.glb",
+    "triangles": 154
+  },
+  "garden_planter": {
+    "KB": 1328.12,
+    "dimensions_m": [
+      2.56,
+      0.403,
+      2.56
+    ],
+    "path": "assets/models/arch/garden_planter.glb",
+    "triangles": 1760
+  },
+  "garden_taihu": {
+    "KB": 1323.17,
+    "dimensions_m": [
+      2.0161,
+      3.3842,
+      1.7183
+    ],
+    "path": "assets/models/arch/garden_taihu.glb",
+    "triangles": 13808
+  },
+  "hall_louwailou": {
+    "KB": 2209.56,
+    "dimensions_m": [
+      32.0419,
+      10.6155,
+      16.0221
+    ],
+    "path": "assets/models/arch/hall_louwailou.glb",
+    "triangles": 78500
+  },
+  "hall_museum": {
+    "KB": 1491.12,
+    "dimensions_m": [
+      29.3695,
+      10.3155,
+      14.734
+    ],
+    "path": "assets/models/arch/hall_museum.glb",
+    "triangles": 33652
+  },
+  "hall_wenlan": {
+    "KB": 2057.7,
+    "dimensions_m": [
+      25.0419,
+      10.5555,
+      15.2221
+    ],
+    "path": "assets/models/arch/hall_wenlan.glb",
+    "triangles": 65202
+  },
+  "pagoda_baochu": {
+    "KB": 474.44,
+    "dimensions_m": [
+      10.0703,
+      45.3,
+      10.0703
+    ],
+    "path": "assets/models/arch/pagoda_baochu.glb",
+    "triangles": 1724
+  },
+  "pagoda_leifeng": {
+    "KB": 1462.91,
+    "dimensions_m": [
+      59.9967,
+      71.68,
+      59.9967
+    ],
+    "path": "assets/models/arch/pagoda_leifeng.glb",
+    "triangles": 37588
+  },
+  "pavilion_fanghe": {
+    "KB": 1915.26,
+    "dimensions_m": [
+      10.8419,
+      7.9505,
+      10.8221
+    ],
+    "path": "assets/models/arch/pavilion_fanghe.glb",
+    "triangles": 39116
+  },
+  "pavilion_tianxiajing": {
+    "KB": 1156.78,
+    "dimensions_m": [
+      6.8719,
+      5.46,
+      6.8521
+    ],
+    "path": "assets/models/arch/pavilion_tianxiajing.glb",
+    "triangles": 14752
+  }
+}

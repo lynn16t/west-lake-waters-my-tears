@@ -1,18 +1,27 @@
+import { loadModel } from './model-assets.js';
 import * as T from 'three';
 import { inLake, meters } from './world.js';
 
 const wash = color => {
-  const material = new T.MeshBasicMaterial({color,side:T.DoubleSide});
+  const material = new T.MeshLambertMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: 0.18,
+    side: T.DoubleSide,
+  });
   material.userData.shared = true;
   return material;
 };
 const pale = wash(0xb3b3a5);
-const white = wash(0xe8e4d2);
-const dark = wash(0x444944);
+const white = wash(0xf3efe2);
+const dark = wash(0x232629);
 const grey = wash(0x6e6c61);
 const ochre = wash(0x918272);
+const crimson = wash(0xc83428);
 const sphere = new T.SphereGeometry(1,8,5);
 sphere.userData.shared = true;
+const smoothSphere = new T.SphereGeometry(1, 14, 10);
+smoothSphere.userData.shared = true;
 
 function ink(parent,material,x,y,z,sx,sy,sz) {
   const part = new T.Mesh(sphere,material);
@@ -32,6 +41,121 @@ function wingStroke(parent,material,points) {
   return wash;
 }
 
+function buildRedCrownedCrane(root, wings) {
+  // Aerodynamic white torso + breast contour
+  const torso = new T.Mesh(smoothSphere, white);
+  torso.position.set(0, 0.082, 0.01);
+  torso.scale.set(0.145, 0.118, 0.34);
+  root.add(torso);
+
+  const breast = new T.Mesh(smoothSphere, white);
+  breast.position.set(0, 0.072, -0.20);
+  breast.scale.set(0.105, 0.095, 0.16);
+  root.add(breast);
+
+  // Characteristic black tertial tail bustle of Grus japonensis
+  const tail = new T.Mesh(smoothSphere, dark);
+  tail.position.set(0, 0.095, 0.34);
+  tail.rotation.x = 0.22;
+  tail.scale.set(0.088, 0.056, 0.175);
+  root.add(tail);
+
+  // Graceful S-curved neck: ink-black lower/throat plume + white upper neck
+  const lowerNeckCurve = new T.CatmullRomCurve3([
+    new T.Vector3(0, 0.085, -0.25),
+    new T.Vector3(0, 0.105, -0.37),
+    new T.Vector3(0, 0.155, -0.47),
+  ]);
+  root.add(new T.Mesh(new T.TubeGeometry(lowerNeckCurve, 8, 0.041, 8, false), dark));
+
+  const upperNeckCurve = new T.CatmullRomCurve3([
+    new T.Vector3(0, 0.148, -0.45),
+    new T.Vector3(0, 0.188, -0.55),
+    new T.Vector3(0, 0.195, -0.64),
+  ]);
+  root.add(new T.Mesh(new T.TubeGeometry(upperNeckCurve, 8, 0.032, 8, false), white));
+
+  // Refined head + signature cinnabar-red crown (丹顶) + dark eye accents + slender crane beak
+  const head = new T.Mesh(smoothSphere, white);
+  head.position.set(0, 0.196, -0.675);
+  head.scale.set(0.044, 0.042, 0.062);
+  root.add(head);
+
+  const crown = new T.Mesh(smoothSphere, crimson);
+  crown.position.set(0, 0.224, -0.668);
+  crown.scale.set(0.028, 0.020, 0.038);
+  root.add(crown);
+
+  for (const ex of [-0.034, 0.034]) {
+    const eye = new T.Mesh(sphere, dark);
+    eye.position.set(ex, 0.200, -0.692);
+    eye.scale.setScalar(0.011);
+    root.add(eye);
+  }
+
+  const beakGeo = new T.ConeGeometry(0.014, 0.175, 8);
+  beakGeo.rotateX(-Math.PI / 2);
+  const beak = new T.Mesh(beakGeo, ochre);
+  beak.position.set(0, 0.188, -0.805);
+  root.add(beak);
+
+  // Sculpted articulated wings: white inner covert airfoil + separated black primary flight feathers
+  const upperSpan = 0.44;
+  for (const side of [-1, 1]) {
+    const shoulder = new T.Group();
+    shoulder.position.set(side * 0.062, 0.102, -0.04);
+    shoulder.scale.x = side;
+    root.add(shoulder);
+
+    wingStroke(shoulder, white, [
+      [0, -0.14],
+      [upperSpan * 0.48, -0.18],
+      [upperSpan, -0.095],
+      [upperSpan, 0.12],
+      [upperSpan * 0.55, 0.21],
+      [0, 0.15],
+    ]);
+    // Soft cambered covert feather volume along the leading edge
+    const leadingEdge = new T.Mesh(smoothSphere, white);
+    leadingEdge.position.set(upperSpan * 0.48, 0.012, -0.07);
+    leadingEdge.scale.set(upperSpan * 0.48, 0.022, 0.095);
+    shoulder.add(leadingEdge);
+
+    const joint = new T.Group();
+    joint.position.set(upperSpan, 0, 0);
+    shoulder.add(joint);
+
+    wingStroke(joint, white, [
+      [0, -0.095],
+      [0.24, -0.075],
+      [0.22, 0.11],
+      [0, 0.12],
+    ]);
+    wingStroke(joint, dark, [
+      [0.14, -0.075],
+      [0.36, -0.045],
+      [0.54, 0.010],
+      [0.50, 0.072],
+      [0.41, 0.048],
+      [0.45, 0.118],
+      [0.35, 0.074],
+      [0.38, 0.152],
+      [0.27, 0.096],
+      [0.28, 0.175],
+      [0.16, 0.115],
+    ]);
+    wings.push([side, shoulder, joint]);
+  }
+
+  // Trailing slender ink-dark legs
+  for (const lx of [-0.036, 0.036]) {
+    const leg = new T.Mesh(new T.CylinderGeometry(0.008, 0.007, 0.44, 6), dark);
+    leg.rotation.x = Math.PI / 2 - 0.06;
+    leg.position.set(lx, 0.045, 0.48);
+    root.add(leg);
+  }
+}
+
 export function makeInkBird(parent,kind) {
   const root = new T.Group();
   parent.add(root);
@@ -40,49 +164,64 @@ export function makeInkBird(parent,kind) {
   const crane = kind === 'crane';
   const songbird = kind === 'songbird';
   const wings = [];
-  const body = songbird ? ochre : duck ? grey : black ? dark : white;
-  const breadth = duck ? .62 : crane ? 1.9 : black ? 1.31 : 1.06;
-  const length = duck ? .53 : crane ? .9 : black ? .60 : .53;
-  ink(root,body,0,.074,.01,length*.24,length*.19,length*.48);
-  if (duck) {
-    ink(root,pale,0,.107,.055,.105,.079,.168);
-    ink(root,dark,0,.203,-.152,.062,.064,.07);
-    ink(root,ochre,0,.187,-.229,.041,.019,.048);
+  if (crane) {
+    const fallback=new T.Group();
+    root.add(fallback);
+    buildRedCrownedCrane(fallback, wings);
+    const ready=loadModel('wildlife/crane_release').then(source=>{
+      if (!source) return;
+      const model=source.clone();
+      const left=model.getObjectByName('wing_left'),right=model.getObjectByName('wing_right');
+      if (!left || !right) return;
+      root.remove(fallback);
+      root.add(model);
+      wings.length=0;
+      wings.push([-1,left], [1,right]);
+    });
+    return {root,ready,pose};
   } else {
-    const spread = crane ? 1 : .72;
-    const neck = ink(root,body,0,.115,-length*.38,.051,.06,length*.30*spread);
-    neck.rotation.x = -.30;
-    ink(root,body,0,.13,-length*.6,.044,.048,.075);
-    ink(root,black?grey:ochre,0,.125,-length*.71,.016,.016,length*.15);
-    const tail = ink(root,black?dark:pale,0,.066,length*.37,length*.12,.032,length*.20);
-    tail.rotation.x = .12;
-    for (const side of [-1,1]) {
-      const shoulder = new T.Group();
-      shoulder.position.set(side*.043,.08,-.004);
-      shoulder.scale.x = side;
-      root.add(shoulder);
-      const upper = breadth*.25;
-      wingStroke(shoulder,body,[[0,-.10],[upper*.67,-.18],[upper,-.075],[upper,.09],[upper*.56,.20],[0,.12]]);
-      const joint = new T.Group();
-      joint.position.set(upper,0,0);
-      shoulder.add(joint);
-      wingStroke(joint,(black || crane) ? dark : pale,[[0,-.075],[upper*.62,-.052],[upper*.96,.0],[upper*.91,.105],
-        [upper*.80,.059],[upper*.73,.128],[upper*.64,.071],[upper*.55,.15],[upper*.43,.088],[upper*.36,.169],[0,.088]]);
-      wings.push([side,shoulder,joint]);
-    }
-    if (!black) for (const x of [-.034,.034]) ink(root,dark,x,.037,length*.62,.009,.009,length*.37);
-  }
-  if (songbird) root.scale.setScalar(.28);
-  return {
-    root,
-    pose(time,phase = 0) {
-      const beat = Math.sin(phase + time * (black ? 12.1 : crane ? 7.9 : 11.0));
-      for (const [side,shoulder,joint] of wings) {
-        shoulder.rotation.z = side*(beat*.55+.12);
-        joint.rotation.z = side*(beat*.39-.20);
+    const body = songbird ? ochre : duck ? grey : black ? dark : white;
+    const breadth = duck ? .62 : black ? 1.31 : 1.06;
+    const length = duck ? .53 : black ? .60 : .53;
+    ink(root,body,0,.074,.01,length*.24,length*.19,length*.48);
+    if (duck) {
+      ink(root,pale,0,.107,.055,.105,.079,.168);
+      ink(root,dark,0,.203,-.152,.062,.064,.07);
+      ink(root,ochre,0,.187,-.229,.041,.019,.048);
+    } else {
+      const spread = .72;
+      const neck = ink(root,body,0,.115,-length*.38,.051,.06,length*.30*spread);
+      neck.rotation.x = -.30;
+      ink(root,body,0,.13,-length*.6,.044,.048,.075);
+      ink(root,black?grey:ochre,0,.125,-length*.71,.016,.016,length*.15);
+      const tail = ink(root,black?dark:pale,0,.066,length*.37,length*.12,.032,length*.20);
+      tail.rotation.x = .12;
+      for (const side of [-1,1]) {
+        const shoulder = new T.Group();
+        shoulder.position.set(side*.043,.08,-.004);
+        shoulder.scale.x = side;
+        root.add(shoulder);
+        const upper = breadth*.25;
+        wingStroke(shoulder,body,[[0,-.10],[upper*.67,-.18],[upper,-.075],[upper,.09],[upper*.56,.20],[0,.12]]);
+        const joint = new T.Group();
+        joint.position.set(upper,0,0);
+        shoulder.add(joint);
+        wingStroke(joint,black ? dark : pale,[[0,-.075],[upper*.62,-.052],[upper*.96,.0],[upper*.91,.105],
+          [upper*.80,.059],[upper*.73,.128],[upper*.64,.071],[upper*.55,.15],[upper*.43,.088],[upper*.36,.169],[0,.088]]);
+        wings.push([side,shoulder,joint]);
       }
-    },
-  };
+      if (!black) for (const x of [-.034,.034]) ink(root,dark,x,.037,length*.62,.009,.009,length*.37);
+    }
+    if (songbird) root.scale.setScalar(.28);
+  }
+  return {root,pose};
+  function pose(time,phase = 0) {
+      const beat = Math.sin(phase + time * (black ? 12.1 : crane ? 5.6 : 11.0));
+      for (const [side,shoulder,joint] of wings) {
+        shoulder.rotation.z = side*(beat*(crane ? .42 : .55)+.10);
+        if (joint) joint.rotation.z = side*(beat*(crane ? .34 : .39)-.18);
+      }
+  }
 }
 
 function redBelliedSquirrel(parent) {

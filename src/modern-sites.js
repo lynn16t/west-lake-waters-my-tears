@@ -25,6 +25,7 @@ export const poolTowers = [
   [stoneMark[0]+.37,stoneMark[1]+1.49],
 ];
 
+export const poolsStele = [-3.72,14.78];
 export const tenScenes = [
   {...sourceSite(2),name:'苏堤春晓',position:westLakePoint(30.2461187,120.1332642),view:[.64,.77],distance:53,
     note:'压堤桥南侧的御碑亭。由北向南沿现状堤线可见六座石拱桥，堤畔种桃柳。'},
@@ -70,6 +71,8 @@ export const shoreDetails = [
   {id:'wenlan',name:'孤山 · 文澜阁',position:westLakePoint(30.253331,120.137855),view:[.15,1],distance:65,height:12,
     composition:{eye:[26,52,74],target:[2,10,-4],width:92},
     note:'孤山南麓清代皇家藏书阁园林：自垂花门、狮象假山、御座房入仙人峰方池与文澜阁主楼，东设御碑亭与太乙分青室，西绕曲廊与叠石趣亭。',url:'https://whc.unesco.org/uploads/nominations/1334.pdf#page=36'},
+  {id:'tianxiajing',name:'孤山 · 西湖天下景亭',position:[-11.02,-21.75],view:[0,1],distance:24,height:8,targetHeight:2.2,
+    note:'位于中山轴线北端，入口经石阶与中山公园一带相接。'},
 ];
 
 export const modernSites = [...tenScenes,...shoreDetails];

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector2, Vector3 } from 'three';
 import { LakeScene } from '../src/scene.js';
+import { modernBankDistance } from '../src/lake-layout.js';
 import { flightBounds, historicSuBridgeFractions, meters, widths } from '../src/world.js';
 import { roadAlignment } from '../src/roads.js';
 import {
@@ -11,7 +12,7 @@ import {
 import {
   awakenToModern, checkBridgeGap, collectFolkInterview, completeConstructionAndWillow,
   createInitialCampaignState, deliverEngineeringPlan, deserializeCampaignState, finishConstruction,
-  measureDepthSpot, recordCampaignFeature, serializeCampaignState, visiblePeopleAtStage,
+  measureDepthSpot, recordCampaignFeature, serializeCampaignState, visiblePeopleAtStage, visitBridge,
 } from '../src/su-campaign.js';
 import { chapters, geography, landmarksAt } from '../src/history.js';
 import { modernSites } from '../src/modern-sites.js';
@@ -105,6 +106,8 @@ test('拟建留口和宋代桥位对齐三维桥心，今景沿用实测坐标',
         assert.deepEqual(bridge.pos, namedBridges.find(item => item.name === name).pos);
       } else {
         const { x, z } = path.getPointAt(historicSuBridgeFractions.at(-1 - index));
+        assert.ok(modernBankDistance(...bridge.pos)<-meters(3),name+'应在水口内');
+        assert.ok(bridge.note && !/实测|待考|点击/.test(bridge.note));
         assert.ok(Math.hypot(bridge.pos[0] - x, bridge.pos[1] - z) < meters(.3), name);
       }
     }
@@ -291,4 +294,28 @@ test('原位回看 W1、W3 后恢复今景镜头，导航回调不写主线存�
     assert.equal(serializeCampaignState(state), saved);
   }
   assert.equal(scene.chapter.id, 'today');
+});
+
+test('验桥只记录施工后近距离的不同桥位，存档恢复打卡及放鹤状态',()=>{
+  const initial=createInitialCampaignState();
+  const id=suSixBridges[3].id;
+  assert.throws(()=>visitBridge(initial,id,1));
+  const built={...initial,constructionDone:true,worldStage:'W3',node:'M5'};
+  assert.throws(()=>visitBridge(built,id,46));
+  const first=visitBridge(built,id,45);
+  assert.equal(visitBridge(first,id,3),first);
+  const saved=deserializeCampaignState(serializeCampaignState({...first,craneReleased:true}));
+  assert.deepEqual(saved.visitedBridges,[id]);
+  assert.ok(saved.craneReleased);
+});
+
+test('抵达目标后平滑落位，方向键接管时取消落位',()=>{
+  const s=sceneStub();
+  s.flyToPoint(4,6,'试验桥');
+  const y=s.camera.position.y;
+  s.updateCamera(.25);
+  assert.ok(s.camera.position.y<y && s.camera.position.y>s.arrival.end.y);
+  s.keys.add('KeyW');
+  s.updateCamera(.01);
+  assert.equal(s.arrival,null);
 });

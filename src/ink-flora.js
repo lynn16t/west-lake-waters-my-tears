@@ -1,9 +1,8 @@
 import * as T from 'three';
-import { meters } from './world.js';
 import { buildWoodland, isWoodland } from './tree-geometry.js';
 import {
   createEzTree, ezBounds, ezCanopyBounds, isEzWoodland,
-  setEzTreeInkMix, setEzTreeSeason, setEzTreeWind, updateEzTreeLOD,
+  setEzTreeInkMix, setEzTreeSeason, setEzTreeWind, showSpecimen, updateEzTreeLOD,
 } from './ez-woodland.js';
 import {
   isNativeUnderstory, setUnderstoryInkMix, setUnderstorySeason, setUnderstoryWind,
@@ -20,23 +19,20 @@ const boundsCache = new Map();
 const canopyCache = new Map();
 const seeds = { grass:92, reed:124, shortGrass:217 };
 const foliage = {
-  grass:[1.16,1.58,.74],reed:[1.48,1.63,.85],shortGrass:[1.31,1.78,.89],
+  grass:[1.05,1.29,.72],reed:[1.21,1.39,.79],shortGrass:[1.16,1.32,.58],
 };
 const bark = [1.23,1.03,.83];
 const breeze = { value:0 };
 const frost = { value:0 };
 const warmth = { value:0 };
 const styleInkMix = { value:1 };
-const viewer = { value:new T.Vector3() };
-const thresholds = { near:[31,40], middle:[100,122] };
 const vector = (x,y,z) => new T.Vector3(x,y,z);
 const polar = (radius,y,angle) => vector(Math.cos(angle)*radius,y,Math.sin(angle)*radius);
 
 class PlantMesh {
-  constructor(kind,detail) {
+  constructor(kind) {
     this.seed = seeds[kind];
     this.pigment = foliage[kind];
-    this.detail = detail;
     this.positions = [];
     this.colors = [];
     this.wind = [];
@@ -100,56 +96,108 @@ class PlantMesh {
   }
 }
 
-function grass(mesh,reed,short = false) {
-  const {detail} = mesh;
-  const count = short ? 4+detail : detail===2 ? 12 : detail===1 ? 8 : 4;
+// Closed triangular sections turn with each blade. A single pointed tip avoids
+// the dark end caps and abrupt folds of a flattened, capped stem.
+function turf(mesh,short) {
+  const count=short ? 16 : 12;
   for (let i=0;i<count;i++) {
-    const angle = i*2.399+(mesh.sample()-.5)*1.30;
-    const height = .23+.77*mesh.sample();
-    const spread = (.19+.30*mesh.sample())*(1.53-height);
-    const base = polar(spread*.24,-.022,angle);
-    const arch = base.clone().add(polar(spread*.64,height*.73,angle));
-    const tip = base.clone().add(polar(spread*1.63,height,angle));
-    const width = .022+.039*mesh.sample();
-    const tone = (short ? .091 : .055)+.075*mesh.sample();
-    if (reed && i%3===0) {
-      const stemTop = base.clone().add(polar(spread*.65,height*.88,angle));
-      const seedTop = stemTop.clone().add(polar(spread*.67,height*.15,angle));
-      mesh.stem([base,arch.clone().lerp(base,.38),stemTop],[.013,.009,.005],4,tone,.092);
-      mesh.stem([stemTop,stemTop.clone().lerp(seedTop,.39),seedTop],[.009,.032,.001],5,.107,.136,.72);
+    const angle=i*2.39996+mesh.sample()*.69;
+    const height=.46+.53*mesh.sample();
+    const spread=(.23+.32*mesh.sample())*(1.37-height*.83);
+    const root=polar(mesh.sample()*.18,-.055,angle+.52);
+    const width=(short ? .014 : .012)+.015*mesh.sample();
+    const bend=mesh.sample()*.65-.325;
+    const tone=.082+.086*mesh.sample();
+    const drop=.22+.53*mesh.sample();
+    const steps=short && drop<.56 ? 4 : 5;
+    const start=mesh.positions.length/3;
+    for (let j=0;j<=steps;j++) {
+      const t=j/steps;
+      const yaw=angle+bend*t;
+      const y=height*(1.56*t-(.42+drop*.61)*t*t);
+      const center=root.clone().add(polar(spread*t*(.19+.81*t),y,yaw));
+      const shade=tone*(.37+.95*t);
+      const sway=.055*t*t;
+      if (j===steps) {
+        const tip=mesh.vertex(center,shade,sway,mesh.pigment,.009);
+        for(let k=0;k<3;k++) mesh.faces.push(tip-3+k,tip-3+(k+1)%3,tip);
+        continue;
+      }
+      const half=width*(1-.90*t**1.65);
+      const cross=polar(half,0,yaw+Math.PI/2);
+      const ridge=polar(half*.27,half*.12,yaw);
+      const a=mesh.vertex(center.clone().sub(cross),shade*.94,sway,mesh.pigment,.009*t);
+      mesh.vertex(center.clone().add(cross),shade,sway,mesh.pigment,.009*t);
+      mesh.vertex(center.add(ridge),shade*1.18,sway,mesh.pigment,.009*t);
+      if (j===0) mesh.faces.push(start,start+2,start+1);
+      else for(let k=0;k<3;k++) {
+        const b=a+k,c=a+(k+1)%3;
+        mesh.faces.push(b-3,c-3,c,b-3,c,b);
+      }
     }
-    const points = [base,base.clone().add(polar(spread*.14,height*.34,angle)),arch,tip];
-    if (detail===0) points.splice(1,1);
-    const widths = detail===0 ? [width*.44,width,.0008] : [width*.44,width*.90,width,.0008];
-    mesh.stem(points,widths,short ? 3 : 4,tone,.13,.25);
   }
 }
 
-export function inkGeometry(kind,detail = 1) {
-  if (isNativeUnderstory(kind)) return understoryGeometry(kind,detail);
-  if (isWoodland(kind)) return inkTreeLevels(kind)[detail].bark;
-  const key = `${kind}/${detail}`;
-  if (!geometryCache.has(key)) {
-    const mesh = new PlantMesh(kind,detail);
-    grass(mesh,kind==='reed',kind==='shortGrass');
-    geometryCache.set(key,mesh.geometry());
+function reeds(mesh) {
+  for (let i=0;i<12;i++) {
+    const angle = i*2.399+(mesh.sample()-.5)*1.30;
+    const height = .47+.43*mesh.sample();
+    const spread = (.19+.30*mesh.sample())*(1.53-height);
+    const base = polar(spread*.24,-.022,angle);
+    const arch = base.clone().add(polar(spread*.76,height*.73,angle));
+    const tip = base.clone().add(polar(spread*1.48,height*(.68+.12*Math.sin(i)),angle));
+    const width = .012+.018*mesh.sample();
+    const tone = .082+.094*mesh.sample();
+    if (i%3===0) {
+      const stemTop = base.clone().add(polar(spread*.32,height,angle));
+      const seedTop = stemTop.clone().add(polar(spread*.28,height*.19,angle));
+      const bend = height*.085;
+      mesh.stem([base,base.clone().lerp(stemTop,.57),stemTop],[.009,.006,.003],4,tone,[0,bend*.33,bend],1,mesh.pigment);
+      mesh.stem([stemTop,stemTop.clone().lerp(seedTop,.39),seedTop],[.004,.023,.001],5,.24,[bend,bend*1.16,bend*1.4],.72,[1.33,1.09,.58]);
+    }
+    const mid=base.clone().add(polar(spread*.25,height*.44,angle));
+    const bend=arch.clone().lerp(tip,.44).addScaledVector(up,height*.032);
+    const points = [base,mid,arch,bend,tip];
+    const widths = [width*.38,width,width*.67,width*.38,.0008];
+    mesh.stem(points,widths,4,tone,.13,.20);
   }
-  return geometryCache.get(key);
+}
+
+export function inkGeometry(kind) {
+  if (isNativeUnderstory(kind)) return understoryGeometry(kind);
+  if (isWoodland(kind)) return inkTreeLevels(kind).at(-1).bark;
+  if (!geometryCache.has(kind)) {
+    const mesh = new PlantMesh(kind);
+    if (kind==='reed') reeds(mesh);
+    else turf(mesh,kind==='shortGrass');
+    const geometry=mesh.geometry();
+    if (kind!=='reed') {
+      // Blend toward the shared grass canopy normal on both faces.
+      const normals=geometry.attributes.normal;
+      for(let i=0;i<normals.count;i++) normals.setXYZ(i,normals.getX(i)*.47,.86+normals.getY(i)*.25,normals.getZ(i)*.47);
+      geometry.normalizeNormals();
+    }
+    geometryCache.set(kind,geometry);
+  }
+  return geometryCache.get(kind);
 }
 
 function partsOf(kind) {
-  return isWoodland(kind) ? inkTreeLevels(kind).flatMap(({bark,foliage})=>[bark,foliage])
-    : [0,1,2].map(detail=>inkGeometry(kind,detail));
+  if (!isWoodland(kind)) return [inkGeometry(kind)];
+  const {bark,foliage}=inkTreeLevels(kind).at(-1);
+  return [bark,foliage];
 }
 
 export function inkTreeLevels(kind) {
   if (!treeCache.has(kind)) {
-    const levels=buildWoodland(kind);
-    // Every instance layer uses the same wind-expanded sphere across geometry swaps.
-    const bounds=windBounds(levels.flatMap(({bark,foliage})=>[bark,foliage]));
+    const model=buildWoodland(kind);
+    // The complete woody mesh defines both placement and visibility bounds.
+    const {bark,foliage}=model;
+    const bounds=windBounds([bark,foliage]);
     const sphere=bounds.getBoundingSphere(new T.Sphere());
-    for (const {bark,foliage} of levels) bark.boundingSphere=foliage.boundingSphere=sphere;
-    treeCache.set(kind,levels);
+    bark.boundingSphere=foliage.boundingSphere=sphere;
+    // Existing audit tools index this array by treeDetail (0–2).
+    treeCache.set(kind,[model,model,model]);
     boundsCache.set(kind,bounds);
   }
   return treeCache.get(kind);
@@ -211,17 +259,10 @@ export function inkCanopyBounds(kind) {
   return canopyCache.get(kind);
 }
 
-export function updateInkLOD(plant,levels,distance,near=108,middle=328) {
-  const current=levels.indexOf(plant.geometry);
-  const close=meters(near+(current===2 ? 15 : -10));
-  const medium=meters(middle+(current===0 ? -24 : 32));
-  plant.geometry=levels[distance<close ? 2 : distance<medium ? 1 : 0];
-}
-
 export const inkMaterial = new T.MeshLambertMaterial({ vertexColors:true });
 inkMaterial.userData.shared = true;
 
-function bendInk(shader,lawn=false) {
+function bendInk(shader) {
   shader.uniforms.uPlantTime = breeze;
   shader.vertexShader = 'attribute vec2 plantFlex;\nuniform float uPlantTime;\n' + shader.vertexShader
     .replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -235,37 +276,23 @@ function bendInk(shader,lawn=false) {
       float flutter = sin(uPlantTime*5.8+phase+position.y*13.-.68);
       transformed.x += bend*plantFlex.x + flutter*plantFlex.y;
       transformed.z += (cos(t*.84)*plantFlex.x + flutter*plantFlex.y)*.39;
-      ${lawn ? `transformed *= 1.-smoothstep(${meters(16)},${meters(26)},distance(seed,cameraPosition));` : ''}
     `);
 }
 
-function inkColor(shader,lawn=false,woody=false) {
-  bendInk(shader,lawn);
+function inkColor(shader) {
+  bendInk(shader);
   shader.uniforms.uPlantFrost = frost;
   shader.uniforms.uPlantWarmth = warmth;
   shader.uniforms.uTreeInkMix = styleInkMix;
-  if (woody) {
-    shader.vertexShader = 'varying float vPlantViewDist;\n' + shader.vertexShader
-      .replace('#include <project_vertex>', `vPlantViewDist = distance(seed, cameraPosition);\n#include <project_vertex>`);
-  }
-  shader.fragmentShader = `${woody ? 'varying float vPlantViewDist;\n' : ''}uniform float uPlantFrost,uPlantWarmth,uTreeInkMix;\n` + shader.fragmentShader
+  shader.fragmentShader = `uniform float uPlantFrost,uPlantWarmth,uTreeInkMix;\n` + shader.fragmentShader
     .replace('#include <opaque_fragment>',`float ink = dot(outgoingLight,vec3(.2126,.7152,.0722));
-      outgoingLight = mix(outgoingLight,vec3(ink),.14+.49*uPlantFrost);
+      outgoingLight = mix(outgoingLight,vec3(ink),.14+.06*uTreeInkMix+.49*uPlantFrost);
       outgoingLight += vec3(.022,.03,.043)*uPlantFrost;
       outgoingLight *= mix(vec3(1.),vec3(1.18,1.04,.78),uPlantWarmth);
-      ${woody ? `
-      float farInk = (1.0 - exp(-pow(vPlantViewDist / ${meters(360)}, 1.45))) * uTreeInkMix;
-      vec3 deepWood = vec3(ink * 0.72, ink * 0.88, ink * 0.66);
-      outgoingLight = mix(outgoingLight, deepWood, farInk * 0.56);
-      outgoingLight *= 1.0 - farInk * 0.14;` : ''}
       #include <opaque_fragment>
     `);
 }
-inkMaterial.onBeforeCompile=shader=>inkColor(shader);
-
-export const lawnMaterial=inkMaterial.clone();
-lawnMaterial.userData.shared=true;
-lawnMaterial.onBeforeCompile=shader=>inkColor(shader,true);
+inkMaterial.onBeforeCompile=inkColor;
 
 function treeTexture(name,{color=false,tile=false}={}) {
   const path=`${import.meta.env?.BASE_URL??'/'}assets/textures/tree-${name}.webp`;
@@ -275,25 +302,6 @@ function treeTexture(name,{color=false,tile=false}={}) {
   if (tile) texture.wrapS=texture.wrapT=T.RepeatWrapping;
   texture.anisotropy=4;
   return texture;
-}
-
-function fadeTreeDetail(shader) {
-  shader.uniforms.uTreeViewer=viewer;
-  shader.vertexShader='attribute float plantDetail;\nuniform vec3 uTreeViewer;\nvarying float vTreeDetail;\n'+shader.vertexShader
-    .replace('#include <project_vertex>',`vTreeDetail=1.;
-      if (plantDetail>.0) {
-        float distanceToViewer=distance(seed,uTreeViewer);
-        vTreeDetail=plantDetail>1.5
-          ? 1.-smoothstep(${meters(18)},${meters(29)},distanceToViewer)
-          : 1.-smoothstep(${meters(62)},${meters(96)},distanceToViewer);
-      }
-      #include <project_vertex>`);
-  shader.fragmentShader='varying float vTreeDetail;\n'+shader.fragmentShader
-    .replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
-      if (vTreeDetail<1.) {
-        float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-        if (vTreeDetail<=grain) discard;
-      }`);
 }
 
 const leafLighting = T.ShaderChunk.lights_lambert_pars_fragment.replace(
@@ -320,7 +328,6 @@ function treeDepth(options) {
   material.userData.shared=true;
   material.onBeforeCompile=shader=>{
     bendInk(shader);
-    fadeTreeDetail(shader);
     if (options.map) preserveLeafCoverage(shader);
   };
   material.customProgramCacheKey=()=>options.map ? 'tree-depth-cutout' : 'tree-depth';
@@ -335,10 +342,7 @@ function trunkMaterials() {
       map:treeTexture('bark-diffuse',{color:true,tile:true}),normalMap:treeTexture('bark-normal',{tile:true}),
       roughnessMap:treeTexture('bark-roughness',{tile:true}),normalScale:new T.Vector2(.64,.64)});
     barkMaterial.userData.shared=true;
-    barkMaterial.onBeforeCompile=shader=>{
-      inkColor(shader,false,true);
-      fadeTreeDetail(shader);
-    };
+    barkMaterial.onBeforeCompile=inkColor;
     barkDepth=treeDepth({});
   }
   return {material:barkMaterial,depth:barkDepth};
@@ -352,8 +356,7 @@ export function inkLeafMaterials(kind) {
     material.shadowSide=T.DoubleSide;
     material.userData.shared=true;
     material.onBeforeCompile=shader=>{
-      inkColor(shader,false,true);
-      fadeTreeDetail(shader);
+      inkColor(shader);
       preserveLeafCoverage(shader);
       shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',canopyNormals)
         .replace('#include <lights_lambert_pars_fragment>',leafLighting);
@@ -367,11 +370,11 @@ export function inkLeafMaterials(kind) {
 // The trunk owns placement and collision metadata. Its leaf child shares the same transforms.
 export function createInkTree(kind,count) {
   if (isEzWoodland(kind)) return createEzTree(kind,count);
-  const levels=inkTreeLevels(kind);
+  const {bark,foliage}=inkTreeLevels(kind).at(-1);
   const wood=trunkMaterials(),leaves=inkLeafMaterials(kind);
   const Layer=count===undefined ? T.Mesh : T.InstancedMesh;
-  const trunk=new Layer(levels[0].bark,wood.material,count);
-  const crown=new Layer(levels[0].foliage,leaves.material,count);
+  const trunk=new Layer(bark,wood.material,count);
+  const crown=new Layer(foliage,leaves.material,count);
   if (trunk.isInstancedMesh) crown.instanceMatrix=trunk.instanceMatrix;
   trunk.add(crown);
   for (const [layer,depth] of [[trunk,wood.depth],[crown,leaves.depth]]) {
@@ -381,7 +384,7 @@ export function createInkTree(kind,count) {
     layer.userData.gazePass=true;
   }
   trunk.userData.plantKind=kind;
-  trunk.userData.treeDetail=0;
+  trunk.userData.treeDetail=2;
   return trunk;
 }
 
@@ -391,29 +394,22 @@ export function finishPlantBatch(batch,count,margin) {
   if (batch.instanceColor) batch.instanceColor.needsUpdate=true;
   batch.computeBoundingSphere();
   batch.boundingSphere.radius+=margin;
-  if (batch.userData.treeDetail===undefined) return;
   const crown=batch.children[0];
+  // A GLB shrub or reed can also have a separate leaf layer after decoding.
+  if (!crown?.isInstancedMesh || crown.instanceMatrix!==batch.instanceMatrix) return;
   crown.count=count;
   crown.instanceColor=batch.instanceColor;
   crown.boundingSphere=batch.boundingSphere;
 }
 
 export function updateTreeLOD(tree,distance) {
-  if (isEzWoodland(tree.userData.plantKind)) return updateEzTreeLOD(tree,distance);
-  const current=tree.userData.treeDetail;
-  const near=thresholds.near[current===2 ? 1 : 0];
-  const middle=thresholds.middle[current===0 ? 0 : 1];
-  const detail=distance<meters(near) ? 2 : distance<meters(middle) ? 1 : 0;
-  if (detail===current) return;
-  const {bark,foliage}=inkTreeLevels(tree.userData.plantKind)[detail];
-  tree.geometry=bark;
-  tree.children[0].geometry=foliage;
-  tree.userData.treeDetail=detail;
+  const kind=tree.userData.plantKind;
+  if (isEzWoodland(kind)) return updateEzTreeLOD(tree,distance);
+  showSpecimen(tree,kind,true,inkBounds(kind));
 }
 
 export function setInkWind(time,position) {
   breeze.value=time;
-  if (position) viewer.value.copy(position);
   setEzTreeWind(time,position);
   setUnderstoryWind(time);
 }

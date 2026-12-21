@@ -3,13 +3,13 @@ import { metersPerUnit } from './world.js';
 import { surfaceMaps } from './surface-maps.js';
 
 const finishes = {
-  plaster: { repeat: [2.50, 2.10], normal: .48, roughness: 1, wall: true },
-  'temple-wall': { repeat: [1.95, 1.28], normal: .60, roughness: 1, wall: true },
-  'roof-tile': { repeat: [.92, 1.24], normal: .87, roughness: .98 },
-  'stone-masonry': { repeat: [1.88, .92], normal: .81, roughness: 1 },
-  'wood-timber': { repeat: [.63, 1.84], normal: .67, roughness: 1, wood: true },
-  paper: { repeat: [.52, .68], normal: .15, roughness: 1, source: 'plaster' },
-  rock: { repeat: [.73, .78], normal: .89, roughness: 1, source: 'plaster' },
+  plaster: { repeat: [2.50, 2.10], normal: .54, roughness: .90, wall: true },
+  'temple-wall': { repeat: [1.95, 1.28], normal: .64, roughness: .88, wall: true },
+  'roof-tile': { repeat: [.92, 1.24], normal: .92, roughness: .56 },
+  'stone-masonry': { repeat: [1.88, .92], normal: .88, roughness: .72 },
+  'wood-timber': { repeat: [.63, 1.84], normal: .68, roughness: .52, wood: true },
+  paper: { repeat: [.52, .68], normal: .18, roughness: .86, source: 'plaster' },
+  rock: { repeat: [.73, .78], normal: .92, roughness: .82, source: 'plaster' },
 };
 
 const textures = new Map();
@@ -36,9 +36,9 @@ export function architectureMaterial(color, finish, options) {
           '#include <begin_vertex>\n vWallHeight = wallHeight;');
       shader.fragmentShader = 'varying float vWallHeight;\n' +
         shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-          float damp = 1. - smoothstep(.02, .27, vWallHeight);
-          float eaves = smoothstep(.70, 1., vWallHeight);
-          diffuseColor.rgb *= mix(vec3(1.), vec3(.81,.86,.84), damp*.46)*(1.-eaves*.065);
+          float damp = 1. - smoothstep(.02, .29, vWallHeight);
+          float eaves = smoothstep(.66, 1., vWallHeight);
+          diffuseColor.rgb *= mix(vec3(1.), vec3(.78,.84,.82), damp*.50)*(1.-eaves*.16);
         `);
     };
   }

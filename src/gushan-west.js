@@ -7,43 +7,10 @@ import {
   createGushanPalette,
   placeGushanRoot,
 } from './gushan-arch.js';
-import { auditWall, batchMasonry, box, link, mesh, pigment, shorePlaque, stoneFooting } from './scenery.js';
+import { auditWall, batchMasonry, box, entranceSteps, link, mesh, pigment, shorePlaque, stoneFooting } from './scenery.js';
 import { meters } from './world.js';
 
-const pad = (id, center, width, depth, height, transition, angle = 0) => ({
-  id,
-  center,
-  width,
-  depth,
-  height,
-  transition,
-  angle,
-});
-
-/**
- * Flat grading pads for Western & South-Western Gushan Island landmarks
- * (all strictly west of x = -11.55, dry land, non-overlapping at centers, 5 <= transition <= 12).
- * Includes the 6 key lakeside pads plus 7 hillside terrace pads so every slope structure
- * rests on a level plinth without exceeding dry-land grade tolerances.
- */
-export const gushanWestPads = [
-  // Key lakeside & bridgehead complexes
-  pad('mucai-pad', [-19.55, -23.46], 10, 10, 1.35, 5, -0.5),
-  pad('qiujin-pad', [-18.02, -21.15], 14, 14, 2.2, 5, 0),
-  pad('yuyue-pad', [-17.15, -19.62], 20, 16, 2.4, 6, 0.18),
-  pad('xiling-lower-pad', [-15.65, -19.32], 46, 28, 2.6, 7, 0),
-  pad('louwailou-main-pad', [-13.55, -19.26], 46, 24, 2.1, 7, 0),
-  pad('louwailou-east-pad', [-12.18, -19.22], 30, 22, 2.0, 7, 0),
-
-  // Upper west-slope & Xiling hillside terraces
-  pad('jianting-pad', [-17.35, -20.55], 10, 9, 5.4, 5, -0.95),
-  pad('yangxian-pad', [-15.52, -19.98], 10, 10, 6.2, 5, 0),
-  pad('sizhao-pad', [-14.88, -20.55], 14, 13, 11.5, 6, 0.20),
-  pad('tijin-pad', [-16.05, -20.84], 17, 12, 12.8, 6, 0.12),
-  pad('huayan-pad', [-15.55, -21.32], 8, 8, 16.5, 5, 0),
-  pad('louwailou-west-pad', [-14.32, -19.68], 18, 14, 3.8, 6, 0),
-  pad('louwailou-rear-pad', [-13.45, -20.12], 26, 14, 5.2, 6, 0),
-];
+export { gushanWestPads } from './gushan-pads.js';
 
 /**
  * Qiu Jin Memorial Tomb & White Marble Statue (秋瑾墓 · 巾帼英雄).
@@ -58,11 +25,7 @@ function buildQiuJinMemorial(parent, palette, elevation, pos, angle = -Math.PI /
   stoneFooting(root, palette.bluestone, elevation, { width: 9.0, depth: 8.0, top: 0.42 });
   box(root, palette.stoneLight, 0, 0.46, 0, 9.05, 0.08, 8.05).userData.footing = true;
 
-  // Front approach stairs facing West (+Z local)
-  for (let s = 0; s < 3; s++) {
-    const stepY = 0.42 - (s + 0.5) * 0.14;
-    box(root, palette.stoneLight, 0, stepY, 4.18 + s * 0.34, 3.8, 0.14, 0.36).userData.footing = true;
-  }
+  entranceSteps(root, palette.stoneLight, elevation, { edge: 4.025, width: 3.8, top: .50 });
 
   // Low flanking bluestone forecourt curbs & corner stone posts
   for (const sx of [-1, 1]) {
@@ -212,9 +175,9 @@ function buildLouwailouDock(parent, palette, elevation, pos) {
   // Smooth granite landing steps bridging Gushan Road down to pier deck height
   const shoreLift = Math.max(0, (elevation(pos[0], -18.55) - root.position.y) / meters(1));
   if (shoreLift > 0.06) {
-    const steps = Math.max(2, Math.min(5, Math.ceil(shoreLift / 0.16)));
+    const steps = Math.max(2, Math.ceil((shoreLift + .075) / .15));
     for (let i = 0; i < steps; i++) {
-      const h = shoreLift * (1 - i / steps);
+      const h = (shoreLift + .035) * (1 - i / steps);
       box(root, palette.stoneLight, 0, h * 0.5, -13.2 + i * 0.45 + 0.22, pierW, h + 0.08, 0.48).userData.footing = true;
     }
   }
@@ -288,7 +251,7 @@ function buildLouwailouDock(parent, palette, elevation, pos) {
  * (Xiling Bridgehead, Qiu Jin Memorial, Yu Quyuan Hall, Xiling Seal Art Society,
  * and the Louwailou lakeside complex + boat dock) plus connecting flagstone entrance walks.
  */
-export function buildGushanWest(root, basePalette, elevation, roads) {
+export function buildGushanWest(root, basePalette, elevation) {
   const palette = createGushanPalette(basePalette);
   const group = new T.Group();
   group.name = '孤山西麓建筑群';
@@ -474,43 +437,6 @@ export function buildGushanWest(root, basePalette, elevation, roads) {
   });
 
   buildLouwailouDock(group, palette, elevation, [-12.18, -18.22]);
-
-  // Short connecting flagstone entrance walks joining landmarks into Gushan Road & scenic paths
-  if (roads) {
-    const walks = [
-      // 慕才亭 branch off Xiling Bridge north approach
-      { points: [[-19.32, -23.75], [-19.48, -23.58]], width: 2.4 },
-      // 秋瑾墓 forecourt approach from Gushan Road
-      { points: [[-18.354, -21.15], [-18.14, -21.15]], width: 3.4 },
-      // 鉴亭 spur from west-hill scenic path
-      { points: [[-17.48, -20.775], [-17.42, -20.66]], width: 2.0 },
-      // 俞曲园纪念馆 entrance walk from Gushan Road
-      { points: [[-17.15, -18.83], [-17.15, -19.44]], width: 3.2 },
-      // 西泠印社 Moon Gate entry axis from Gushan Road up to Baitang
-      { points: [[-15.48, -18.57], [-15.48, -19.24]], width: 2.4 },
-      // 竹阁 courtyard branch west from Xiling entry axis
-      { points: [[-15.48, -19.10], [-15.94, -19.12]], width: 2.2 },
-      // 仰贤亭 & 四照阁 hillside spurs off Xiling central stair path
-      { points: [[-15.084, -19.98], [-15.42, -19.98]], width: 2.2 },
-      { points: [[-15.192, -20.55], [-15.04, -20.55]], width: 2.2 },
-      // 观乐楼·题襟馆 & 华严经塔 summit spurs off west-hill path
-      { points: [[-16.05, -21.16], [-16.05, -20.99]], width: 2.2 },
-      { points: [[-15.80, -21.25], [-15.63, -21.30]], width: 2.2 },
-      // 楼外楼 Main Hall, West Courtyard, and East Hall entries off Gushan Road
-      { points: [[-13.55, -18.568], [-13.55, -19.01]], width: 4.8 },
-      { points: [[-14.32, -18.568], [-14.32, -19.50]], width: 3.2 },
-      { points: [[-12.18, -18.548], [-12.18, -19.02]], width: 4.2 },
-    ];
-    for (const { points, width } of walks) {
-      roads.push({
-        points,
-        width: meters(width),
-        kind: 'flagstone',
-        squareEnds: true,
-        levelAcross: true,
-      });
-    }
-  }
 
   return group;
 }

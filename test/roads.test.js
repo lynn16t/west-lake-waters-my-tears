@@ -17,6 +17,40 @@ const bounds = (x,z) => new T.Box3(
   new T.Vector3(meters(x+.12),meters(.35),meters(z+.12)),
 );
 
+test('地图参考轨迹不生成路面或植被避让区，正式园路保留原材质',()=>{
+  const root=new T.Group();
+  const park={...route([[0,0],[16,0]]),kind:'dirt'};
+  const trail={...route([[0,6],[16,6]],1.8),kind:'dirt',layer:'trails'};
+  const roads=buildRoads(root,[park,trail],ground,()=>1);
+  assert.equal(roads.length,1);
+  assert.equal(roads[0].kind,'dirt');
+  const [road]=root.children;
+  assert.ok(hits(road,8,0).length);
+  assert.equal(hits(road,8,6).length,0);
+  const collision=buildingCollision(root);
+  assert.ok(collision.intersectsWalkway(bounds(8,0)));
+  assert.equal(collision.intersectsWalkway(bounds(8,6)),false);
+});
+
+test('青石道牙沿两侧凸起，十字路口留空且不影响行走高度',()=>{
+  const root=new T.Group();
+  buildRoads(root,[route([[0,0],[24,0]]),route([[12,-10],[12,10]])],ground,()=>1);
+  const [road]=root.children;
+  const curb=road.getObjectByName('青石道牙');
+  assert.ok(curb?.geometry.index.count>0);
+  const {position,uv}=curb.geometry.attributes;
+  assert.equal(position.count,uv.count);
+  const sides=new Set();
+  for (let index=0;index<position.count;index++) {
+    const left=position.getX(index)/meters(1), forward=position.getZ(index)/meters(1);
+    assert.ok(Math.abs(left-12)>1.4 || Math.abs(forward)>1.6);
+    assert.ok(Math.abs(left-12)>1.6 || Math.abs(forward)>1.4);
+    if (left<9 && position.getY(index)>meters(.12)) sides.add(Math.sign(forward));
+  }
+  assert.deepEqual(sides,new Set([-1,1]));
+  assert.equal(hits(curb,5,1.5).length,0);
+});
+
 test('园路弯道和近接支路保持连通，避让范围随实际路面',()=>{
   const root=new T.Group();
   buildRoads(root,[

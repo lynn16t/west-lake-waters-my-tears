@@ -4,6 +4,10 @@
   --pine:#173935;
   --silk:#fcf2d8;
   --gold:#efcf84;
+  --map-marker-goal:#f0c94a;
+  --map-marker-sight:#a84434;
+  --map-marker-event:#43b8aa;
+  --map-marker-navigation:#d7a337;
   --kai:KaiTi,STKaiti,"Kaiti SC",var(--serif);
 }
 .theater[data-style] .lens {background:linear-gradient(to top,#0c211f24,transparent 18%);box-shadow:none}
@@ -34,7 +38,19 @@
 .map-panel .map-key {font:12px var(--sans);color:#38564d}
 .map-panel .map-key a {font:11px var(--sans)}
 /* Keep distant landmarks small until focused. */
-.world-mark .world-seal {width:11px;height:11px;box-shadow:0 0 0 3px #fcf1d668}
+.world-mark .world-seal {
+  width:11px;height:11px;border-radius:50%;transform:none;
+  border:1px solid #fff0d6;background:var(--map-marker-sight);
+  outline:1px solid #772f26;box-shadow:0 0 0 3px #fcf1d668
+}
+.world-mark[data-kind="sight"] .world-seal,
+.world-mark[data-kind="person"] .world-seal {background:var(--map-marker-sight)}
+.map-panel .map-key b {background:var(--map-marker-sight)}
+.map-panel .map-key span:nth-child(2) b {background:var(--map-marker-sight)}
+.theater .route-status .route-arrow {
+  display:grid;place-items:center;width:24px;height:24px;border:2px solid var(--map-marker-navigation);
+  border-radius:50%;color:var(--map-marker-navigation);box-shadow:0 0 0 3px #d7a33736
+}
 .world-mark > span:last-child {position:absolute;top:100%;visibility:hidden}
 .world-mark:is(:hover,:focus-visible) > span:last-child {visibility:visible}
 .world-mark:is(:hover,:focus-visible) {z-index:5}
@@ -104,7 +120,11 @@ html[data-layout=page] .theater:not(:fullscreen) {--panel-limit:360px}
 }
 .task-heading::before,.task-heading i,.task-rail svg {filter:drop-shadow(0 1px 2px #10211f)}
 .task-heading {display:flex;align-items:center;gap:14px;color:var(--gold);letter-spacing:.12em;font:600 14px var(--serif)}
-.task-heading::before {content:"";display:block;width:9px;height:9px;transform:rotate(45deg);background:currentColor;outline:1px solid;outline-offset:3px}
+.task-heading::before {
+  content:"";display:block;width:11px;height:11px;background:var(--map-marker-goal);
+  clip-path:polygon(50% 0,62% 35%,100% 35%,69% 57%,81% 100%,50% 74%,19% 100%,31% 57%,0 35%,38% 35%);
+  outline:1px solid;outline-offset:3px
+}
 .task-heading i {flex:1;height:1px;background:linear-gradient(90deg,currentColor,transparent);opacity:.55}
 .task-heading small {font:12px var(--sans);letter-spacing:0;white-space:nowrap}
 .task-rail button {text-shadow:inherit;cursor:pointer}
@@ -124,11 +144,40 @@ html[data-layout=page] .theater:not(:fullscreen) {--panel-limit:360px}
 .event-line {margin-top:17px}
 .task-rail #local-story {margin-top:5px}
 .event-line .task-heading {color:#91decd}
-.event-line .task-heading::before {background:none;border:1px solid;outline-offset:2px}
+.event-line .task-heading::before {
+  width:9px;height:9px;background:var(--map-marker-event);transform:rotate(45deg);
+  outline:1px solid var(--map-marker-event);outline-offset:3px;animation:map-event-pulse 1.8s ease-out infinite
+}
 .task-rail .event-line button {background:transparent;border:0;color:#bde8dd;padding:5px 0;text-align:left;white-space:normal;font:13px var(--sans)}
 .task-rail .event-line button:hover {text-decoration:underline}
 .theater .encounter {position:absolute;bottom:var(--edge);left:50%;transform:translateX(-50%);max-width:min(54%,680px);pointer-events:none}
 .encounter:has(#caption[hidden]) {display:none}
+.theater .encounter:has(#caption:not([hidden])) {min-height:0;overflow:visible;background:transparent;border:0;box-shadow:none}
+.theater .encounter #caption:not([hidden]),
+.floating-subtitle-bar {
+  position:relative;display:block;width:max-content;max-width:min(680px,calc(100vw - 32px));
+  margin:0 auto;padding:11px 20px 12px;border:1px solid #efe2c5a8;border-radius:4px;
+  background:linear-gradient(110deg,#142f2de8,#28332fe8);color:#fff6df;
+  box-shadow:0 8px 25px #0a1918a1,inset 0 0 0 1px #ffffff12;
+  text-align:center;font:500 clamp(.9rem,1.25vw,1.08rem)/1.65 var(--kai);letter-spacing:.045em;
+  text-shadow:0 1px 2px #10221f;backdrop-filter:blur(7px);animation:floating-subtitle-enter .32s ease-out both
+}
+.floating-subtitle-bar[data-speaker]:not([data-speaker=""])::before,
+.theater .encounter #caption[data-speaker]:not([data-speaker=""])::before,
+.floating-subtitle-speaker {
+  position:absolute;left:14px;top:-12px;padding:2px 9px;border:1px solid #d8c898;
+  background:#355e52;color:#fff3d7;font:600 .73rem/1.3 var(--serif);letter-spacing:.08em;
+  box-shadow:0 2px 8px #10211e55
+}
+.floating-subtitle-bar[data-speaker]:not([data-speaker=""])::before,
+.theater .encounter #caption[data-speaker]:not([data-speaker=""])::before {content:attr(data-speaker)}
+.floating-subtitle-text {display:block}
+@keyframes floating-subtitle-enter {from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes map-event-pulse {0%,100%{box-shadow:0 0 0 0 #43b8aa70}50%{box-shadow:0 0 0 6px #43b8aa00}}
+@media (prefers-reduced-motion:reduce) {
+  .theater .encounter #caption:not([hidden]),.floating-subtitle-bar {animation:none}
+  .event-line .task-heading::before {animation:none}
+}
 .theater[data-playback=support] .journal-launch,.theater[data-playback=playing] .journal-launch {opacity:.62}
 @media(max-width:1190px) {
   .theater .encounter {bottom:82px;width:max-content;max-width:70%}
@@ -560,56 +609,42 @@ html[data-layout=page] .theater:not(:fullscreen) {--panel-limit:360px}
   display: block;
   color: #545e52;
 }
+.theater:has(#awakening-overlay[open]) > :not(#scene,#awakening-overlay),
+.theater:has(#awakening-overlay[open]) .scene-loading-overlay {visibility:hidden!important}
 #awakening-overlay {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  overflow: hidden;
-  text-align: center;
-  border: none;
-  color: var(--pine);
-  background: radial-gradient(ellipse, #faf5e5 5%, #dedfccdb 56%, #47665e80);
-  font: clamp(16px, 3vw, 26px) var(--kai);
+  position:fixed; inset:auto; margin:0; max-width:none; max-height:none;
+  overflow:hidden; border:0; box-shadow:none; color:#fff8de; background:transparent;
+  font-family:var(--kai); text-shadow:0 2px 7px #0c221f;
 }
-#awakening-overlay[open] {
-  display: grid;
-  place-content: center;
-  justify-items: center;
+#awakening-overlay::backdrop {background:transparent}
+#awakening-overlay canvas,#awakening-overlay::before {
+  position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
 }
-#awakening-overlay strong {
-  font-size: clamp(32px, 6vw, 72px);
+#awakening-overlay::before {
+  content:""; z-index:1;
+  background:linear-gradient(#0b1c2444,transparent 20% 71%,#08191899);
+}
+#awakening-overlay small,#awakening-overlay button,#awakening-overlay p {
+  position:absolute; z-index:2; margin:0;
+}
+#awakening-overlay small {
+  left:5%; top:6%; font-size:clamp(16px,1.55vw,25px); letter-spacing:.16em;
+  border-left:3px solid #c56d4c; padding-left:.7em;
 }
 #awakening-overlay button {
-  padding: 7px 16px;
-  background: transparent;
-  border: 1px solid #718277;
-  font: 14px var(--serif);
-  color: inherit;
+  top:5%; right:4%; border:1px solid #f9edcc77; color:inherit;
+  padding:.45em 1em; background:#10282266; font:14px var(--serif);
 }
-@media (prefers-reduced-motion: no-preference) {
-  #awakening-overlay[open] {
-    animation: lake-awaken 1s ease-out;
-  }
-  #awakening-overlay[open]::before {
-    content: "";
-    position: absolute;
-    inset: 35% 25%;
-    border-radius: 50%;
-    border: 2px solid #27534999;
-    box-shadow: 0 0 28px #28524966, 0 0 0 12px #22544722;
-    pointer-events: none;
-    animation: lake-ripple 3.8s ease-out forwards;
-  }
+#awakening-overlay p {
+  inset:auto 4% 8%; text-align:center; font-size:clamp(20px,2.5vw,39px);
+  letter-spacing:.09em; line-height:1.65; opacity:0; text-wrap:balance;
 }
-@keyframes lake-awaken {
-  from { opacity: 0; }
-  to { opacity: 1; }
+#awakening-overlay[data-phase=today] p {opacity:1}
+@media (prefers-reduced-motion:no-preference) {
+  #awakening-overlay p {transition:opacity 1s}
+  #awakening-overlay[data-phase=passing] small {animation:willow-time 1.8s ease-in-out infinite alternate}
 }
-@keyframes lake-ripple {
-  from { transform: scale(.25); }
-  to { transform: scale(2.5); opacity: 0; }
-}
+@keyframes willow-time {to {opacity:.42}}
 @media (max-width: 860px) {
   #compare-bar {
     left: auto;
@@ -755,4 +790,63 @@ html[data-layout=page] .theater:not(:fullscreen) {--panel-limit:360px}
   .gm-query[open] {top: 12px; left: 55px; max-height: calc(100% - 24px)}
   .game-map-stage .gm-legend {width: 190px; padding: 6px 8px}
   .game-map-readout {left: 12px; right: 12px; gap: 6px}
+}
+
+#travel-notice {
+  position:absolute; z-index:4; left:50%; transform:translateX(-50%);
+  padding:6px 13px; border-radius:4px; color:#fff3d5;
+  font:500 12px/1.5 var(--sans); background:#112e2bd9;
+  pointer-events:none; text-align:center; width:max-content; max-width:60%;
+}
+#travel-notice { bottom:var(--edge); color:#ffe39d; font-size:14px }
+.theater:is([data-gamemap=true],[data-playback=playing],[data-playback=support]) :is(#travel-notice),
+.theater:has(.scene-loading-overlay:not([hidden])) :is(#travel-notice,.task-rail) { visibility:hidden }
+@media(max-width:840px) {
+  #travel-notice { bottom:65px; font-size:12px; max-width:75% }
+}
+/* The marker follows a projected world point. It never adds a WebGL pass. */
+#quest-beacon,#npc-call {
+  position:absolute;z-index:6;transform:translate(-50%,-100%);cursor:pointer;
+  color:#fff2c4;font:600 13px/1.5 var(--sans);white-space:nowrap;
+}
+#quest-beacon {padding:0 0 46px;border:0;background:none}
+#quest-beacon span,#npc-call {
+  display:block;padding:5px 11px;background:#142f2ef2;border:1px solid #d8b56e;
+  border-radius:5px;box-shadow:0 2px 7px #122d2940
+}
+#quest-beacon:not(.edge)::before {
+  content:"";position:absolute;bottom:0;left:50%;height:46px;width:2px;
+  background:linear-gradient(#fbe5a5,#ffcc51);box-shadow:0 0 6px 2px #ffcf6066;
+}
+#quest-beacon:not(.edge) i {
+  position:absolute;left:calc(50% - 5px);bottom:0;width:11px;height:11px;
+  background:#ffe194;transform:rotate(45deg);border:1px solid #895526
+}
+#quest-beacon.edge {transform:translate(-50%,-50%);padding:0}
+#quest-beacon.edge span {padding-left:30px}
+#quest-beacon.edge i {
+  position:absolute;top:calc(50% - 6px);left:9px;width:13px;height:12px;
+  background:#ffda7f;clip-path:polygon(0 0,100% 50%,0 100%,24% 50%)
+}
+#npc-call {transform:translate(-50%,-115%);background:#fff5da;color:#254941}
+#npc-call[hidden],#quest-beacon[hidden],#lake-talk button[hidden] {display:none}
+#lake-talk {
+  position:fixed;inset:auto 0 6%;margin:0 auto;max-height:80vh;overflow:auto;
+  width:min(540px,92vw);padding:18px 24px;color:#faf4dc;
+  background:linear-gradient(115deg,#142f2efc,#254741fa);border:1px solid #d2b579;
+  box-shadow:0 12px 48px #071c2044;border-radius:6px;text-align:left;
+}
+#lake-talk::backdrop {background:linear-gradient(transparent 35%,#061a1f66)}
+#lake-talk small {font:12px var(--sans);color:#c9d7c6;letter-spacing:.08em}
+#lake-talk [data-question] {margin:10px 0 12px;color:#e4dfcc;font:15px/1.55 var(--serif)}
+#lake-talk strong {display:block;margin:6px 0;color:#ffdf95;font:600 22px var(--kai)}
+#lake-talk p {margin:6px 0 16px;font:17px/1.75 var(--serif)}
+#lake-talk button {padding:7px 12px;cursor:pointer;border:1px solid #dec187;background:#ffebbe;color:#193b32;font:14px/1.4 var(--sans)}
+#lake-talk [data-later] {background:transparent;color:#f1e8d3;border-color:transparent}
+#lake-talk button:focus-visible {outline:2px solid #fff;outline-offset:3px}
+.theater:has(#lake-talk[open]) :is(.task-rail,#travel-notice,.aim-hint,.reticle) {visibility:hidden}
+@media(max-width:650px) {
+  #quest-beacon,#npc-call {font-size:11px}
+  #lake-talk {padding:12px 16px;bottom:3%}
+  #lake-talk p {font-size:15px}
 }

@@ -11,7 +11,8 @@ import { fishPlan, fishRing, gushanSouthWalk, jingciPool, jingciSteps, modernGra
   yueTombs } from '../src/modern-plans.js';
 import { modernPaths, modernRoads } from '../src/modern-survey.js';
 import { namedBridges, westlakePeaks, westlakeTrails } from '../src/westlake-trails.js';
-import { roadGroundOffset, roadSections } from '../src/roads.js';
+import { surveyRoads, stairLine } from '../src/road-network.js';
+import { prepareRoadRoutes, roadGroundOffset, roadSections } from '../src/roads.js';
 import { LakeScene } from '../src/scene.js';
 import { scenery } from '../src/scenery.js';
 import { scenicGuestsBySite } from '../src/scenic-stories.js';
@@ -208,6 +209,30 @@ test('水上屋宇通过渲染桥面或石台通向陆地，桥端与桥台全�
   t.diagnostic(`${bridgeNodes.length} 段石步桥，${buildings.filter(b=>!b.dry).length} 栋临水建筑接通岸路`);
 });
 
+test('今景土路网格只覆盖正式园路，参考步道完整保留在地图中',t=>{
+  const {world}=context;
+  const {trails,causeways,parks}=world.roadNetwork;
+  assert.equal(trails,westlakeTrails);
+  assert.equal(causeways.length,3);
+  assert.ok(parks.includes(stairLine));
+  const gardens=prepareRoadRoutes(surveyRoads).filter(route=>route.kind==='dirt')
+    .map(({width,rows})=>({width,line:rows.map(({x,z})=>[x,z])}));
+  const dirt=world.root.getObjectByName('道路 · dirt');
+  assert.ok(dirt?.userData.plantWalkway);
+  const {position}=dirt.geometry.attributes;
+  for (let i=0;i<position.count;i++) {
+    const x=position.getX(i),z=position.getZ(i);
+    assert.ok(gardens.some(({line,width})=>lineDistance(x,z,line)<=width/2+meters(.01)),
+      '正式园路外出现土路顶点 '+[x,z]);
+  }
+  for (const {line} of gardens) {
+    const center=line[Math.floor(line.length/2)];
+    assert.ok(groundHits([dirt],center,100).length,'正式园路保留原土质铺装');
+    assert.ok(parks.some(path=>lineDistance(...center,path)<meters(.01)),'地图园路与现场铺装对齐');
+  }
+  t.diagnostic(gardens.length+' 条正式土质园路，'+position.count+' 个顶点，'+trails.length+' 条参考步道');
+});
+
 test('全湖道路合批后的交汇三角片不存在同层重叠',t=>{
   const {world}=context;
   const roads=world.root.children.filter(mesh=>mesh.userData.plantWalkway===true && mesh.name.startsWith('道路 ·'));
@@ -308,7 +333,7 @@ test('净慈寺默认参观机位可看到两位人物的全身及正殿屋脊',
   const camera=new T.PerspectiveCamera(44,16/9,meters(.073),320);
   const localCast=scenicGuestsBySite.get('jingci');
   const scene=Object.assign(Object.create(LakeScene.prototype),{
-    world,structures,camera,modern:true,localCast,localCastBySite:scenicGuestsBySite,
+    world,structures,camera,modern:true,handlers:{reduced:true},localCast,localCastBySite:scenicGuestsBySite,
     terrainHeight:terrain.heightAt,velocity:new T.Vector3(),obstacles:new T.Raycaster(),
     residents:new Map([...chapters,...localCast].map(entry=>[entry.id,encounter(entry,terrain.heightAt)])),
     clearMemory(){},stopTravel(){},clearCameraPosition(){},applyLakeLight(){},updateView(){},reportNavigation(){},
@@ -410,6 +435,32 @@ test('花港与秋水山庄墙翼退出台基和屋檐，三处建筑群红墙�
   }
   for (const point of fishPlan.approach) assert.ok(Math.abs(terrain.heightAt(...point)-gate.position.y)<meters(.03));
   t.diagnostic(`${walls.length} 段墙体，花港白墙至门楼最近 ${fishGap.toFixed(2)} 米`);
+});
+
+test('钱王祠岸路不折返，临湖坡道平顺过渡到步道',()=>{
+  const {terrain}=context;
+  const walk=modernWaterWalks.find(w=>w.points.some(([x,z])=>x===21.32 && z===2.50));
+  const rows=roadSections(walk.points,walk.width,false).filter(p=>p.x>21 && p.x<24 && Math.abs(p.z)<3);
+  assert.ok(rows.length>30);
+  for(let i=1;i<rows.length;i++){
+    const a=rows[i-1],b=rows[i];
+    assert.ok(a.tx*b.tx+a.tz*b.tz>.8);
+    assert.ok(modernBankDistance(b.x,b.z)>walk.width/2+meters(.65));
+    assert.ok(Math.abs(terrain.heightAt(b.x,b.z)-terrain.heightAt(a.x,a.z))<.04*(b.along-a.along));
+  }
+  const approach=z=>terrain.heightAt(...modernCompounds.qianwang.point(0,z))*metersPerUnit;
+  for(let z=119;z<=173;z++) assert.ok(Math.abs(approach(z)-approach(z-1))<.1);
+});
+
+test('三潭印月碑亭以陆路接入环岛步道，不再架桥穿过亭柱',()=>{
+  const {world,audit}=context;
+  assert.ok(!audit.bridges.some(b=>b.name.includes('三潭印月碑亭')));
+  const paving=world.root.children.find(o=>o.material?.name==='road-flagstone');
+  for(let i=0;i<8;i++){
+    const p=[-3.72,14.65+i*.011];
+    assert.ok(groundHits([paving],p,3).length);
+    assert.ok(modernBankDistance(...p)>meters(4));
+  }
 });
 
 test('东岸与小瀛洲滨水步道在原有陡坡地段也保持平缓横断面',t=>{

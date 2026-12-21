@@ -1,0 +1,564 @@
+{
+  "ezAsh_v1": {
+    "KB": 1203.6,
+    "dimensions_m": [
+      8.8446,
+      10.0402,
+      7.8519
+    ],
+    "leafGapPctSideAndUp": [
+      32.98,
+      32.22
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezAsh_v1.glb",
+    "scale": 1.443,
+    "shoot": "ash",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezAsh_v2": {
+    "KB": 1203.48,
+    "dimensions_m": [
+      9.2109,
+      11.4182,
+      8.1836
+    ],
+    "leafGapPctSideAndUp": [
+      34.55,
+      32.21
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezAsh_v2.glb",
+    "scale": 1.252,
+    "shoot": "ash",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezAspen_v1": {
+    "KB": 1198.93,
+    "dimensions_m": [
+      7.1987,
+      9.4708,
+      6.6478
+    ],
+    "leafGapPctSideAndUp": [
+      35.0,
+      30.33
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezAspen_v1.glb",
+    "scale": 1.122,
+    "shoot": "aspen",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezAspen_v2": {
+    "KB": 1198.64,
+    "dimensions_m": [
+      6.9404,
+      12.0612,
+      8.5044
+    ],
+    "leafGapPctSideAndUp": [
+      30.22,
+      33.6
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezAspen_v2.glb",
+    "scale": 1,
+    "shoot": "aspen",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezBamboo_v1": {
+    "KB": 1175.36,
+    "dimensions_m": [
+      6.3407,
+      7.4276,
+      5.9963
+    ],
+    "leafGapPctSideAndUp": [
+      33.55,
+      34.34
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezBamboo_v1.glb",
+    "scale": 1.77,
+    "shoot": "bamboo",
+    "sprays": 384,
+    "triangles": 3936,
+    "twigTips": 96
+  },
+  "ezBamboo_v2": {
+    "KB": 1175.89,
+    "dimensions_m": [
+      5.284,
+      6.2413,
+      4.962
+    ],
+    "leafGapPctSideAndUp": [
+      33.29,
+      34.3
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezBamboo_v2.glb",
+    "scale": 2.004,
+    "shoot": "bamboo",
+    "sprays": 384,
+    "triangles": 3936,
+    "twigTips": 96
+  },
+  "ezCamphor_v1": {
+    "KB": 1208.71,
+    "dimensions_m": [
+      8.8415,
+      10.7505,
+      8.7877
+    ],
+    "leafGapPctSideAndUp": [
+      28.32,
+      34.56
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezCamphor_v1.glb",
+    "scale": 1.086,
+    "shoot": "camphor",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezCamphor_v2": {
+    "KB": 1209.12,
+    "dimensions_m": [
+      9.4387,
+      9.3746,
+      9.4888
+    ],
+    "leafGapPctSideAndUp": [
+      31.73,
+      33.53
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezCamphor_v2.glb",
+    "scale": 1.347,
+    "shoot": "camphor",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezCamphor_v3": {
+    "KB": 1208.88,
+    "dimensions_m": [
+      7.9759,
+      11.1381,
+      8.9251
+    ],
+    "leafGapPctSideAndUp": [
+      32.53,
+      29.5
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezCamphor_v3.glb",
+    "scale": 1,
+    "shoot": "camphor",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezGinkgo_v1": {
+    "KB": 1216.36,
+    "dimensions_m": [
+      7.0783,
+      10.3842,
+      6.5455
+    ],
+    "leafGapPctSideAndUp": [
+      33.66,
+      29.11
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezGinkgo_v1.glb",
+    "scale": 1.157,
+    "shoot": "ginkgo",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezGinkgo_v2": {
+    "KB": 1216.09,
+    "dimensions_m": [
+      6.4904,
+      8.5545,
+      7.1205
+    ],
+    "leafGapPctSideAndUp": [
+      34.02,
+      33.19
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezGinkgo_v2.glb",
+    "scale": 1.159,
+    "shoot": "ginkgo",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezMaple_v1": {
+    "KB": 1208.9,
+    "dimensions_m": [
+      6.6278,
+      6.653,
+      7.0288
+    ],
+    "leafGapPctSideAndUp": [
+      29.53,
+      33.89
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezMaple_v1.glb",
+    "scale": 1.313,
+    "shoot": "maple",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezMaple_v2": {
+    "KB": 1209.02,
+    "dimensions_m": [
+      6.7301,
+      6.2122,
+      5.3068
+    ],
+    "leafGapPctSideAndUp": [
+      30.69,
+      34.09
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezMaple_v2.glb",
+    "scale": 1.503,
+    "shoot": "beni",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezMetasequoia_v1": {
+    "KB": 1249.55,
+    "dimensions_m": [
+      6.3726,
+      14.7396,
+      6.2052
+    ],
+    "leafGapPctSideAndUp": [
+      34.87,
+      29.51
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezMetasequoia_v1.glb",
+    "scale": 2.258,
+    "shoot": "redwood",
+    "sprays": 570,
+    "triangles": 3892,
+    "twigTips": 114
+  },
+  "ezMetasequoia_v2": {
+    "KB": 1249.65,
+    "dimensions_m": [
+      5.5786,
+      10.7453,
+      5.6213
+    ],
+    "leafGapPctSideAndUp": [
+      34.39,
+      27.85
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezMetasequoia_v2.glb",
+    "scale": 2.414,
+    "shoot": "redwood",
+    "sprays": 570,
+    "triangles": 3892,
+    "twigTips": 114
+  },
+  "ezOsmanthus_v1": {
+    "KB": 1196.08,
+    "dimensions_m": [
+      5.5472,
+      4.6056,
+      4.4177
+    ],
+    "leafGapPctSideAndUp": [
+      29.88,
+      34.38
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezOsmanthus_v1.glb",
+    "scale": 1.616,
+    "shoot": "osmanthus",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezOsmanthus_v2": {
+    "KB": 1195.27,
+    "dimensions_m": [
+      5.4498,
+      6.0525,
+      5.1548
+    ],
+    "leafGapPctSideAndUp": [
+      31.62,
+      33.58
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezOsmanthus_v2.glb",
+    "scale": 1.279,
+    "shoot": "osmanthus",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezPine_v1": {
+    "KB": 1195.0,
+    "dimensions_m": [
+      8.8863,
+      9.7488,
+      8.995
+    ],
+    "leafGapPctSideAndUp": [
+      28.57,
+      34.03
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezPine_v1.glb",
+    "scale": 1.425,
+    "shoot": "pine",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezPine_v2": {
+    "KB": 1195.46,
+    "dimensions_m": [
+      9.0668,
+      8.5206,
+      8.4824
+    ],
+    "leafGapPctSideAndUp": [
+      28.15,
+      34.72
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezPine_v2.glb",
+    "scale": 1.758,
+    "shoot": "pine",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezShorePterocarya_v1": {
+    "KB": 1210.38,
+    "dimensions_m": [
+      8.9031,
+      9.8155,
+      9.085
+    ],
+    "leafGapPctSideAndUp": [
+      33.44,
+      31.81
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezShorePterocarya_v1.glb",
+    "scale": 1.138,
+    "shoot": "wingnut",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezShorePterocarya_v2": {
+    "KB": 1210.18,
+    "dimensions_m": [
+      8.6429,
+      11.5696,
+      10.9919
+    ],
+    "leafGapPctSideAndUp": [
+      34.72,
+      31.63
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/ezShorePterocarya_v2.glb",
+    "scale": 1.159,
+    "shoot": "wingnut",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezShoreWillow_v1": {
+    "KB": 1208.8,
+    "dimensions_m": [
+      7.3995,
+      8.657,
+      6.8627
+    ],
+    "leafGapPctSideAndUp": [
+      29.08,
+      34.84
+    ],
+    "maskRepeats": 7,
+    "path": "assets/models/trees/ezShoreWillow_v1.glb",
+    "scale": 2.035,
+    "shoot": "willow",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezShoreWillow_v2": {
+    "KB": 1207.21,
+    "dimensions_m": [
+      7.9374,
+      7.3155,
+      9.2089
+    ],
+    "leafGapPctSideAndUp": [
+      34.06,
+      32.28
+    ],
+    "maskRepeats": 6,
+    "path": "assets/models/trees/ezShoreWillow_v2.glb",
+    "scale": 2.011,
+    "shoot": "willow",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "ezShoreWillow_v3": {
+    "KB": 1208.88,
+    "dimensions_m": [
+      7.6745,
+      9.148,
+      7.115
+    ],
+    "leafGapPctSideAndUp": [
+      31.81,
+      33.65
+    ],
+    "maskRepeats": 8,
+    "path": "assets/models/trees/ezShoreWillow_v3.glb",
+    "scale": 1.857,
+    "shoot": "willow",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "reed_v1": {
+    "KB": 1156.62,
+    "dimensions_m": [
+      2.0431,
+      1.8204,
+      2.1814
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/reed_v1.glb",
+    "scale": 1,
+    "shoot": "reed",
+    "sprays": 76,
+    "triangles": 1862,
+    "twigTips": 19
+  },
+  "reed_v2": {
+    "KB": 1156.86,
+    "dimensions_m": [
+      1.6071,
+      1.3614,
+      1.4137
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/reed_v2.glb",
+    "scale": 1,
+    "shoot": "reed",
+    "sprays": 76,
+    "triangles": 1862,
+    "twigTips": 19
+  },
+  "shrubAzalea_v1": {
+    "KB": 1187.68,
+    "dimensions_m": [
+      1.8768,
+      1.3312,
+      1.8285
+    ],
+    "leafGapPctSideAndUp": [
+      32.58,
+      33.74
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/shrubAzalea_v1.glb",
+    "scale": 1.419,
+    "shoot": "azalea",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "shrubAzalea_v2": {
+    "KB": 1186.59,
+    "dimensions_m": [
+      1.9292,
+      1.7289,
+      1.6633
+    ],
+    "leafGapPctSideAndUp": [
+      32.26,
+      33.72
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/shrubAzalea_v2.glb",
+    "scale": 1.051,
+    "shoot": "azalea",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "shrubShore_v1": {
+    "KB": 1191.16,
+    "dimensions_m": [
+      1.755,
+      1.1856,
+      1.8407
+    ],
+    "leafGapPctSideAndUp": [
+      27.14,
+      34.56
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/shrubShore_v1.glb",
+    "scale": 1.156,
+    "shoot": "shore",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  },
+  "shrubShore_v2": {
+    "KB": 1191.23,
+    "dimensions_m": [
+      2.3238,
+      1.5672,
+      2.2033
+    ],
+    "leafGapPctSideAndUp": [
+      30.36,
+      34.17
+    ],
+    "maskRepeats": 1,
+    "path": "assets/models/trees/shrubShore_v2.glb",
+    "scale": 1.036,
+    "shoot": "shore",
+    "sprays": 525,
+    "triangles": 3790,
+    "twigTips": 105
+  }
+}

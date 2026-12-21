@@ -1,11 +1,12 @@
 import * as T from 'three';
-import { gushanGradingPads } from './gushan-pads.js';
+import { gushanGradingPads, palaceStairs } from './gushan-pads.js';
 import { fishPoolDistance, historicBankDistance, modernBankDistance } from './lake-layout.js';
 import { fishPlan, gushanInnerPaths, gushanNorthWalk, gushanSouthWalk, jingciSteps, modernCompounds, modernGradingPads, modernWaterWalks, wenlanSteps, xilingBridgePlan } from './modern-plans.js';
-import { modernPaths, modernRoads } from './modern-survey.js';
+import { beishanLink, modernPaths, modernRoads } from './modern-survey.js';
 import { roadSections } from './roads.js';
 import { meters, metersPerUnit } from './world.js';
 import { mesh, pigment } from './scenery.js';
+import { terrainMaps } from './surface-maps.js';
 
 // Two independently sourced elevation grids in the same local coordinate frame.
 const historicGrid={width:267,height:227,x:-159,z:-129,step:1.2,baseline:9.4,file:'west-lake-elevation.bin'};
@@ -67,7 +68,9 @@ function stairRanges(dimension) {
     const corners=[cx-w/2-1,cx+w/2+1].flatMap(x=>[cz-d/2-1,cz+d/2+1].map(z=>point(x,z)[dimension]));
     return [Math.min(...corners)-meters(1.5),Math.max(...corners)+meters(1.5),.08];
   }));
-  return [...stepSpans(modernCompounds.jingci,jingciSteps),...stepSpans(modernCompounds.wenlan,wenlanSteps),...poolSpans];
+  const {x,profile}=palaceStairs;
+  const axisSpan=dimension ? [profile.at(-1)[0]-.05,profile[0][0]+.12,.045] : [x-.16,x+.16,.045];
+  return [axisSpan,...stepSpans(modernCompounds.jingci,jingciSteps),...stepSpans(modernCompounds.wenlan,wenlanSteps),...poolSpans];
 }
 
 function cell(values,coordinate) {
@@ -205,40 +208,39 @@ function roadCorridors(base, padBase) {
   const cellKey = (x, z) => x + 1024 * z;
   const beishanChains = weldPolylineGroup([
     ...modernRoads.beishan,
-    [modernRoads.beishan[3].at(-1), modernRoads.beishan[4].at(-1)],
+    beishanLink,
   ]);
   const nanshanChains = weldPolylineGroup(modernRoads.nanshan);
   const parkChains = weldPolylineGroup(modernRoads.parks, meters(0.6));
   const groups = [
-    { chains: beishanChains, width: meters(12.4), crown: meters(1.2), shoulder: meters(7.5), minH: 0.68, maxH: 5.8, maxGrade: 0.055, priority: 3 },
-    { chains: nanshanChains, width: meters(12.4), crown: meters(1.2), shoulder: meters(7.5), minH: 0.68, maxH: 8.6, maxGrade: 0.055, priority: 3 },
+    { chains: beishanChains, width: meters(12.4), crown: meters(1.6), shoulder: meters(11), minH: 0.68, maxH: 5.8, maxGrade: 0.032, smoothPasses: 48, priority: 3 },
+    { chains: nanshanChains, width: meters(12.4), crown: meters(1.6), shoulder: meters(11), minH: 0.68, maxH: 8.6, maxGrade: 0.032, smoothPasses: 48, priority: 3 },
     { chains: [modernPaths.yang], width: meters(10.4), crown: meters(1.0), shoulder: meters(6.4), minH: 0.72, maxH: 3.8, maxGrade: 0.042, priority: 3 },
     { chains: [modernPaths.su, modernPaths.bai], width: meters(8.4), crown: meters(0.8), shoulder: meters(4.6), minH: 0.66, maxH: 2.1, maxGrade: 0.036, priority: 2 },
-    { chains: [xilingBridgePlan.northApproach, gushanSouthWalk], width: meters(6.4), crown: meters(0.9), shoulder: meters(5.2), minH: 1.05, maxH: 5.0, maxGrade: 0.048, priority: 2 },
+    { chains: [xilingBridgePlan.northApproach, gushanSouthWalk], width: meters(6.4), crown: meters(0.9), shoulder: meters(5.2), minH: 1.05, maxH: 5.0, maxGrade: 0.035, smoothPasses: 32, priority: 2 },
     { chains: [gushanNorthWalk], width: meters(4.6), crown: meters(0.75), shoulder: meters(4.2), minH: 1.05, maxH: 4.8, maxGrade: 0.052, priority: 2 },
     { chains: [...parkChains, ...gushanInnerPaths], width: meters(2.85), crown: meters(0.7), shoulder: meters(3.8), minH: 0.64, maxH: 14.0, maxGrade: 0.072, priority: 1 },
   ];
   const sampleGrade = (x, z, y) => {
     const list = cells.get(cellKey(Math.floor(x), Math.floor(z)));
     if (!list) return y;
-    let bestScore = Infinity, weight = 0, height = y;
+    let total = 0, weight = 0, height = 0;
     for (const { a, dx, dz, length2, flatHalf, extent, priority, low, high } of list) {
       const ax = x - a.x, az = z - a.z;
       const t = clamp((ax * dx + az * dz) / length2, 0, 1);
       const dist = Math.hypot(ax - dx * t, az - dz * t);
       if (dist >= extent) continue;
       const w = 1 - smootherstep(dist, flatHalf, extent);
-      const score = (dist <= flatHalf ? -priority * 10 : 0) + dist;
-      if (score < bestScore) {
-        bestScore = score;
-        weight = w;
-        height = lerp(low, high, t);
-      }
+      // A continuous kernel avoids switching grade at the bisector of two roads.
+      const influence = w*w * Math.sqrt(length2) * 16**(priority-1) / (1 + (dist/meters(2))**2);
+      total += influence;
+      height += lerp(low, high, t) * influence;
+      weight = Math.max(weight,w);
     }
     if (!weight) return y;
     const shore = modernBankDistance(x, z) * metersPerUnit;
     if (shore <= 0) return y;
-    return lerp(y, height, weight * smootherstep(shore, 0, 1.35));
+    return lerp(y, height / total, weight * smootherstep(shore, 0, 1.35));
   };
   for (const group of groups) {
     const { width, crown, shoulder, priority } = group;
@@ -293,7 +295,11 @@ function shoreBenches(base) {
     const rows=roadSections(points,width,closed);
     const wide=width>meters(2);
     const [low,high]=benchHeight ?? [.62,wide?.83:1.17];
-    const heights=rows.map(({x,z})=>clamp(base(x,z),meters(low),meters(high)));
+    const heights=rows.map(({x,z})=>{
+      const h=clamp(base(x,z),meters(low),meters(high));
+      const eastBank=smootherstep(x,19.9,21)*(1-smootherstep(x,24,25))*(1-smootherstep(Math.abs(z),3,4));
+      return lerp(h,meters(.74),eastBank);
+    });
     for (let i=1;i<rows.length;i++) {
       const a=rows[i-1],b=rows[i];
       const dx=b.x-a.x,dz=b.z-a.z, length2=dx*dx+dz*dz;
@@ -311,17 +317,19 @@ function shoreBenches(base) {
     }
   }
   return {spans,grade(x,z,y) {
-    let best=Infinity, weight=0, height=y;
+    let total=0, weight=0, height=0;
     for (const {a,dx,dz,length2,extent,width,low,high} of cells.get(cellKey(Math.floor(x),Math.floor(z)))??[]) {
       const ax=x-a.x,az=z-a.z;
       const t=clamp((ax*dx+az*dz)/length2,0,1);
       const distance2=(ax-dx*t)**2+(az-dz*t)**2;
-      if (distance2>=extent*extent || distance2>=best) continue;
-      best=distance2;
-      height=lerp(low,high,t);
-      weight=1-smootherstep(Math.sqrt(best),width/2+meters(.45),extent);
+      if (distance2>=extent*extent) continue;
+      const w=1-smootherstep(Math.sqrt(distance2),width/2+meters(.45),extent);
+      const influence=w*w*Math.sqrt(length2)/(meters(1.5)**2+distance2);
+      total+=influence;
+      height+=lerp(low,high,t)*influence;
+      weight=Math.max(weight,w);
     }
-    return weight ? lerp(y,height,weight*smootherstep(modernBankDistance(x,z)*metersPerUnit,0,.78)) : y;
+    return weight ? lerp(y,height/total,weight*smootherstep(modernBankDistance(x,z)*metersPerUnit,0,.78)) : y;
   }};
 }
 
@@ -354,6 +362,72 @@ function gushanInfluence(x, z) {
   return (1 - smootherstep(radius, 0.80, 1.0)) * inland;
 }
 
+function scannedGround(scans) {
+  const material=pigment(0xffffff,{vertexColors:true},true);
+  if (!scans) return material;
+  const base=material.onBeforeCompile;
+  material.customProgramCacheKey=()=>'westlake-ground';
+  material.onBeforeCompile=shader=>{
+    base(shader);
+    for (const [kind,channels] of Object.entries(scans)) {
+      for (const [key,value] of Object.entries(channels)) shader.uniforms[kind+key]={value};
+    }
+    shader.vertexShader='attribute float bankWeight; varying vec2 vRelief;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vRelief=vec2(bankWeight,1.-normal.y);`);
+    shader.fragmentShader=`varying vec2 vRelief;
+      uniform sampler2D grassalbedo, grassdetail, dirtalbedo, dirtdetail;
+      uniform sampler2D rockalbedo, rockdetail, shorealbedo, shoredetail;
+    `+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      vec3 terrainM=vGround*${metersPerUnit};
+      vec2 floorUV=terrainM.xz;
+      vec2 rockUV=(floorUV+terrainM.y*vec2(.38,.76))/3.6;
+      float patchiness=groundWash(floorUV*.12)+.32*groundWash(floorUV*.71);
+      float humus=smoothstep(.58,1.12,patchiness+.12*smoothstep(8.,72.,terrainM.y));
+      float cliff=smoothstep(.10,.40,vRelief.y);
+      float shoreline=smoothstep(.12,.86,vRelief.x+.26*(patchiness-.63));
+      float damp=shoreline*(1.-smoothstep(.045,.23,terrainM.y+.17*(patchiness-.6)));
+      float beach=shoreline*(1.-smoothstep(.09,.55,terrainM.y+.42*(patchiness-.6)));
+      vec4 weights=vec4((1.-humus)*(1.-cliff),humus*(1.-cliff),cliff,0.)*(1.-beach);
+      weights.w=beach;
+      vec4 albedo=texture2D(grassalbedo,floorUV/2.9)*weights.x+texture2D(dirtalbedo,floorUV/2.25)*weights.y
+        +texture2D(rockalbedo,rockUV)*weights.z+texture2D(shorealbedo,floorUV/2.1)*weights.w;
+      vec4 relief=texture2D(grassdetail,floorUV/2.9)*weights.x+texture2D(dirtdetail,floorUV/2.25)*weights.y
+        +texture2D(rockdetail,rockUV)*weights.z+texture2D(shoredetail,floorUV/2.1)*weights.w;
+      float localDetail=1.-smoothstep(55.,340.,length(vViewPosition)*${metersPerUnit});
+      diffuseColor.rgb=mix(diffuseColor.rgb,albedo.rgb*(.74+.26*albedo.a)*mix(1.12,.80,beach),.28+.62*localDetail);
+      // Damp silt at the waterline, with moss creeping up onto the grass.
+      float moss=shoreline*smoothstep(.29,.85,patchiness)*smoothstep(.06,.34,terrainM.y);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.82,.52),moss);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.60,.62,.46),damp);
+      float roughnessFactor=clamp(relief.a*.89+.09-.12*beach-.27*damp,.36,1.);
+    `).replace('#include <normal_fragment_maps>',`
+      vec3 grainN=mat3(viewMatrix)*vec3(relief.r-.5,0.,relief.g-.5);
+      normal=normalize(normal+grainN*localDetail*1.17);`);
+  };
+  return material;
+}
+
+// Keep the interpolated ground beneath each tread, including the flat landings.
+function palaceGrade(x,z,y,street) {
+  const {x:axis,width,foot,crest,profile}=palaceStairs;
+  const side=Math.abs(x-axis)*metersPerUnit;
+  if (side>width/2+6 || z> -18.53 || z<profile.at(-1)[0]-.18) return y;
+  let fraction=0;
+  for (let i=1;i<profile.length;i++) {
+    const [start,a]=profile[i-1], [end,b]=profile[i];
+    if (z>=start) break;
+    fraction=lerp(a,b,Math.min(1,(z-start)/(end-start)));
+    if (z>=end) break;
+  }
+  const blend=(1-smootherstep(side,width/2+1.2,width/2+6)) *
+    (1-smootherstep(z,-18.60,-18.53))*smootherstep(z,profile.at(-1)[0]-.18,profile.at(-1)[0]);
+  const target=z>=-18.88 ? lerp(street,meters(palaceStairs.gate),clamp((-18.58-z)/.30,0,1))
+    : z>profile[0][0] ? meters(lerp(palaceStairs.gate,foot,smootherstep(-z,18.88,-profile[0][0])))
+    : meters(lerp(foot,crest,fraction));
+  return lerp(y,target,blend);
+}
+
 export function terrainSurface(stage,buffer,modern,turf) {
   const grid=modern ? modernGrid : historicGrid;
   const view=new DataView(buffer);
@@ -369,16 +443,25 @@ export function terrainSurface(stage,buffer,modern,turf) {
   const roadBase=modern ? (x,z)=>corridors.grade(x,z,base(x,z)) : base;
   const grade=modern ? gradingProfile(pads,roadBase) : base;
   const benches=modern && shoreBenches(grade);
+  const street=modern && benches.grade(palaceStairs.x,-18.58,grade(palaceStairs.x,-18.58));
   const [fishX,fishZ]=fishPlan.point(0,0);
   const elevation=modern ? (x,z)=>{
-    const y=benches.grade(x,z,grade(x,z));
+    let y=palaceGrade(x,z,benches.grade(x,z,grade(x,z)),street);
+    // A uniform cross-section through the waterline prevents a sawtooth edge
+    // where the sloped bank meets the pavement on diagonal terrain triangles.
+    if (x>19 && x<25 && z>-2 && z<5) {
+      const d=modernBankDistance(x,z)*metersPerUnit;
+      const w=smootherstep(x,19,20)*(1-smootherstep(x,24,25))*smootherstep(z,-2,-1)*(1-smootherstep(z,4,5));
+      const bank=meters(clamp(.43*d,-1.3,.74));
+      y=lerp(y,bank,w*(1-smootherstep(d,6.8,10))*smootherstep(d,-6,-3));
+    }
     if (Math.abs(x-fishX)>meters(19) || Math.abs(z-fishZ)>meters(17)) return y;
     // Cut below the vertical masonry face. The flat apron covers the buried transition.
     const distance=fishPoolDistance(x,z)*metersPerUnit;
     return lerp(meters(fishPlan.bed),y,smootherstep(distance,.04,.52));
   } : grade;
-  const xs = axis(grid.x,grid.x+(grid.width-1)*grid.step,-55,40,modern?[[fishX-.64,fishX+.61,.055],...stairRanges(0)]:[]);
-  const zs = axis(grid.z,grid.z+(grid.height-1)*grid.step,-49,47,modern?[[fishZ-.57,fishZ+.56,.055],...stairRanges(1)]:[]);
+  const xs = axis(grid.x,grid.x+(grid.width-1)*grid.step,-55,40,modern?[[fishX-.64,fishX+.61,.055],[19.8,24,.087],...stairRanges(0)]:[]);
+  const zs = axis(grid.z,grid.z+(grid.height-1)*grid.step,-49,47,modern?[[fishZ-.57,fishZ+.56,.055],[-.65,4.2,.087],...stairRanges(1)]:[]);
   const width = xs.length, height = zs.length;
   const positions=[], indices=[], fine=new Map(), sharedEdges=new Map(), tiles=new Map();
   const add=(x,z)=>{
@@ -399,6 +482,7 @@ export function terrainSurface(stage,buffer,modern,turf) {
     const rz=meters((wide*s+depth*c)/2+transition);
     refine(x-rx,z-rz,x+rx,z+rz);
   }
+  if (modern) refine(palaceStairs.x-.2, palaceStairs.profile.at(-1)[0]-.2, palaceStairs.x+.2, -18.58);
   for (const span of corridors?.spans??[]) refine(...span);
   for (const span of benches?.spans??[]) refine(...span);
   const divisions=4;
@@ -450,23 +534,27 @@ export function terrainSurface(stage,buffer,modern,turf) {
   geometry.setIndex(new T.BufferAttribute(faces,1));
   geometry.computeVertexNormals();
   const normal = geometry.getAttribute('normal');
-  const bankColor=new T.Color(0xb5aa82), gardens=new T.Color(0x92a876), hills=new T.Color(0x698d80);
+  const banks=new Float32Array(normal.count);
+  geometry.setAttribute('bankWeight',new T.BufferAttribute(banks,1));
+  const bankColor=new T.Color(0x80855b), gardens=new T.Color(0x7ea865), hills=new T.Color(0x4b7d72), rockColor=new T.Color(0x7d8074);
   const shore=modern ? modernBankDistance : historicBankDistance;
   const shade = new T.Color();
   for (let i=0;i<normal.count;i++) {
     const offset=i*3, x=vertices[offset], y=vertices[offset+1], z=vertices[offset+2];
-    const mountain = smoothstep(y,meters(20),meters(124));
+    const mountain = smoothstep(y,meters(18),meters(120));
     const slope = 1-Math.max(0,normal.getY(i));
-    const patch = .63+.18*Math.sin(x*.46+z*.61)+.13*Math.cos(z*.38-x*.64);
-    const bankDistance=Math.abs(shore(x,z))+(patch-.63)*meters(2.4);
+    const cliff = smoothstep(.14,.42,slope);
+    const patch = .64+.18*Math.sin(x*.46+z*.61)+.13*Math.cos(z*.38-x*.64);
+    const bankDistance=Math.abs(shore(x,z))+(patch-.64)*meters(2.4);
     const bank = (1-smootherstep(bankDistance,meters(.6),meters(15)))*(1-smoothstep(y,meters(.52),meters(3.6)));
-    shade.copy(gardens).lerp(bankColor,bank*.59).lerp(hills,mountain*.83)
-      .multiplyScalar(.82+patch*.23-slope*.19);
+    banks[i]=bank;
+    shade.copy(gardens).lerp(bankColor,bank*.56).lerp(hills,mountain*.82).lerp(rockColor,cliff*.62)
+      .multiplyScalar(.85+patch*.22-slope*.10);
     colors.set([shade.r,shade.g,shade.b],offset);
   }
   const ground=new T.Group();
   stage.add(ground);
-  const material=pigment(0xffffff,{vertexColors:true},true,turf);
+  const material=scannedGround(turf);
   const point=new T.Vector3();
   for (const strips of tiles.values()) {
     const tile=new T.BufferGeometry();
@@ -504,12 +592,9 @@ export function terrainSurface(stage,buffer,modern,turf) {
 }
 
 export async function loadTerrain(stage) {
-  const turf=new T.TextureLoader().load('/assets/leafy-grass-diffuse.jpg');
-  turf.colorSpace=T.SRGBColorSpace;
-  turf.wrapS=turf.wrapT=T.RepeatWrapping;
-  turf.anisotropy=4;
+  const turf=terrainMaps();
   const [historic,modern]=await Promise.all([historicGrid,modernGrid].map(async(grid,i)=>{
-    const response=await fetch(`/assets/${grid.file}`);
+    const response=await fetch(`${import.meta.env?.BASE_URL ?? '/'}assets/${grid.file}`);
     if (!response.ok) throw new Error(`西湖高程数据 ${response.status}`);
     return terrainSurface(stage,await response.arrayBuffer(),i===1,turf);
   }));

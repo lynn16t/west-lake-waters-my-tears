@@ -1,15 +1,15 @@
 import { chapters, geography } from './history.js';
 import {
-  buildQueryableFeatures, queryMapFeatures, suFengField, suFolkInterviews,
-  suBridgesAtStage, suSixBridges, suSurveyPoints, worldStages,
+  buildQueryableFeatures, queryMapFeatures, suFengField,
+  bridgeNotes, suBridgesAtStage, suSixBridges, suSurveyPoints, suPosts, suConstructionNpcs, worldStages,
 } from './su-campaign-data.js';
-import { visiblePeopleAtStage } from './su-campaign.js';
+import { suCampaignStages, visiblePeopleAtStage } from './su-campaign.js';
 import { modernBankDistance } from './lake-layout.js';
-import { modernWaterWalks } from './modern-plans.js';
+import { referenceRoadNetwork } from './road-network.js';
 import { modernSites } from './modern-sites.js';
-import { modernPaths, modernRoads, modernWater } from './modern-survey.js';
+import { modernWater } from './modern-survey.js';
 import { scenicStories } from './scenic-stories.js';
-import { namedBridges, westlakePeaks, westlakeTrails } from './westlake-trails.js';
+import { namedBridges, westlakePeaks } from './westlake-trails.js';
 import { metersPerUnit, pathPrefix } from './world.js';
 
 // Full Copernicus GLO-30 DEM extent (-159..160, -129..142) so the relief fills ultrawide screens edge-to-edge.
@@ -18,6 +18,147 @@ const RELIEF_W = 474;
 const RELIEF_H = 399;
 const CONTOUR_LEVELS = [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270];
 const MAJOR_STEP = 45;
+
+export function getMapRoadNetwork({ thematicMode=false, network=referenceRoadNetwork() }={}) {
+  return thematicMode ? {...network,causeways:network.causeways.filter(line=>line!==network.su)} : network;
+}
+
+export const MAP_MARKER_LEGEND = Object.freeze({
+  mainGoal: Object.freeze({ label: '主线目标', shape: 'star', color: '#f0c94a' }),
+  sight: Object.freeze({ label: '寻访 / 古迹', shape: 'circle', color: '#a84434' }),
+  event: Object.freeze({ label: '随机临时事件', shape: 'diamond', color: '#43b8aa' }),
+  navigation: Object.freeze({ label: '导航目标', shape: 'ring', color: '#d7a337' }),
+});
+
+export function renderMapMarkerLegend() {
+  return Object.entries(MAP_MARKER_LEGEND).map(([key, marker]) =>
+    `<span class="gm-marker-legend-item" data-marker="${key}"><i class="gm-marker-symbol gm-marker-symbol--${marker.shape}" style="--marker-color:${marker.color}" aria-hidden="true"></i>${marker.label}</span>`
+  ).join('');
+}
+
+export function drawMapMarker(context, category, sx, sy, { radius = 5, scale = 1, phase = 0 } = {}) {
+  const marker = MAP_MARKER_LEGEND[category];
+  if (!marker || !context) return false;
+  const r = radius * scale;
+  context.save();
+  context.translate(sx, sy);
+  context.fillStyle = marker.color;
+  context.strokeStyle = '#fff4df';
+  context.lineWidth = Math.max(1, scale * 1.35);
+  context.beginPath();
+  if (marker.shape === 'star') {
+    for (let i = 0; i < 10; i++) {
+      const angle = -Math.PI / 2 + i * Math.PI / 5;
+      const pointRadius = i % 2 === 0 ? r : r * 0.46;
+      const x = Math.cos(angle) * pointRadius;
+      const y = Math.sin(angle) * pointRadius;
+      if (i === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+    context.closePath();
+    context.fill();
+    context.stroke();
+  } else if (marker.shape === 'circle') {
+    context.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+  } else if (marker.shape === 'diamond') {
+    const pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(phase));
+    context.globalAlpha = pulse * 0.55;
+    context.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+    context.strokeStyle = marker.color;
+    context.lineWidth = Math.max(1, scale * 1.2);
+    context.stroke();
+    context.globalAlpha = 1;
+    context.rotate(Math.PI / 4);
+    context.fillRect(-r * 0.67, -r * 0.67, r * 1.34, r * 1.34);
+    context.strokeRect(-r * 0.67, -r * 0.67, r * 1.34, r * 1.34);
+  } else {
+    context.arc(0, 0, r * 1.75, 0, Math.PI * 2);
+    context.strokeStyle = marker.color;
+    context.lineWidth = Math.max(2, scale * 2.2);
+    context.stroke();
+    context.beginPath();
+    context.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+    context.strokeStyle = '#fff4df';
+    context.lineWidth = Math.max(1, scale);
+    context.stroke();
+  }
+  context.restore();
+  return true;
+}
+
+export function createMapNavTargetController(onNavTargetChange) {
+  let activeTarget = null;
+  const normalizeTarget = target => {
+    if (!target || target.id == null) return null;
+    const pos = Array.isArray(target.pos) ? target.pos : [target.x, target.z];
+    if (pos.length < 2 || !pos.slice(0, 2).every(Number.isFinite)) return null;
+    const marker = target.category === MAP_MARKER_LEGEND.mainGoal.label ? MAP_MARKER_LEGEND.mainGoal
+      : target.category === MAP_MARKER_LEGEND.event.label ? MAP_MARKER_LEGEND.event
+      : target.category === MAP_MARKER_LEGEND.navigation.label ? MAP_MARKER_LEGEND.navigation
+      : MAP_MARKER_LEGEND.sight;
+    return Object.freeze({
+      id: String(target.id),
+      name: String(target.name ?? target.title ?? target.id),
+      category: String(target.category ?? marker.label),
+      color: String(target.color ?? marker.color),
+      pos: Object.freeze([pos[0], pos[1]]),
+      sceneBucket: String(target.sceneBucket ?? 'modern'),
+    });
+  };
+  const publish = target => {
+    activeTarget = normalizeTarget(target);
+    onNavTargetChange?.(activeTarget);
+    return activeTarget;
+  };
+  const clearActiveNavTarget = () => {
+    if (!activeTarget) return null;
+    return publish(null);
+  };
+  const setActiveNavTarget = target => {
+    if (target == null) return clearActiveNavTarget();
+    const next = normalizeTarget(target);
+    if (!next) return activeTarget;
+    if (activeTarget?.id === next.id) return activeTarget;
+    return publish(next);
+  };
+  const pickAt = (targets, sx, sy) => {
+    let nearest = null;
+    let distance = Infinity;
+    for (const target of targets ?? []) {
+      const d = Math.hypot(sx - target.sx, sy - target.sy);
+      if (d <= target.radius && d < distance) {
+        nearest = target;
+        distance = d;
+      }
+    }
+    return nearest;
+  };
+  return {
+    getActiveNavTarget: () => activeTarget,
+    setActiveNavTarget,
+    clearActiveNavTarget,
+    handleContextMenu(event, targets, sx, sy) {
+      event?.preventDefault?.();
+      const hit = pickAt(targets, sx, sy);
+      if (!hit) return null;
+      const markerCategory = hit.category === MAP_MARKER_LEGEND.mainGoal.label || hit.isMainGoal ? MAP_MARKER_LEGEND.mainGoal
+        : hit.category === MAP_MARKER_LEGEND.event.label || hit.kind === 'event' ? MAP_MARKER_LEGEND.event
+        : MAP_MARKER_LEGEND.sight;
+      const target = hit.navTarget ?? {
+        id: hit.id,
+        name: hit.name ?? hit.title ?? hit.id,
+        category: markerCategory.label,
+        color: hit.color ?? markerCategory.color,
+        pos: hit.pos ?? [hit.x, hit.z],
+        sceneBucket: hit.sceneBucket ?? 'modern',
+      };
+      if (activeTarget?.id === String(target.id)) return clearActiveNavTarget();
+      return setActiveNavTarget(target);
+    },
+  };
+}
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -136,9 +277,12 @@ export function createGameMap({
   onSelectSite,
   onSelectChapter,
   onFlyPoint,
+  onNavTargetChange,
+  getMapEvents,
   onOpenChange,
   getCampaignState,
   onRecordCampaignFeature,
+  onPreviewStage, canPreviewStage, onMeetLin, onVisitFolk,
 }) {
   const modal = document.createElement('div');
   modal.id = 'game-map-modal';
@@ -146,34 +290,34 @@ export function createGameMap({
   modal.hidden = true;
   modal.setAttribute('role', 'dialog');
   modal.setAttribute('aria-modal', 'true');
-  modal.setAttribute('aria-label', '西湖湖山实测全图');
+  modal.setAttribute('aria-label', '西湖湖山全图');
   modal.innerHTML = `
     <div class="game-map-frame">
       <header class="game-map-header">
         <div class="game-map-title">
           <span class="game-map-seal" aria-hidden="true">舆图</span>
           <div>
-            <h2 id="gm-title">西湖湖山实测舆图</h2>
-            <p id="gm-subtitle">Copernicus GLO-30 实测等高线 · OSM 环湖路网与 ${westlakeTrails.length} 条西湖步道 · 滚轮缩放 · 拖拽漫游 · 点击选点飞抵</p>
+            <h2 id="gm-title">西湖湖山舆图</h2>
+            <p id="gm-subtitle">湖岸 · 堤桥 · 山径</p>
           </div>
         </div>
         <div class="game-map-actions">
-          <button type="button" class="gm-btn" data-gm="toggle-thematic" aria-pressed="false">基础实测图</button>
+          <button type="button" class="gm-btn" data-gm="toggle-thematic" aria-pressed="false">基础图</button>
           <button type="button" class="gm-btn" data-gm="zoom-in" title="放大（+）">放大 +</button>
           <button type="button" class="gm-btn" data-gm="zoom-out" title="缩小（-）">缩小 −</button>
           <button type="button" class="gm-btn" data-gm="locate" title="居中至当前位置">定位我</button>
           <button type="button" class="gm-btn" data-gm="reset" title="回到全湖视角">全湖复原</button>
-          <button type="button" class="gm-btn gm-close" data-gm="close" title="关闭舆图（M / Esc）">关闭舆图 <kbd>M</kbd></button>
+          <button type="button" class="gm-btn gm-close" data-gm="close" title="关闭舆图">关闭舆图</button>
         </div>
       </header>
       <div class="game-map-stage">
-        <canvas id="game-map-canvas" aria-label="西湖全屏等高线与实测步道交互舆图"></canvas>
+        <canvas id="game-map-canvas" aria-label="西湖全屏等高线与步道交互舆图"></canvas>
         <aside class="game-map-layers" aria-label="图层开关">
-          <strong>图层考订</strong>
+          <strong>地图图层</strong>
           <label><input type="checkbox" data-layer="contours" checked><span>等高线与群峰</span></label>
-          <label><input type="checkbox" data-layer="roads" checked><span>环湖主路与长堤</span></label>
-          <label><input type="checkbox" data-layer="trails" checked><span>西湖实测步道 (${westlakeTrails.length})</span></label>
-          <label><input type="checkbox" data-layer="bridges" checked><span>实测名桥 (${namedBridges.length})</span></label>
+          <label><input type="checkbox" data-layer="roads" checked><span>主路、长堤与园路</span></label>
+          <label><input type="checkbox" data-layer="trails" checked><span>步道 · 虚线</span></label>
+          <label><input type="checkbox" data-layer="bridges" checked><span>名桥 (${namedBridges.length})</span></label>
           <label><input type="checkbox" data-layer="sights" checked><span>十景与园林</span></label>
           <label><input type="checkbox" data-layer="people" checked><span>历代人物</span></label>
           <label><input type="checkbox" data-layer="thematic"><span>治湖专题图层</span></label>
@@ -199,16 +343,17 @@ export function createGameMap({
               <button data-gm="query-reset" type="button">重置</button>
             </div>
             <p data-query="count" aria-live="polite">匹配 0 项</p>
-            <p data-query="empty" hidden>未找到匹配要素，请更换关键词或点击重置</p>
+            <p data-query="empty" hidden>没有找到相关地点</p>
             <ol data-query="results"></ol>
           </div>
         </details>
         <aside class="gm-legend" hidden>
           <strong>《西湖治湖勘察图》</strong>
           <label>对照分期<select data-stage></select></label>
+          <button type="button" class="gm-btn" data-gm="preview">进入三维回看</button>
           <div class="gm-symbols">
             <span><i class="field"></i>葑田推定</span>
-            <span><i class="depth"></i>模拟测深</span>
+            <span><i class="depth"></i>测深点</span>
             <span><i class="water"></i>民情引水</span>
             <span><i class="plan"></i>拟建堤线</span>
             <span><i class="gap"></i>桥孔留口</span>
@@ -216,8 +361,12 @@ export function createGameMap({
           </div>
           <small>OSM · Copernicus GLO-30 · 苏轼《乞开杭州西湖状》</small>
         </aside>
+        <aside class="gm-marker-legend" aria-label="地图标记图例">
+          <strong>点位图例</strong>
+          <div class="gm-marker-legend-items">${renderMapMarkerLegend()}</div>
+        </aside>
         <div class="game-map-readout" id="gm-readout">
-          <span id="gm-cursor-info">移动光标查看实测高程</span>
+          <span id="gm-cursor-info">西湖</span>
           <span class="gm-scale"><i id="gm-scale-bar"></i><b id="gm-scale-text">500 米</b></span>
         </div>
         <article class="game-map-card" id="gm-card" hidden>
@@ -227,6 +376,7 @@ export function createGameMap({
           <p class="gm-card-note" id="gm-card-note"></p>
           <p id="gm-feedback" role="status"></p>
           <div class="gm-card-buttons">
+            <button type="button" class="gm-primary" data-gm="crane" hidden>拜访林逋 · 放鹤</button>
             <button type="button" class="gm-record" data-gm="record" hidden>记录调查</button>
             <button type="button" class="gm-primary" data-gm="fly">立即飞抵</button>
             <button type="button" class="gm-secondary" data-gm="route">沿湖导航</button>
@@ -270,6 +420,24 @@ export function createGameMap({
   let selection = null;
   let hovered = null;
   let hitTargets = [];
+  let navActivationPending = false;
+  const navTargetController = createMapNavTargetController(target => {
+    navActivationPending = Boolean(target);
+    onNavTargetChange?.(target);
+    draw();
+  });
+
+  function mapMarkerFor(item, isMainGoal = false) {
+    const category = isMainGoal ? 'mainGoal' : item.kind === 'event' ? 'event' : 'sight';
+    const marker = MAP_MARKER_LEGEND[category];
+    return {
+      category: marker.label,
+      color: marker.color,
+      isMainGoal,
+      pos: [item.x, item.z],
+      sceneBucket: item.kind === 'thematic' ? worldStage : item.kind === 'person' ? 'history' : item.kind === 'event' ? 'event' : 'modern',
+    };
+  }
 
   const getElevationFn = () => {
     const sc = getScene();
@@ -427,32 +595,32 @@ export function createGameMap({
     }
     ctx.restore();
 
-    // 4. 560 Surveyed OSM West Lake Footpaths & Waterfront Walks
+    // 4. Show the raw OSM reference layer underneath the scene roads.
+    const network=getMapRoadNetwork({thematicMode,network:getScene()?.world?.roadNetwork});
     if (layers.trails) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      for (const trail of westlakeTrails) drawPolyline(trail, false);
+      for (const trail of network.trails) drawPolyline(trail, false);
       ctx.strokeStyle = view.zoom >= 2.5 ? 'rgba(136, 94, 56, 0.74)' : 'rgba(144, 102, 62, 0.48)';
       ctx.lineWidth = clamp(0.65 + view.zoom * 0.22, 0.75, 2.2) * dpr;
       ctx.setLineDash([3.5 * dpr, 2.5 * dpr]);
       ctx.stroke();
-
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      for (const walk of modernWaterWalks) drawPolyline(walk.points, Boolean(walk.closed));
-      ctx.strokeStyle = 'rgba(98, 76, 52, 0.78)';
-      ctx.lineWidth = clamp(1.1 + view.zoom * 0.25, 1.2, 2.8) * dpr;
-      ctx.stroke();
       ctx.restore();
     }
 
-    // 5. Main Lakeside Arterials & Three Famous Causeways
+    // 5. Use the same road sections and decks as the active 3D scene.
     if (layers.roads) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (const walk of network.waterWalks) drawPolyline(walk.points, Boolean(walk.closed));
+      ctx.strokeStyle = 'rgba(98, 76, 52, 0.78)';
+      ctx.lineWidth = clamp(1.1 + view.zoom * 0.25, 1.2, 2.8) * dpr;
+      ctx.stroke();
+
       const drawRoadSet = (lines, outerW, innerW, outerColor, innerColor) => {
         ctx.beginPath();
         for (const pts of lines) drawPolyline(pts, false);
@@ -464,15 +632,9 @@ export function createGameMap({
         ctx.stroke();
       };
       const wScale = clamp(Math.sqrt(view.zoom), 0.9, 2.4);
-      drawRoadSet(modernRoads.parks, 2.2 * wScale, 1.1 * wScale, '#9f947c', '#efe9d8');
-      drawRoadSet([
-        ...modernRoads.beishan,
-        [modernRoads.beishan[3].at(-1), modernRoads.beishan[4].at(-1)],
-        ...modernRoads.nanshan,
-      ], 4.2 * wScale, 2.5 * wScale, '#7f7562', '#f4eee0');
-      const causeways = [modernPaths.yang, modernPaths.bai];
-      if (!thematicMode) causeways.push(modernPaths.su);
-      drawRoadSet(causeways, 3.8 * wScale, 2.2 * wScale, '#637a6d', '#ebe4cf');
+      drawRoadSet(network.parks, 2.2 * wScale, 1.1 * wScale, '#9f947c', '#efe9d8');
+      drawRoadSet(network.arterials, 4.2 * wScale, 2.5 * wScale, '#7f7562', '#f4eee0');
+      drawRoadSet(network.causeways, 3.8 * wScale, 2.2 * wScale, '#637a6d', '#ebe4cf');
       ctx.restore();
     }
 
@@ -505,13 +667,7 @@ export function createGameMap({
         const [sx, sy] = worldToScreen(peak.pos[0], peak.pos[1]);
         if (sx < -40 || sx > W + 40 || sy < -40 || sy > H + 40) continue;
         const r = 4.2 * dpr;
-        ctx.fillStyle = '#4c6358';
-        ctx.beginPath();
-        ctx.moveTo(sx, sy - r);
-        ctx.lineTo(sx - r * 0.95, sy + r * 0.75);
-        ctx.lineTo(sx + r * 0.95, sy + r * 0.75);
-        ctx.closePath();
-        ctx.fill();
+        drawMapMarker(ctx, 'sight', sx, sy, { radius: r });
         const tag = peak.ele ? `${peak.name} ${peak.ele}m` : peak.name;
         ctx.fillStyle = '#3e4d45';
         ctx.fillText(tag, sx, sy - r - 2 * dpr);
@@ -520,9 +676,10 @@ export function createGameMap({
           id: `peak-${peak.name}`,
           title: peak.name,
           kicker: peak.ele ? `西湖群峰 · 海拔 ${peak.ele} 米` : '西湖群峰',
-          note: '环湖群山实测山峰点，可直飞山麓高空俯瞰湖山全景。',
+          note: '',
           x: peak.pos[0],
           z: peak.pos[1],
+          ...mapMarkerFor({ kind: 'peak', x: peak.pos[0], z: peak.pos[1] }),
           sx,
           sy,
           radius: 12 * dpr,
@@ -541,13 +698,7 @@ export function createGameMap({
         const [sx, sy] = worldToScreen(b.pos[0], b.pos[1]);
         if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
         const active = selection?.id === `bridge-${b.name}` || hovered?.id === `bridge-${b.name}`;
-        ctx.fillStyle = active ? '#b05638' : '#7b6246';
-        ctx.strokeStyle = '#fbf6ea';
-        ctx.lineWidth = 1.5 * dpr;
-        ctx.beginPath();
-        ctx.arc(sx, sy, (active ? 5.2 : 3.8) * dpr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        drawMapMarker(ctx, 'sight', sx, sy, { radius: (active ? 6 : 4.2) * dpr });
         if (showBridgeLabels || active) {
           ctx.fillStyle = '#5a432d';
           ctx.textAlign = 'center';
@@ -558,10 +709,11 @@ export function createGameMap({
           kind: 'bridge',
           id: `bridge-${b.name}`,
           title: b.name,
-          kicker: '西湖实测名桥 · OSM 坐标',
-          note: `实测定位桥梁节点，点击「立即飞抵」可低空俯瞰${b.name}及周边堤岸。`,
+          kicker: '西湖名桥',
+          note: bridgeNotes[b.name],
           x: b.pos[0],
           z: b.pos[1],
+          ...mapMarkerFor({ kind: 'bridge', x: b.pos[0], z: b.pos[1] }),
           sx,
           sy,
           radius: 12 * dpr,
@@ -579,15 +731,7 @@ export function createGameMap({
         if (sx < -40 || sx > W + 40 || sy < -40 || sy > H + 40) continue;
         const active = selection?.id === site.id || hovered?.id === site.id;
         const r = (active ? 7.2 : 5.6) * dpr;
-        ctx.save();
-        ctx.translate(sx, sy);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = active ? '#1f5349' : '#2f665e';
-        ctx.strokeStyle = '#f6eedc';
-        ctx.lineWidth = 1.6 * dpr;
-        ctx.fillRect(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44);
-        ctx.strokeRect(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44);
-        ctx.restore();
+        drawMapMarker(ctx, 'sight', sx, sy, { radius: r });
 
         if (view.zoom >= 1.15 || active) {
           drawLabelPill(site.name, sx, sy, {
@@ -606,9 +750,10 @@ export function createGameMap({
           id: site.id,
           title: site.name,
           kicker: '西湖实景名胜',
-          note: site.note ?? story?.note ?? '今景实测建成的西湖园林与名胜节点。',
+          note: site.note ?? story?.note ?? '',
           x: site.position[0],
           z: site.position[1],
+          ...mapMarkerFor({ kind: 'sight', x: site.position[0], z: site.position[1] }),
           sx,
           sy,
           radius: 15 * dpr,
@@ -621,17 +766,16 @@ export function createGameMap({
     if (layers.people) {
       ctx.save();
       const font = `700 ${Math.round(11 * dpr)}px "Noto Serif SC", "Songti SC", serif`;
+      const currentChapterId = getScene()?.chapter?.id;
       for (const ch of (thematicMode ? visiblePeopleAtStage(chapters, worldStage) : chapters)) {
         if (ch.id === 'today') continue;
-        const [sx, sy] = worldToScreen(ch.position[0], ch.position[2]);
+        const [cx,cz]=worldPoint(ch.id,[ch.position[0],ch.position[2]]);
+        const [sx, sy] = worldToScreen(cx,cz);
         if (sx < -40 || sx > W + 40 || sy < -40 || sy > H + 40) continue;
         const active = selection?.id === ch.id || hovered?.id === ch.id;
+        const isMainGoal = ch.id === currentChapterId;
         const r = (active ? 7 : 5.4) * dpr;
-        ctx.fillStyle = active ? '#a84434' : '#8b3e33';
-        ctx.strokeStyle = '#f5e6d2';
-        ctx.lineWidth = 1.5 * dpr;
-        ctx.fillRect(sx - r * 0.85, sy - r * 0.85, r * 1.7, r * 1.7);
-        ctx.strokeRect(sx - r * 0.85, sy - r * 0.85, r * 1.7, r * 1.7);
+        drawMapMarker(ctx, isMainGoal ? 'mainGoal' : 'sight', sx, sy, { radius: r });
         if (view.zoom >= 1.45 || active) {
           drawLabelPill(`${ch.person}`, sx, sy, {
             bg: active ? '#8b3e33' : '#f8f0e2ee',
@@ -649,8 +793,9 @@ export function createGameMap({
           title: `${ch.person} · ${ch.title}`,
           kicker: `${ch.era}（${ch.date}） · ${ch.place}`,
           note: ch.quote || ch.history || '',
-          x: ch.position[0],
-          z: ch.position[2],
+          x: cx,
+          z: cz,
+          ...mapMarkerFor({ kind: 'person', x: cx, z: cz }, isMainGoal),
           sx,
           sy,
           radius: 14 * dpr,
@@ -660,6 +805,34 @@ export function createGameMap({
     }
 
     if (layers.thematic) drawThematicLayer(dpr);
+
+    for (const [index, eventPoint] of (getMapEvents?.() ?? []).entries()) {
+      const pos = eventPoint.pos ?? [eventPoint.x, eventPoint.z];
+      if (!Array.isArray(pos) || !pos.slice(0, 2).every(Number.isFinite)) continue;
+      const [sx, sy] = worldToScreen(pos[0], pos[1]);
+      if (sx < -36 || sx > W + 36 || sy < -36 || sy > H + 36) continue;
+      drawMapMarker(ctx, 'event', sx, sy, { radius: 5.5 * dpr, phase: (performance.now() / 550) + index });
+      hitTargets.push({
+        kind: 'event',
+        id: String(eventPoint.id ?? `event-${index}`),
+        title: String(eventPoint.name ?? eventPoint.title ?? '临时事件'),
+        kicker: '随机临时事件',
+        note: String(eventPoint.note ?? '湖畔偶遇事件，可前往现场继续探索。'),
+        x: pos[0],
+        z: pos[1],
+        ...mapMarkerFor({ kind: 'event', x: pos[0], z: pos[1] }),
+        ...(eventPoint.sceneBucket ? { sceneBucket: eventPoint.sceneBucket } : {}),
+        sx,
+        sy,
+        radius: 15 * dpr,
+      });
+    }
+
+    const activeNavTarget = navTargetController.getActiveNavTarget();
+    if (activeNavTarget) {
+      const [sx, sy] = worldToScreen(...activeNavTarget.pos);
+      drawMapMarker(ctx, 'navigation', sx, sy, { radius: 8.5 * dpr });
+    }
 
     // 11. Selected Arbitrary Point Pin
     if (selection && ['point', 'thematic'].includes(selection.kind)) {
@@ -734,16 +907,26 @@ export function createGameMap({
     updateScaleBar();
   }
 
+  // Use the resolved ground anchors (after clearance), even for a right-click route.
+  function worldPoint(id,fallback) {
+    const scene=getScene();
+    if (scene?.campaignStage===worldStage) {
+      const feet=scene.residents?.get(id)?.feet;
+      if (feet) return [feet.x,feet.z];
+    }
+    return id==='causeway' && suPosts[worldStage] ? suPosts[worldStage].pos : fallback;
+  }
+
   function featureCard(feature) {
     const state = getCampaignState?.();
-    const [x, z] = feature.pos;
+    const [x, z] = worldPoint(feature.id,feature.pos);
     let note = feature.note ?? feature.quote ?? feature.credibility;
     if (feature.category === '测深点') {
       const readings = state?.measurements ?? {};
-      note = (readings[feature.id]?.label ?? '待测点，测量后显示教学模拟相对值。')
-        + ' · 测深 ' + Object.keys(readings).length + '/2 · 主题据《乞开杭州西湖状》';
+      note = (readings[feature.id]?.label ?? '尚未测深')
+        + ' · 测深 ' + Object.keys(readings).length + '/2';
     } else if (feature.category === '民情点') {
-      note = feature.oralSummary + '「' + feature.quote + '」' + feature.credibility;
+      note = feature.callName + '「' + (worldStage==='W3'?feature.after:feature.quote) + '」';
       if (state?.interviews[feature.id]) note += ' · 已采集';
     } else if (feature.category === '拟建留口' && state?.checkedGapIds.includes(feature.id.slice(4))) {
       note += ' · 已核验';
@@ -751,9 +934,9 @@ export function createGameMap({
     return {
       kind: feature.category === '十景名胜' ? 'sight' : feature.category === '历史人物' ? 'person' : 'thematic',
       id: feature.id,
-      title: feature.name ?? feature.title,
-      kicker: [feature.role, feature.category, feature.belong, '坐标 (' + x + ', ' + z + ')'].filter(Boolean).join(' · '),
-      note: [note, feature.source].filter(Boolean).join(' · '),
+      title: feature.callName ? feature.callName+' · '+feature.place : feature.name ?? feature.title,
+      kicker: [feature.id==='causeway'?suPosts[worldStage]?.place:feature.role, feature.category, feature.belong].filter(Boolean).join(' · '),
+      note,
       x, z,
     };
   }
@@ -761,7 +944,8 @@ export function createGameMap({
   function drawThematicLayer(dpr) {
     const state = getCampaignState?.();
     const mark = (feature, sx, sy) => {
-      hitTargets.push({ ...featureCard(feature), sx, sy, radius: 13 * dpr });
+      const point = featureCard(feature);
+      hitTargets.push({ ...point, ...mapMarkerFor({ kind: 'thematic', x: point.x, z: point.z }), sx, sy, radius: 13 * dpr });
     };
     const stroke = (points, color, width, dash = []) => {
       ctx.beginPath();
@@ -781,36 +965,28 @@ export function createGameMap({
     ctx.font = 11 * dpr + 'px serif';
     ctx.fillStyle = '#455541';
     ctx.textAlign = 'right';
-    ctx.fillText('葑田示意区（历史推定）', ...worldToScreen(-35, -17));
+    ctx.fillText('北岸葑田', ...worldToScreen(-35, -17));
 
     const reported = ['M3', 'M4', 'M5', 'M6'].includes(state?.node);
-    for (const folk of suFolkInterviews) {
-      const [sx, sy] = worldToScreen(...folk.pos);
+    for (const folk of suConstructionNpcs) {
+      if (folk.visibleWorlds && !folk.visibleWorlds.includes(worldStage)) continue;
+      const pos=worldPoint(folk.id,folk.pos);
+      const [sx, sy] = worldToScreen(...pos);
       const collected = Boolean(state?.interviews[folk.id]);
-      if (reported || collected) stroke([folk.pos, [-8, 0]], '#258575', 1.8, [4, 4]);
-      ctx.beginPath();
-      ctx.arc(sx, sy, 5 * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = collected ? '#258575' : '#74536b';
-      ctx.fill();
+      if (folk.id.startsWith('FOLK-') && (reported || collected)) stroke([pos, worldPoint('causeway',[-8,0])], '#258575', 1.8, [4, 4]);
+      drawMapMarker(ctx, 'sight', sx, sy, { radius: 5 * dpr });
       mark(folk, sx, sy);
     }
 
     if (planned()) stroke(geography.su, '#a34c38', 2, [7, 5]);
     const progress = worldStage === 'W2' ? (getScene()?.campaignStage === 'W2' ? getScene().construction : .48) : 1;
     if (worldStage !== 'W1' && progress > 0) {
-      const alignment = worldStage === 'W4' ? modernPaths.su : geography.su;
+      const alignment = worldStage === 'W4' ? getMapRoadNetwork({network:getScene()?.world?.roadNetwork}).su : geography.su;
       stroke(pathPrefix(alignment, progress), '#a34c38', 3.5);
     }
     for (const bridge of suBridgesAtStage(worldStage)) {
       const [sx, sy] = worldToScreen(...bridge.pos);
-      const checked = state?.checkedGapIds.includes(bridge.id.slice(4));
-      ctx.beginPath();
-      ctx.arc(sx, sy, 5 * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = planned() ? (checked ? '#b7e1ce' : '#f4ecd9') : '#a34c38';
-      ctx.strokeStyle = '#a34c38';
-      ctx.lineWidth = 1.6 * dpr;
-      ctx.fill();
-      ctx.stroke();
+      drawMapMarker(ctx, 'sight', sx, sy, { radius: 5 * dpr });
       if (selection?.id !== bridge.id && view.zoom >= 1.65 && !compact.matches) {
         drawLabelPill(bridge.name.replace('拟建留口', ''), sx - 41 * dpr, sy, {
           font: 'bold ' + 13 * dpr + 'px serif', offsetY: 0, color: '#823e2e',
@@ -820,15 +996,7 @@ export function createGameMap({
     }
     for (const spot of suSurveyPoints) {
       const [sx, sy] = worldToScreen(...spot.pos);
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = state?.measurements[spot.id] ? '#d9a841' : '#f6eedc';
-      ctx.strokeStyle = '#a65b45';
-      ctx.lineWidth = 2 * dpr;
-      ctx.fillRect(-5 * dpr, -5 * dpr, 10 * dpr, 10 * dpr);
-      ctx.strokeRect(-5 * dpr, -5 * dpr, 10 * dpr, 10 * dpr);
-      ctx.restore();
+      drawMapMarker(ctx, 'sight', sx, sy, { radius: 5 * dpr });
       mark(spot, sx, sy);
     }
     ctx.restore();
@@ -839,16 +1007,20 @@ export function createGameMap({
   const title = modal.querySelector('#gm-title');
   const subtitle = modal.querySelector('#gm-subtitle');
   const toggleButton = modal.querySelector('[data-gm="toggle-thematic"]');
-  stageSelect.innerHTML = worldStages.map(stage => '<option value="' + stage.id + '">' + stage.id + ' · ' + stage.name + '</option>').join('');
+  stageSelect.innerHTML = worldStages.map(stage => '<option value="' + stage.id + '">' + stage.name + '</option>').join('');
   const campaignFeatures = () => buildQueryableFeatures({ worldStage, modernSites, chapters, namedBridges });
   function syncThematicUi() {
     const stage = worldStages.find(item => item.id === worldStage) ?? worldStages[0];
     stageSelect.title = stage.description;
     stageSelect.value = stage.id;
+    const preview=modal.querySelector('[data-gm="preview"]');
+    preview.hidden=stage.id===(getScene()?.campaignStage??'W4');
+    preview.disabled=!canPreviewStage?.();
+    preview.textContent=preview.disabled?'主线中仅可对照':stage.id==='W4'?'回到今景':'回看'+stage.name;
     legend.hidden = !thematicMode;
-    title.textContent = thematicMode ? '《西湖治湖勘察图》' : '西湖湖山实测舆图';
-    subtitle.textContent = thematicMode ? stage.description + ' · 实测 / 历史推定 / 教学模拟演绎' : 'Copernicus GLO-30 实测等高线 · OSM 环湖路网与 ' + westlakeTrails.length + ' 条西湖步道 · 滚轮缩放 · 拖拽漫游 · 点击选点飞抵';
-    toggleButton.textContent = thematicMode ? '返回基础实测图' : '打开治湖专题图';
+    title.textContent = thematicMode ? '《西湖治湖勘察图》' : '西湖湖山舆图';
+    subtitle.textContent = thematicMode ? stage.description : '湖岸 · 堤桥 · 山径';
+    toggleButton.textContent = thematicMode ? '返回基础图' : '打开治湖专题图';
     toggleButton.setAttribute('aria-pressed', String(thematicMode));
   }
   function runQuery() {
@@ -871,6 +1043,7 @@ export function createGameMap({
 
   function setWorldStage(stage) {
     if (stage === worldStage || !worldStages.some(item => item.id === stage)) return;
+    navTargetController.clearActiveNavTarget();
     worldStage = stage;
     selection = null;
     hovered = null;
@@ -916,12 +1089,15 @@ export function createGameMap({
     }
     card.querySelector('#gm-card-kicker').textContent = `${selection.kicker}${distText}`;
     card.querySelector('#gm-card-title').textContent = selection.title;
-    card.querySelector('#gm-card-note').textContent = selection.note;
+    const scene=getScene();
+    const mismatch=worldStage!==(scene?.campaignStage??'W4');
+    card.querySelector('#gm-card-note').textContent = selection.note ?? '';
+    card.querySelector('[data-gm="crane"]').hidden=selection.id!=='plum' || mismatch || !!scene?.loading || scene?.state==='playing';
     const recordButton = card.querySelector('[data-gm="record"]');
     const label = selection.id.startsWith('SURVEY-') ? '现场测深'
-      : selection.id.startsWith('FOLK-') ? '记录民情'
+      : selection.id.startsWith('FOLK-') ? (scene?.campaignStage==='W3'?'回访故人':'前往访谈')
       : selection.id.startsWith('gap-bridge-') ? '核验此桥留口' : '';
-    recordButton.hidden = !label;
+    recordButton.hidden = !label || (selection.id.startsWith('FOLK-') && !scene?.campaignStage);
     recordButton.textContent = label;
     card.querySelector('#gm-feedback').textContent = '';
     if (compact.matches) queryPanel.open = false;
@@ -950,9 +1126,22 @@ export function createGameMap({
     draw();
   }
 
+  function focusFeature(id) {
+    const feature=campaignFeatures().find(item=>item.id===id);
+    if (!feature?.pos?.every(Number.isFinite)) return;
+    [view.cx,view.cz]=worldPoint(feature.id,feature.pos);
+    view.zoom=Math.max(view.zoom,4.5);
+    clampCenter();
+    selection=featureCard(feature);
+    renderCard();
+    draw();
+  }
+
   function open() {
     if (isOpen) return;
     isOpen = true;
+    setWorldStage(getScene()?.campaignStage??'W4');
+    syncThematicUi();
     runQuery();
     modal.hidden = false;
     theater.dataset.gamemap = 'true';
@@ -962,6 +1151,8 @@ export function createGameMap({
 
   function close() {
     if (!isOpen) return;
+    const routeTarget = navActivationPending ? navTargetController.getActiveNavTarget() : null;
+    navActivationPending = false;
     isOpen = false;
     selection = null;
     hovered = null;
@@ -969,6 +1160,7 @@ export function createGameMap({
     modal.hidden = true;
     theater.dataset.gamemap = 'false';
     onOpenChange?.(false);
+    if (routeTarget) onFlyPoint?.(routeTarget.pos[0], routeTarget.pos[1], routeTarget.name, true,routeTarget.id);
   }
 
   function toggle() {
@@ -980,23 +1172,26 @@ export function createGameMap({
   modal.addEventListener('click', event => {
     const resultButton = event.target.closest('[data-result]');
     if (resultButton) {
-      const feature = campaignFeatures().find(item => item.id === resultButton.dataset.result);
-      if (feature) {
-        if (feature.pos?.every(Number.isFinite)) {
-          [view.cx, view.cz] = feature.pos;
-          view.zoom = Math.max(view.zoom, 4.5);
-          clampCenter();
-          selection = featureCard(feature);
-          renderCard();
-          draw();
-        }
-      }
+      focusFeature(resultButton.dataset.result);
       return;
     }
     const btn = event.target.closest('[data-gm]');
     if (!btn) return;
     const action = btn.dataset.gm;
-    if (action === 'record' && selection) {
+    if (action==='preview' && canPreviewStage?.()) {
+      navTargetController.clearActiveNavTarget();
+      close();
+      onPreviewStage?.(worldStage);
+    } else if (action==='crane' && selection?.id==='plum') {
+      navTargetController.clearActiveNavTarget();
+      close();
+      onMeetLin?.();
+    } else if (action==='record' && selection?.id.startsWith('FOLK-') && getScene()?.campaignStage) {
+      const id=selection.id;
+      navTargetController.clearActiveNavTarget();
+      close();
+      onVisitFolk(id);
+    } else if (action === 'record' && selection) {
       const result = onRecordCampaignFeature?.(selection);
       const feedback = card.querySelector('#gm-feedback');
       if (result?.ok === true) {
@@ -1038,11 +1233,13 @@ export function createGameMap({
     } else if ((action === 'fly' || action === 'route') && selection) {
       const target = selection;
       const routeOnly = action === 'route';
+      getScene()?.endWalking?.();
+      navTargetController.clearActiveNavTarget();
       close();
-      if (getScene()?.campaignStage) onFlyPoint?.(target.x, target.z, target.title, routeOnly);
+      if (getScene()?.campaignStage) onFlyPoint?.(target.x, target.z, target.title, routeOnly,target.id);
       else if (target.kind === 'sight') onSelectSite?.(target.id, !routeOnly);
       else if (target.kind === 'person') onSelectChapter?.(target.id, !routeOnly);
-      else onFlyPoint?.(target.x, target.z, target.title, routeOnly);
+      else onFlyPoint?.(target.x, target.z, target.title, routeOnly,target.id);
     }
   });
 
@@ -1062,6 +1259,13 @@ export function createGameMap({
     const sy = (event.clientY - rect.top) * (canvas.height / rect.height);
     zoomBy(event.deltaY < 0 ? 1.22 : 1 / 1.22, sx, sy);
   }, { passive: false });
+
+  canvas.addEventListener('contextmenu', event => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = (event.clientX - rect.left) * (canvas.width / rect.width);
+    const sy = (event.clientY - rect.top) * (canvas.height / rect.height);
+    navTargetController.handleContextMenu(event, hitTargets, sx, sy);
+  });
 
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
@@ -1096,8 +1300,8 @@ export function createGameMap({
     const water = modernBankDistance(wx, wz) <= 0;
     const ele = fn ? Math.round(fn(wx, wz) * metersPerUnit) : 0;
     readout.textContent = water
-      ? `西湖水面 · 坐标 (${wx.toFixed(1)}, ${wz.toFixed(1)})`
-      : `实测高程 ${Math.max(0, ele)} 米 · 坐标 (${wx.toFixed(1)}, ${wz.toFixed(1)})`;
+      ? `西湖水面`
+      : `高程 ${Math.max(0, ele)} 米`;
 
     const hit = pickTarget(sx, sy);
     if (hit?.id !== hovered?.id) {
@@ -1131,9 +1335,9 @@ export function createGameMap({
       selection = {
         kind: 'point',
         id: `pt-${wx.toFixed(1)}-${wz.toFixed(1)}`,
-        title: water ? '西湖湖面选点' : '环湖步道 / 岸线选点',
-        kicker: water ? '西湖水域' : `实测地面高程 ${Math.max(0, ele)} 米`,
-        note: '可立即低空飞抵此处俯瞰周边景致，或开启沿湖罗盘自动导航前往。',
+        title: water ? '西湖湖面' : '湖畔',
+        kicker: water ? '西湖水域' : `地面高程 ${Math.max(0, ele)} 米`,
+        note: '',
         x: wx,
         z: wz,
       };
@@ -1148,11 +1352,18 @@ export function createGameMap({
 
   return {
     open,
+    guideTo(id) {
+      open();
+      focusFeature(id);
+    },
     close,
     toggle,
     isOpen: () => isOpen,
     setWorldStage,
     setThematicMode,
+    getActiveNavTarget: navTargetController.getActiveNavTarget,
+    setActiveNavTarget: navTargetController.setActiveNavTarget,
+    clearActiveNavTarget: navTargetController.clearActiveNavTarget,
     refresh() {
       draw();
     },

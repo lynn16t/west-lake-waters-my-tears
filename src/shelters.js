@@ -10,6 +10,7 @@ const north = [-26.85, -24.35];
 const hill = [-11.02, -21.75];
 const pier = shoreLandings.jixian;
 const gate = wenlan(0, 31.5);
+const shelterPrompt = '到亭子下避雨';
 export const distanceM = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) * metersPerUnit;
 export const along = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
@@ -72,6 +73,7 @@ export const SHELTER_SPOTS = [
     pathWalkDistFn: p => approachPath(p, [[-11, -19.6], [-11, -21.4], hillEntry], modernBankDistance),
   }),
   site('BLD-GS-002', '文澜阁西南游廊', '孤山', wenlan(-14.5, 6), galleryEntry, 1.04, {
+    pavilion: false,
     angle: .25 + Math.PI / 2,
     halfLengthM: 4.65,
     pathWalkDistFn(p) {
@@ -125,10 +127,17 @@ export function selectShelterRecommendation(sample, spots = SHELTER_SPOTS, track
   const { pos, worldStage, occupied, now, manualId } = sample;
   const options = [];
   for (const spot of spots) {
-    if (!qualified(spot, worldStage, occupied) || distanceM(pos, spot.pos) > 150) continue;
+    // A covered gallery still counts when entered, but the guide promises a pavilion.
+    if (spot.pavilion === false || !qualified(spot, worldStage, occupied) || distanceM(pos, spot.pos) > 150) continue;
     const approach = spot.pathWalkDistFn ? spot.pathWalkDistFn(pos) : distanceM(pos, spot.entryPos);
     const walkM = approach + distanceM(spot.entryPos, spot.pos);
-    if (Number.isFinite(walkM) && approach >= 0 && walkM <= 300) options.push({ ...spot, walkM });
+    if (Number.isFinite(walkM) && approach >= 0 && walkM <= 300) {
+      // The HUD reads name. Retain real building names only on the source spots and in notes.
+      options.push({
+        ...spot, walkM, kind: 'temp_event', name: shelterPrompt, prompt: shelterPrompt,
+        sceneBucket: worldStage === 'W4' ? 'modern_full' : 'song_sushi', replayDykeIntro: false,
+      });
+    }
   }
   options.sort((a, b) => a.walkM - b.walkM || b.roofRadiusM - a.roofRadiusM || a.id.localeCompare(b.id));
   const manual = options.find(item => item.id === manualId);

@@ -45,7 +45,8 @@ test('十景均有出处，人物动画与故事站点对应',()=>{
     assert.ok(guest.beats.every(([at],i)=>at<guest.duration&&(!i || at>guest.beats[i-1][0])));
     if (guest.staged) {
       assert.ok(guest.action);
-      assert.match(guest.beats[0][1],/^景观演绎/);
+      assert.ok(guest.beats[0][1].trim());
+      assert.doesNotMatch(guest.beats[0][1],/^景观演绎/);
     } else if (guest.source) {
       assert.ok(guest.era && guest.source.url.startsWith('https:') && guest.source.note && guest.action);
     } else {

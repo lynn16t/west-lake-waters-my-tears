@@ -17,8 +17,8 @@ export const leaveRadius = meters(42);
 export const widths = { bai: meters(10), baiModern: meters(16.5), su: meters(17.5), yang: meters(9) };
 export const deckHeight = meters(.96);
 export const suDeckHeight = meters(.4);
-// Historical causeway alignment runs north to south.
-export const historicSuBridgeFractions = [.13, .27, .39, .56, .703, .86];
+// Midpoints of the six water gaps along roadAlignment(geography.su, widths.su), north to south.
+export const historicSuBridgeFractions = [.090199, .176132, .347999, .543312, .726161, .896920];
 export const structureMeters = {
   duan: { length: 24.0, width: 8.8, span: 12.2 },
   jindai: { length: 22.0, width: 8.4, span: 11.4 },
@@ -43,8 +43,7 @@ export function suConstruction(seconds) {
 // Playable West Lake scenic basin Air Wall: encloses all Ten Scenes, gardens, Baochu, Jingci,
 // Hongchun Bridge (Twin Peaks viewpoint) and historical chapters while keeping outer mountain rings unreachable.
 export const flightBounds = { west: -58, east: 46, north: -53, south: 46 };
-// Inner 3D woodland extends ~200m (5 units) BEYOND the Air Wall on every side so players
-// standing right against the boundary always see real grounded 3D trees, never close impostor cards.
+// The basin planting density extends 200 m beyond the flight boundary on every side.
 export const innerForestBounds = { west: -63, east: 51, north: -58, south: 51 };
 export const flightCeiling = meters(850);
 export const flightClearance = meters(1.68);
@@ -93,7 +92,7 @@ export function inspectionPoint(chapter, aim, floor, clear) {
   const [px, , pz] = chapter.position;
   const [vx, , vz] = chapter.view;
   const direction = Math.atan2(vx - px, vz - pz);
-  for (const stand of [9, 12, 16]) {
+  for (const stand of chapter.stands ?? [9, 12, 16]) {
     for (const offset of [0, .46, -.46, .93, -.93, 1.57, -1.57, Math.PI]) {
       const angle = direction + offset;
       const x = aim.x + Math.sin(angle) * meters(stand);

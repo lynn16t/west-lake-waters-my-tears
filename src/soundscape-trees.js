@@ -4,7 +4,7 @@ import { indexTreeCrowns } from './soundscape-math.js';
 
 const treeKinds = new Set([
   'broad', 'pine', 'willow', 'plum',
-  'ezCamphor', 'ezAsh', 'ezPine', 'ezAspen',
+  'ezCamphor', 'ezAsh', 'ezPine', 'ezAspen', 'ezGinkgo', 'ezBamboo',
   'ezMetasequoia', 'ezMaple', 'ezOsmanthus', 'ezShorePterocarya', 'ezShoreWillow',
 ]);
 
@@ -15,8 +15,7 @@ export function sceneTreeIndex(...roots) {
   const bounds = new Box3(), center = new Vector3(), size = new Vector3();
   for (const root of roots) {
     root.updateWorldMatrix(true, true);
-    // Use accepted instances even when their render LOD is temporarily hidden.
-    // Vegetation's distant render copies have no plantKind.
+    // At chapter load the batches contain every accepted planting, including offscreen trees.
     root.traverse(plant => {
       const kind = plant.userData.plantKind;
       if (!treeKinds.has(kind)) return;

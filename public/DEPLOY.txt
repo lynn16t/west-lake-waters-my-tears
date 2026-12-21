@@ -1,0 +1,22 @@
+西湖留影 · 静态站点部署说明
+
+解压后，把 index.html、assets、draco 和其余文件一起放到静态服务器的同一目录。
+可部署到网站根目录，也可放在 /west-lake/ 这样的子目录。子目录网址请以 / 结尾。
+使用静态托管平台时，把解压后的整个目录作为发布目录，无需构建命令或数据库。
+使用 GitHub Pages 时，把解压后的文件放在发布分支根目录，在 Settings → Pages
+选择该分支和根目录，保留 .nojekyll 文件。
+
+本机试运行
+在解压目录打开终端，安装了 Python 3 的电脑可以运行
+    python -m http.server 8080 --bind 127.0.0.1
+macOS 或 Linux 可用 python3 替代 python。浏览器打开 http://127.0.0.1:8080/
+直接双击 index.html 会受到浏览器本地文件访问限制。
+
+浏览器需要 WebGL 2 和硬件加速。首次加载模型需要一些时间。
+默认画风为水墨。网址末尾加 ?style=realistic 可直接进入写实模式。
+主线存档保存在当前浏览器和站点的本地存储中，换设备或域名不会自动同步。
+
+若出现空白页面，请检查网页控制台及网络请求，确认文件大小写与目录结构保持不变。
+服务器应为 .js 返回 JavaScript 类型，为 .wasm 返回 application/wasm，
+并允许下载 .glb、.hdr、.bin 和 .webp 文件。更新时请同步覆盖资源并刷新站点缓存。
+请保留 NOTICE.txt 和 draco/LICENSE。

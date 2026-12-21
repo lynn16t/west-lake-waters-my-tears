@@ -229,6 +229,12 @@ export const jingciPool = {center:[0,64.5],width:14.2,depth:8.2};
 export const jingciStele = modernCompounds.jingci.point(-42,35.5);
 export const yueTombs = [['岳飞墓',-101,-5,6.2],['岳云墓',-101,-22,4.8]];
 export const yueSpiritWay = {entrance:[-56,-14],end:[-92,-14],statues:[-65,-72,-79,-86],offset:4.15};
+// Ease into a constant slope beyond the arch and level out at the lakeside path.
+function qianwangSlope(z) {
+  const t=clamp01((z-118)/50),u=Math.min(t,1-t);
+  const run=(u<.1 ? 5*u*u : u-.05)/.9;
+  return 4.7-3.96*(t<.5 ? run : 1-run);
+}
 export const qianwangArchway = {point:[0,113],width:20.6,height:7.4,bays:5};
 export const qianwangArchways = [qianwangArchway.point];
 
@@ -261,7 +267,8 @@ export const gushanNorthWalk = [
   [-15.1620,-22.7750],[-14.8170,-22.9020],[-12.7840,-24.0210],[-12.4620,-24.4800],
   [-12.2530,-24.9860],[-12.7160,-25.6800],[-13.2650,-26.4720],[-12.9750,-26.7320],
   [-11.6490,-27.3310],[-10.0520,-27.7610],[-9.1880,-27.9250],[-7.9600,-27.9820],
-  [-6.8420,-28.3160],[-6.3860,-28.2790],[-5.9250,-28.1270],[-5.4140,-28.1280],
+  // Skirt the north face of the reconstructed 放鹤亭 terrace and meet its lowest step.
+  [-6.8420,-28.3160],[-6.3860,-28.3210],[-6.10,-28.3210],[-5.9250,-28.20],[-5.4140,-28.1280],
   [-3.3870,-26.1390],[-1.8790,-24.6990],[-1.6707,-24.5019],
 ];
 
@@ -276,7 +283,6 @@ export const xilingBridgePlan = {
 // Gushan internal scenic connectors (museum east approach & west-hill Xiling Society link)
 export const gushanInnerPaths = [
   [[-2.8200,-23.2100],[-3.4700,-23.8300],[-4.5900,-23.3300],[-5.2600,-24.0700]],
-  [[-4.1723,-21.6543],[-5.2200,-22.0500],[-6.6460,-19.5543]],
   [[-15.0998,-18.5692],[-15.0500,-19.8000],[-15.2200,-20.7000],[-15.1620,-22.7750]],
   [[-18.3584,-20.7786],[-17.6000,-20.7500],[-16.6500,-20.9500],[-15.8000,-21.2500]],
   [[-7.9600,-27.9820],[-7.9200,-26.1500],[-7.4000,-24.1000],[-7.0500,-22.4000]],
@@ -358,7 +364,12 @@ function waterWalks(ring,offset,width,where=()=>true) {
 
 const eastShoreWalks = waterWalks(modernCoast,.105,4.9,(x,z,nx)=>x>20.3&&nx>20.3&&z>-43&&z<34).map(walk=>{
   const [x,z]=walk.points[0];
-  return Math.hypot(x-22.71,z-.94)<.05 ? {...walk,points:[[19.95,4.06],[21.32,2.50],...walk.points]} : walk;
+  if (Math.hypot(x-22.71,z-.94)>=.05) return walk;
+  // Offset lines at the concave inlet cross. Round the inner bank before
+  // connecting it to the promenade, with room for the full pavement width.
+  return {...walk,points:[[19.95,4.06],[21.32,2.50],[x,z],
+    [23.10,.37],[23.235,.072],[23.30,-.028],[23.39,-.060],[23.56,-.065],
+    ...walk.points.slice(5)]};
 });
 
 export const modernWaterWalks=[
@@ -389,9 +400,10 @@ export const modernGradingPads = [
   {...pad('beishan-approach',modernCompounds.beishan.point(0,26.5),14,11,3.25,6,modernCompounds.beishan.angle),
     grade:(_x,z)=>5.0-3.5*clamp01((z+5.5)/11)},
   {...pad('fish',fishPlan.point(10,15),76,68,fishPlan.ground,8),shoreBlend:.55},
-  pad('qianwang-plaza',modernCompounds.qianwang.point(0,107),59,81,4.7,9,modernCompounds.qianwang.angle),
-  {...pad('qianwang-lakeside',modernCompounds.qianwang.point(0,157),13,38,2.73,9,modernCompounds.qianwang.angle),
-    shoreBlend:.70,grade:(_x,z)=>4.7-3.94*clamp01((z+17)/34)},
+  {...pad('qianwang-plaza',modernCompounds.qianwang.point(0,107),59,81,4.7,9,modernCompounds.qianwang.angle),
+    grade:(_x,z)=>qianwangSlope(107+z)},
+  {...pad('qianwang-lakeside',modernCompounds.qianwang.point(0,157),13,38,qianwangSlope(157),9,modernCompounds.qianwang.angle),
+    shoreBlend:.70,grade:(_x,z)=>qianwangSlope(157+z)},
   pad('moon',[-1.31,-23.96],54,45,.46,7),
   pad('broken',offsetPoint(site('broken'),0,-.4,-4.2),22,22,1.25,6),
   pad('leifeng',towerSite,64,64,33.1,12),

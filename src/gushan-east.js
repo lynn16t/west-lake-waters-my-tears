@@ -1,4 +1,7 @@
+import { palaceStairs } from './gushan-pads.js';
+import { roadGroundOffset } from './roads.js';
 import * as T from 'three';
+import { placeModel, replaceShell } from './model-assets.js';
 import {
   buildJiangnanHall,
   buildJiangnanPavilion,
@@ -9,34 +12,7 @@ import {
 import { batchMasonry, box, link, mesh, shorePlaque, stoneFooting } from './scenery.js';
 import { meters, metersPerUnit } from './world.js';
 
-const pad = (id, center, width, depth, height, transition, angle = 0) => ({
-  id,
-  center,
-  width,
-  depth,
-  height,
-  transition,
-  angle,
-});
-
-/**
- * Flat grading pads for Central, Eastern & Northern Gushan Island.
- * Every pad keeps 5 <= transition <= 12 and stays clear of Wenlan Pavilion,
- * Pinghu Qiuyue, and all neighboring pad centers.
- */
-export const gushanEastPads = [
-  pad('zhongshan-arch-pad', [-11.02, -18.88], 18, 14, 1.95, 5, 0.15),
-  pad('tianxiajing-pad', [-11.02, -21.75], 12, 12, 11.4, 6, 0.15),
-  pad('zhebo-west-pad', [-7.82, -19.98], 36, 22, 3.2, 7, 0.24),
-  pad('zhebo-main-pad', [-7.22, -21.28], 36, 24, 5.2, 7, 0.24),
-  pad('zhebo-east-pad', [-6.05, -20.68], 28, 20, 3.0, 7, 0.55),
-  pad('xihu-art-pad', [-4.75, -22.65], 42, 26, 3.6, 8, 0.76),
-  pad('baijuyi-pad', [-5.25, -24.75], 24, 18, 3.4, 6, 0.72),
-  pad('fanghe-pad', [-6.25, -28.08], 20, 16, 1.45, 6, Math.PI),
-  pad('linshe-pad', [-6.95, -27.45], 20, 16, 2.8, 6, Math.PI),
-  pad('jingyi-pad', [-8.25, -25.95], 20, 15, 10.5, 6, 0.10),
-  pad('sizhao-pad', [-9.25, -24.45], 12, 12, 20.5, 7, 0),
-];
+export { gushanEastPads } from './gushan-pads.js';
 
 /**
  * Pair of carved white-marble guardian lions on Sumeru pedestals flanking the
@@ -85,55 +61,58 @@ function buildZhongshanLions(parent, palette, elevation) {
 
 /**
  * Qing Imperial Palace grand stone staircase & granite balustrades ascending
- * Gushan's south slope along the Zhongshan Park axis ([-11.02, -19.45] -> [-11.02, -20.95]).
- * Built strictly clear of Wenlan Pavilion (x >= -10.65); no auditBuilding on open stairs.
+ * Gushan's south slope along the Zhongshan Park axis (south gate to hilltop terrace).
+ * The terrain, walking surface and map share the same landing stations.
  */
 function buildZhongshanGrandStairs(parent, palette, elevation) {
-  const startZ = -19.46;
-  const endZ = -20.94;
-  const midZ = (startZ + endZ) * 0.5;
-  const axisX = -11.02;
+  const { x: axisX, profile, width: stairW } = palaceStairs;
+  const startZ = profile[0][0], endZ = profile.at(-1)[0];
+  const midZ = (startZ + endZ) / 2;
   const root = placeGushanRoot(parent, [axisX, midZ], elevation, 0, '中山公园 · 清行宫大台阶', 1.2);
-  const localY = (wz) => (elevation(axisX, wz) - root.position.y) * metersPerUnit;
-  const localZ = (wz) => (wz - midZ) * metersPerUnit;
-
-  // Three terraced flights with level stone landings hugging the Gushan south slope
-  const flights = [
-    [-19.48, -19.84],
-    [-19.98, -20.36],
-    [-20.50, -20.90],
-  ];
-  const landings = [
-    [-19.84, -19.98],
-    [-20.36, -20.50],
-    [-20.90, -20.98],
-  ];
-  const stairW = 6.2;
+  root.userData.roadExclusion={minX:axisX-meters(stairW/2+.5),maxX:axisX+meters(stairW/2+.5),minZ:endZ,maxZ:startZ};
+  const localZ = z => (z - midZ) * metersPerUnit;
+  const localY = z => (elevation(axisX, z) + roadGroundOffset - root.position.y) * metersPerUnit;
+  const yFloor = localY(startZ), yCrest = localY(endZ);
+  const flightDefs = [], landingDefs = [];
+  for (let i = 1; i < profile.length; i++) {
+    const [from, a] = profile[i - 1], [to, b] = profile[i];
+    (a === b ? landingDefs : flightDefs).push([from, to, a, b]);
+  }
   const railX = stairW * 0.5 + 0.26;
+  const markWalk = (part) => {
+    part.userData.footing = true;
+    part.userData.plantWalkway = true;
+    return part;
+  };
 
-  for (const [zFrom, zTo] of flights) {
-    const z0 = localZ(zFrom); // southern (lower) local z (+Z)
-    const z1 = localZ(zTo);   // northern (higher) local z (-Z)
-    const y0 = localY(zFrom);
-    const y1 = Math.max(y0 + 0.65, localY(zTo));
+  for (const [zFrom, zTo, f0, f1] of flightDefs) {
+    const z0 = localZ(zFrom);
+    const z1 = localZ(zTo);
+    const y0 = T.MathUtils.lerp(yFloor, yCrest, f0);
+    const y1 = T.MathUtils.lerp(yFloor, yCrest, f1);
     const runLen = Math.abs(z0 - z1);
     const rise = y1 - y0;
-    const steps = Math.max(6, Math.min(22, Math.round(rise / 0.22)));
+    const steps = Math.max(8, Math.ceil(rise / .155));
     const treadD = runLen / steps;
     const riserH = rise / steps;
 
     for (let i = 0; i < steps; i++) {
       const sz = T.MathUtils.lerp(z0, z1, (i + 0.5) / steps);
       const sy = y0 + (i + 1) * riserH;
-      stoneFooting(root, palette.granite, elevation, { z: sz, width: stairW, depth: treadD + 0.08, top: sy - 0.04 });
-      box(root, palette.stoneLight, 0, sy - 0.02, sz, stairW + 0.08, 0.08, treadD + 0.10).userData.footing = true;
+      // Leave an uninterrupted central channel for the sloped carved stone.
+      const half=(stairW - 1.48) / 2;
+      for (const side of [-1,1]) {
+        const x=side*(.74+half/2);
+        stoneFooting(root,palette.granite,elevation,{x,z:sz,width:half,depth:treadD+.06,top:sy-.04});
+        markWalk(box(root,palette.stoneLight,x,sy-.04,sz,half+.01,.08,treadD+.08));
+      }
     }
 
-    // Central carved imperial stone ramp panel (丹陛御道)
     const slopeAngle = Math.atan2(rise, runLen);
     const rampLen = Math.hypot(runLen, rise);
-    const ramp = box(root, palette.marble, 0, (y0 + y1) * 0.5 + 0.06, (z0 + z1) * 0.5, 1.48, 0.14, rampLen);
+    const ramp = box(root,palette.granite,0,(y0+y1)*.5-.08,(z0+z1)*.5,1.5,.18,rampLen+.04);
     ramp.rotation.x = slopeAngle;
+    markWalk(ramp);
 
     // Flanking low granite balustrades + lotus-finial wangzhu posts (望柱)
     const postCount = Math.max(3, Math.round(runLen / 3.4));
@@ -153,14 +132,14 @@ function buildZhongshanGrandStairs(parent, palette, elevation) {
     }
   }
 
-  for (const [zFrom, zTo] of landings) {
+  for (const [zFrom, zTo, frac] of landingDefs) {
     const z0 = localZ(zFrom);
     const z1 = localZ(zTo);
-    const depth = Math.abs(z0 - z1) + 0.25;
+    const depth = Math.abs(z0 - z1) + 0.28;
     const zMid = (z0 + z1) * 0.5;
-    const yMid = Math.max(localY(zFrom), localY(zTo)) + 0.04;
+    const yMid = T.MathUtils.lerp(yFloor, yCrest, frac);
     stoneFooting(root, palette.granite, elevation, { z: zMid, width: stairW + 1.2, depth, top: yMid - 0.04 });
-    box(root, palette.stoneLight, 0, yMid - 0.01, zMid, stairW + 1.32, 0.09, depth + 0.12).userData.footing = true;
+    markWalk(box(root, palette.stoneLight, 0, yMid - 0.045, zMid, stairW + 1.32, 0.09, depth + 0.14));
     for (const side of [-1, 1]) {
       const rx = side * (stairW * 0.5 + 0.46);
       box(root, palette.granite, rx, yMid + 0.36, zMid, 0.32, 0.72, depth);
@@ -188,6 +167,7 @@ function buildZhongshanPier(parent, palette) {
   box(root, palette.granite, 0, -1.12, causeMidZ, causeW, 2.24, causeLen);
   const causeTop = box(root, palette.stoneLight, 0, 0.05, causeMidZ, causeW + 0.24, 0.12, causeLen + 0.16);
   causeTop.userData.footing = true;
+  causeTop.userData.plantWalkway = true;
 
   // T-shaped lakeside boat boarding apron (z = +2.4 .. +7.8, width 14.8m)
   const headW = 14.8;
@@ -196,6 +176,7 @@ function buildZhongshanPier(parent, palette) {
   box(root, palette.granite, 0, -1.16, headMidZ, headW, 2.32, headD);
   const headTop = box(root, palette.stoneLight, 0, 0.05, headMidZ, headW + 0.28, 0.12, headD + 0.24);
   headTop.userData.footing = true;
+  headTop.userData.plantWalkway = true;
 
   // Timber bumper fender beam along south lakeside mooring edge
   box(root, palette.chestnut, 0, -0.18, headMidZ + headD * 0.5 + 0.12, headW - 0.6, 0.26, 0.22);
@@ -223,13 +204,18 @@ function buildZhongshanPier(parent, palette) {
 
   // Mooring bollards (系缆石柱) along south boat-boarding edge + lakeside lantern posts
   for (const bx of [-6.4, -3.2, 3.2, 6.4]) {
+    const start=root.children.length;
     mesh(root, new T.CylinderGeometry(0.14, 0.18, 0.58, 8), palette.bluestone, bx, 0.38, headMidZ + headD * 0.5 - 0.38);
     mesh(root, new T.CylinderGeometry(0.18, 0.14, 0.10, 8), palette.stoneLight, bx, 0.68, headMidZ + headD * 0.5 - 0.38);
+    replaceShell(root,start,'garden_mooring',[bx,.11,headMidZ + headD * .5 - .38]);
   }
   for (const lx of [-headW * 0.5 + 0.42, headW * 0.5 - 0.42]) {
+    const start=root.children.length;
     box(root, palette.granite, lx, 1.35, 2.75, 0.24, 2.55, 0.24);
     mesh(root, new T.SphereGeometry(0.18, 8, 6), palette.lantern, lx, 2.74, 2.75);
+    replaceShell(root,start,'garden_lantern',[lx,.11,2.75]);
   }
+  for (const x of [-4.8,4.8]) placeModel(root,'garden_bench',[x,.11,3.45]);
 
   // Pier entrance stone stele plaque at the shoreline abutment
   const stele = new T.Group();
@@ -251,7 +237,7 @@ function buildZhongshanPier(parent, palette) {
  *   3. 放鹤亭 · 林社 · 敬一书院 · 四照亭
  * Plus connecting flagstone entrance walks appended to `roads`.
  */
-export function buildGushanEast(root, basePalette, elevation, roads) {
+export function buildGushanEast(root, basePalette, elevation) {
   const palette = createGushanPalette(basePalette);
   const group = new T.Group();
   group.name = '孤山东北建筑群';
@@ -272,7 +258,8 @@ export function buildGushanEast(root, basePalette, elevation, roads) {
   buildJiangnanPavilion(group, palette, elevation, {
     name: '西湖天下景亭',
     pos: [-11.02, -21.75],
-    angle: 0.15,
+    angle: 0,
+    stepWidth: 6.05,
     width: 4.8,
     depth: 4.8,
     eaves: 2.9,
@@ -313,7 +300,7 @@ export function buildGushanEast(root, basePalette, elevation, roads) {
   buildJiangnanHall(group, palette, elevation, {
     name: '浙博漆器馆',
     pos: [-6.05, -20.68],
-    angle: 0.55,
+    angle: 0.515,
     width: 18.5,
     depth: 10.6,
     stories: 2,
@@ -403,37 +390,6 @@ export function buildGushanEast(root, basePalette, elevation, roads) {
     corners: 6,
     plaque: '四照亭',
   });
-
-  // Short connecting flagstone entrance walks joining Gushan loop & inner paths
-  if (roads) {
-    const walks = [
-      // Zhongshan Park south entry from 孤山路 through 光华复旦牌坊 to guardian lions & stairs
-      [4.6, [[-11.02, -18.58], [-11.02, -18.88], [-11.02, -19.38]]],
-      // Upper terrace walk from top of Qing Palace grand stairs to 西湖天下景亭
-      [2.8, [[-11.02, -20.96], [-11.01, -21.32], [-11.005, -21.65]]],
-      // 浙博临湖西馆 front entrance from 孤山路
-      [4.2, [[-7.80, -19.27], [-7.774, -19.79]]],
-      // 浙博中院主馆（陶瓷馆）central courtyard approach between West & East wings
-      [3.6, [[-7.08, -19.44], [-7.14, -20.32], [-7.17, -21.07]]],
-      // 浙博漆器馆 entrance from 孤山路
-      [3.6, [[-5.89, -19.83], [-5.955, -20.525]]],
-      // 浙江西湖美术馆 broad entrance plaza from 孤山路
-      [4.8, [[-4.172, -21.654], [-4.39, -22.09], [-4.585, -22.476]]],
-      // 白居易纪念馆 entrance extending northeast inner path
-      [3.0, [[-5.26, -24.07], [-5.141, -24.626]]],
-      // 林社 entrance from 孤山后山路
-      [3.0, [[-6.842, -28.316], [-6.95, -27.607]]],
-      // Garden path linking 林社 courtyard to south flank of 放鹤亭
-      [2.4, [[-6.95, -27.607], [-6.58, -27.79], [-6.25, -27.925]]],
-      // 敬一书院 branch from north-central inner hillside trail
-      [2.6, [[-7.92, -26.15], [-8.08, -25.95], [-8.234, -25.791]]],
-      // 四照亭 hilltop ridge branch from central trail
-      [2.2, [[-7.40, -24.10], [-8.28, -24.28], [-9.15, -24.45]]],
-    ];
-    for (const [width, points] of walks) {
-      roads.push({ points, width: meters(width), kind: 'flagstone', squareEnds: true, connect: false, levelAcross: true });
-    }
-  }
 
   return group;
 }

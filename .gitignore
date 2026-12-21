@@ -2,7 +2,12 @@ node_modules/
 dist/
 .vite/
 *.log
+__pycache__/
 shots/
 ~$*
 .qa/
 delivery/
+scripts/blender/previews/
+.env
+.env.*
+!.env.example

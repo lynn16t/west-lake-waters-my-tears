@@ -93,33 +93,13 @@ export function buildingCollision(world) {
     });
   }
 
+  const surfaceNormal=new Vector3();
   world.traverse(surface=>{
-    if (!surface.userData.plantWalkway) return;
-    const {geometry,matrixWorld}=surface;
-    const vertices=geometry.attributes.position;
-    const indices=geometry.index;
-    const vertex=i=>{
-      const p=new Vector3().fromBufferAttribute(vertices,indices ? indices.getX(i) : i).applyMatrix4(matrixWorld);
-      p.y=0;
-      return p;
-    };
-    for (let i=0,count=indices?.count??vertices.count;i<count;i+=3) {
-      if (surface.userData.plantWalkway==='deck' && (i%36<12 || i%36>=24)) continue;
-      const triangle=new Triangle(vertex(i),vertex(i+1),vertex(i+2));
-      const bounds=new Box3().setFromPoints([triangle.a,triangle.b,triangle.c]);
-      tiles(bounds,key=>{
-        if (!walkways.has(key)) walkways.set(key,[]);
-        walkways.get(key).push({bounds,triangle});
-      });
-    }
-  });
-
-  const surfaceNormal=new Vector3(), footprintRay=new Ray(new Vector3(),new Vector3(0,-1,0));
-  world.traverse(surface=>{
-    if (!surface.userData.footing) return;
+    const {footing,plantWalkway,staticEmbankment}=surface.userData;
+    if (!footing && !plantWalkway) return;
     const { geometry, matrixWorld }=surface;
     const vertices=geometry.attributes.position, indices=geometry.index;
-    const spans=surface.userData.footing===true ? [[0,indices?.count??vertices.count]] : surface.userData.footing;
+    const spans=Array.isArray(footing) ? footing : [[0,indices?.count??vertices.count]];
     const vertex=i=>new Vector3().fromBufferAttribute(vertices,indices?.getX(i)??i).applyMatrix4(matrixWorld);
     // Animated decks move vertically. Store their original elevations for later queries.
     const mover=surface.userData.plantWalkway==='deck' ? surface :
@@ -127,10 +107,19 @@ export function buildingCollision(world) {
     const origin=mover?.position.y??0;
     for (const [start,end] of spans) for (let i=start;i<end;i+=3) {
       const triangle=new Triangle(vertex(i),vertex(i+1),vertex(i+2));
-      if (triangle.getNormal(surfaceNormal).y<=.10) continue;
+      const up=triangle.getNormal(surfaceNormal).y>.10;
+      if (!up && !plantWalkway) continue;
+      // Only the middle two strips of a dyke are paving. Arched bridges have
+      // three vertices across their entire deck and no grass shoulders.
+      const walkway=staticEmbankment===undefined || (i%36>=12 && i%36<24);
       const bounds=new Box3().setFromPoints([triangle.a,triangle.b,triangle.c]);
       const tile={surface,mover,origin,triangle,bounds,index:i};
       tiles(bounds,key=>{
+        if (walkway) {
+          if (!walkways.has(key)) walkways.set(key,[]);
+          walkways.get(key).push(tile);
+        }
+        if (!footing || !up) return;
         if (!floors.has(key)) floors.set(key,[]);
         floors.get(key).push(tile);
       });
@@ -207,14 +196,21 @@ export function buildingCollision(world) {
       let height=-Infinity;
       const key=`${Math.floor(x/tileSize)},${Math.floor(z/tileSize)}`;
       for (const {surface,mover,origin,triangle,bounds,index} of floors.get(key)??[]) {
-        if (x<bounds.min.x || x>bounds.max.x || z<bounds.min.z || z>bounds.max.z) continue;
+        // The exported centerline and neighbouring meshes round independently to
+        // Float32. Accept sub-millimetre differences at shared edges only.
+        const eps=meters(.0006);
+        if (x<bounds.min.x-eps || x>bounds.max.x+eps || z<bounds.min.z-eps || z>bounds.max.z+eps) continue;
         if (!surface.visible || mover?.visible===false) continue;
         const {start,count}=surface.geometry.drawRange;
         if (index<start || index>=start+count) continue;
-        footprintRay.origin.set(x,bounds.max.y+1,z);
-        if (footprintRay.intersectTriangle(triangle.a,triangle.b,triangle.c,false,intersection)) {
-          height=Math.max(height,intersection.y+(mover?mover.position.y-origin:0));
-        }
+        const {a,b,c}=triangle;
+        const abx=b.x-a.x,abz=b.z-a.z,acx=c.x-a.x,acz=c.z-a.z;
+        const det=abx*acz-abz*acx;
+        const u=((x-a.x)*acz-(z-a.z)*acx)/det, v=(abx*(z-a.z)-abz*(x-a.x))/det;
+        const margin=eps/Math.sqrt(Math.abs(det));
+        if (u < -margin || v < -margin || u+v>1+margin) continue;
+        const y=a.y+(b.y-a.y)*u+(c.y-a.y)*v;
+        height=Math.max(height,y+(mover?mover.position.y-origin:0));
       }
       return height;
     },
@@ -236,8 +232,9 @@ export function buildingCollision(world) {
     intersectsWalkway(bounds) {
       if (!walkways.size) return false;
       localBox.copy(bounds);
-      localBox.min.y=-1;
-      localBox.max.y=1;
+      // Project the query through the full scene, including high mountain trails.
+      localBox.min.y=-meters(1000);
+      localBox.max.y=meters(1000);
       let hit=false;
       tiles(localBox,key=>{
         if (!hit) hit=(walkways.get(key)??[]).some(entry=>entry.bounds.intersectsBox(localBox) &&
@@ -300,6 +297,19 @@ export function buildingCollision(world) {
   };
 }
 
+// Trees can shade a road, but their stems and all low branches must stay clear.
+export function walkwayClearance(structures) {
+  const box=new Box3();
+  return (bounds,trunk=bounds,crown,matrix)=>{
+    box.copy(crown ? trunk : bounds).expandByScalar(meters(crown ? 1.70 : .60));
+    if (structures.intersectsWalkway(box)) return false;
+    return !crown || crown.every(part=>{
+      box.copy(part).applyMatrix4(matrix);
+      return box.min.y>=trunk.min.y+meters(4.2) || !structures.intersectsWalkway(box.expandByScalar(meters(.12)));
+    });
+  };
+}
+
 export function trunkBounds(x,y,z,height) {
   const width=Math.max(meters(.12),height*.039);
   return new Box3(new Vector3(x-width,y,z-width),new Vector3(x+width,y+height*.65,z+width));
@@ -317,10 +327,10 @@ export function keepSceneryPlants(root,clear,registerTrunk) {
     const crown=plantKind && !plantGround ? inkCanopyBounds(plantKind) : undefined;
     if (!plant.isInstancedMesh) {
       position.setFromMatrixPosition(plant.matrixWorld);
-      const trunk=trunkBounds(position.x,position.y,position.z,plant.scale.y);
+      const trunk=plantGround ? bounds : trunkBounds(position.x,position.y,position.z,plant.getWorldScale(new Vector3()).y);
       bounds.copy(local).applyMatrix4(plant.matrixWorld).expandByScalar(meters(.055));
       if (!clear(bounds,trunk,crown,plant.matrixWorld)) discarded.push(plant);
-      else registerTrunk(trunk,plant);
+      else if (!plantGround) registerTrunk(trunk,plant);
       return;
     }
     let kept=0;

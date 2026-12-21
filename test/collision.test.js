@@ -6,10 +6,58 @@ import { buildingCollision, keepSceneryPlants } from '../src/building-collision.
 import { actorFooting } from '../src/figures.js';
 import { chapters } from '../src/history.js';
 import { shoreLandings } from '../src/modern-sites.js';
-import { batchMasonry, box, removeTree, scenery } from '../src/scenery.js';
+import { batchMasonry, box, modelPalette, removeTree, scenery } from '../src/scenery.js';
 import { LakeScene } from '../src/scene.js';
 import { loadTerrain } from '../src/terrain.js';
 import { meters } from '../src/world.js';
+import { buildFolkCourts } from '../src/folk-courts.js';
+import { suFolkInterviews } from '../src/su-campaign-data.js';
+import { historicBankDistance } from '../src/lake-layout.js';
+
+test('湖畔五户有实体建筑，沈家四面合围，院中人物和房屋远离水面',t=>{
+  const elevation=()=>meters(.75);
+  const root=new Group();
+  t.after(()=>removeTree(root));
+  const buildings=buildFolkCourts(root,modelPalette({id:'causeway'}),elevation,suFolkInterviews);
+  const collision=buildingCollision(root);
+  for(const {id,pos:[x,z]} of suFolkInterviews){
+    assert.ok(buildings.filter(b=>b.userData.household===id).length>=2);
+    assert.ok(collision.isClear(new Vector3(x,meters(2.43),z)),id);
+  }
+  const pavilion=buildings.find(b=>b.userData.structure==='南屏 · 放生亭');
+  const boundsInPavilion=(name,finish)=>{
+    const result=new Box3();
+    buildings.find(b=>b.userData.structure===name).traverse(part=>{
+      if(!part.isMesh || part.material.userData.finish!==finish) return;
+      const vertices=part.geometry.attributes.position;
+      const transform=pavilion.matrixWorld.clone().invert().multiply(part.matrixWorld);
+      for(let i=0;i<vertices.count;i++)
+        result.expandByPoint(new Vector3().fromBufferAttribute(vertices,i).applyMatrix4(transform));
+    });
+    return result;
+  };
+  const hall=boundsInPavilion('南屏 · 临湖佛堂','roof-tile');
+  const roof=boundsInPavilion('南屏 · 放生亭','roof-tile');
+  assert.ok(!hall.isEmpty() && !roof.isEmpty() && roof.min.z-hall.max.z>3,'两座屋檐间留足三米');
+  const seam=boundsInPavilion('南屏 · 亭前石阶','stone-masonry').min.z-boundsInPavilion('南屏 · 放生亭','stone-masonry').max.z;
+  assert.ok(seam>=0 && seam<.01,'石阶与亭基相接，留缝小于一厘米');
+  const home=buildings.find(b=>b.userData.structure==='沈家 · 正屋');
+  const origin=home.localToWorld(new Vector3(0,1.5,0));
+  for(const direction of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]]){
+    const ray=new Raycaster(origin,new Vector3(...direction).transformDirection(home.matrixWorld));
+    const hit=ray.intersectObject(home,true)[0];
+    assert.ok(hit && hit.distance>meters(1) && hit.distance<meters(5),direction);
+  }
+  for(const root of buildings) root.traverse(part=>{
+    if(!part.isMesh) return;
+    const vertices=part.geometry.attributes.position;
+    const point=new Vector3();
+    for(let i=0;i<vertices.count;i++){
+      point.fromBufferAttribute(vertices,i).applyMatrix4(part.matrixWorld);
+      assert.ok(historicBankDistance(point.x,point.z)>0,root.userData.structure);
+    }
+  });
+});
 
 function setGlobal(t,key,value) {
   const original=Object.getOwnPropertyDescriptor(globalThis,key);

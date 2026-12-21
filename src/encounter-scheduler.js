@@ -9,6 +9,7 @@ export const HISTORY_KEY = 'west-lake-encounter-history-v1';
 const WEATHER_KEY = 'west-lake-weather-v1';
 export const DEMO_SEEDS = { rain: 1, bai: 7 };
 const BAI = 'EVT-BAI';
+export const BAI_DWELL_SECONDS = 4;
 const FRIEND = 'EVT-FRIEND';
 const beats = [
   [0, 'steps'], [3, 'entering'], [10, 'sleeves'], [18, 'verse'],
@@ -63,7 +64,7 @@ function pose(actor, now, pos) {
     : ramp(t, 3, 10);
   const position = along(actor.start, actor.end, progress);
   const distance = distanceM(position, pos);
-  const fade = ramp(t, friend ? 0 : 3, friend ? 2 : 4) * (1 - ramp(now, actor.endsAt - 4, actor.endsAt));
+  const fade = (friend ? ramp(t, 0, 2) : ramp(t, -.25, .75)) * (1 - ramp(now, actor.endsAt - 4, actor.endsAt));
   return {
     id: actor.id, position, distance, elapsed: t, endsAt: actor.endsAt,
     opacity: fade * ramp(distance, .55, 1.65),
@@ -86,7 +87,6 @@ export function createEncounterScheduler({
   let actor = null;
   let departed = false;
   let friendAttempted = false;
-  let tracking = {};
   let lastCheck = null;
   let recommendation = null;
   let dirty = false;
@@ -123,21 +123,29 @@ export function createEncounterScheduler({
     return Boolean(rain);
   }
 
-  function shelter(sample, raining) {
-    const roof = raining && spots.find(spot => isUnderQualifiedShelter(spot, sample));
-    if (!roof || sample.moving || sample.present === false) stay = null;
-    else if (roof.id !== stay?.id) stay = { id: roof.id, since: now };
+  function shelter(sample, wet, raining, canMeetBai) {
+    // Count continuous cover while the rain is being confirmed. Nothing fires during drizzle.
+    const cover = wet && spots.find(spot => isUnderQualifiedShelter(spot, sample));
+    if (!cover || sample.moving || sample.present === false || sample.standing === false) stay = null;
+    else if (cover.id !== stay?.id || stay.stage !== sample.worldStage) {
+      stay = { id: cover.id, stage: sample.worldStage, since: now };
+    }
+    if (stay) {
+      const remaining = cover.safeCapacity - (sample.occupied?.[cover.id] ?? cover.occupied ?? 0);
+      if (canMeetBai && cover.region === '孤山' && remaining >= 2) stay.baiSince ??= now;
+      else stay.baiSince = null;
+    }
+    const roof = raining && cover;
     if (!raining || rain.completed || roof) {
       recommendation = null;
       lastCheck = null;
-      tracking = {};
     } else if (!lastCheck || now - lastCheck.now >= 1 || distanceM(lastCheck.pos, sample.pos) >= 5
       || lastCheck.manualId !== sample.manualId || lastCheck.worldStage !== sample.worldStage
-      || sample.occupied || tracking.pending) {
-      recommendation = selectShelterRecommendation(sample, spots, tracking);
+      || sample.occupied || lastCheck.occupied) {
+      recommendation = selectShelterRecommendation(sample, spots);
       lastCheck = sample;
     }
-    const dwell = stay ? now - stay.since : 0;
+    const dwell = roof && stay ? now - stay.since : 0;
     if (roof && !rain.completed && dwell >= 2) {
       rain.completed = true;
       rain.buildingId = roof.id;
@@ -145,7 +153,8 @@ export function createEncounterScheduler({
       notes.record(rainNote(rain.id, roof, [], false, rain.time));
       dirty = true;
     }
-    return { roof, dwell };
+    const bai = raining && stay?.baiSince != null && now - stay.baiSince >= BAI_DWELL_SECONDS;
+    return { roof, dwell, bai };
   }
 
   function observe(sample) {
@@ -190,7 +199,6 @@ export function createEncounterScheduler({
     const sample = { ...weatherAt(now), ...input, now };
     const wet = sample.intensity >= .6;
     const raining = sampleRain(wet);
-    const { roof, dwell } = shelter(sample, raining);
     const willow = willowLocation(sample.campaignState?.willowSpot);
     const range = distanceM(sample.pos, willow);
     const modern = sample.worldStage === 'W4';
@@ -203,19 +211,18 @@ export function createEncounterScheduler({
     // 02. Check era, role, source, location, weather and free standing room.
     const available = modern && sample.identity !== 'song' && sample.reviewed !== false
       && sample.standing !== false && sample.present !== false;
-    const bai = available && raining && roof?.region === '孤山' && dwell >= 12
-      && roof.safeCapacity - (sample.occupied?.[roof.id] ?? 0) >= 2;
     const friend = available && returned && sample.period === 'dawn_mist' && !wet;
 
     // 03. Never retry a resolved rain group, even if nobody was drawn.
     const eligible = id => (demoMode || !history.has(id))
       && !actor && !sample.conflict && !sample.busy?.includes(id);
+    const { roof, dwell, bai } = shelter(sample, wet, raining, available && eligible(BAI));
     let chosen = null;
     // 04. The return is a fixed hidden scene. Only the rain group takes a lottery.
     if (friend && !friendAttempted && eligible(FRIEND)) {
       friendAttempted = true;
       chosen = FRIEND;
-    } else if (bai && !rain.draw && eligible(BAI)) {
+    } else if (bai && !rain.draw) {
       rain.draw = {
         ...draw(seed ?? Math.floor(Math.random() * 4294967296)),
         at: now, buildingId: roof.id,

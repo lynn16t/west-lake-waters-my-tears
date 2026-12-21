@@ -9,7 +9,7 @@ const pad = (id, center, width, depth, height, transition, angle = 0) => ({
 });
 
 // Pure-data grading pads for Gushan Island West & East landmarks (acyclic import for modern-plans.js).
-export const gushanGradingPads = [
+export const gushanWestPads = [
   // Western & South-Western Gushan (慕才亭, 秋瑾墓, 俞曲园纪念馆, 鉴亭, 西泠印社, 楼外楼)
   pad('mucai-pad', [-19.55, -23.46], 10, 10, 1.35, 5, -0.5),
   pad('qiujin-pad', [-18.02, -21.15], 14, 14, 2.2, 5, 0),
@@ -24,12 +24,16 @@ export const gushanGradingPads = [
   pad('huayan-pad', [-15.55, -21.32], 8, 8, 16.5, 5, 0),
   pad('louwailou-west-pad', [-14.32, -19.68], 18, 14, 3.8, 6, 0),
   pad('louwailou-rear-pad', [-13.45, -20.12], 26, 14, 5.2, 6, 0),
+];
+
+export const gushanEastPads = [
   // Central, Eastern & Northern Gushan (光华复旦牌坊, 西湖天下景, 浙博馆区, 西湖美术馆, 白居易纪念馆, 放鹤亭, 林社, 敬一书院, 四照亭)
   pad('zhongshan-arch-pad', [-11.02, -18.88], 18, 14, 1.95, 5, 0.15),
-  pad('tianxiajing-pad', [-11.02, -21.75], 12, 12, 11.4, 6, 0.15),
+  // Keep the stair crest close to the surveyed landing and avoid a 9 m artificial rise.
+  pad('tianxiajing-pad', [-11.02, -21.75], 12, 12, 5.4, 6, 0.15),
   pad('zhebo-west-pad', [-7.82, -19.98], 36, 22, 3.2, 7, 0.24),
   pad('zhebo-main-pad', [-7.22, -21.28], 36, 24, 5.2, 7, 0.24),
-  pad('zhebo-east-pad', [-6.05, -20.68], 28, 20, 3.0, 7, 0.55),
+  pad('zhebo-east-pad', [-6.05, -20.68], 28, 20, 3.0, 7, 0.515),
   pad('xihu-art-pad', [-4.75, -22.65], 42, 26, 3.6, 8, 0.76),
   pad('baijuyi-pad', [-5.25, -24.75], 24, 18, 3.4, 6, 0.72),
   pad('fanghe-pad', [-6.25, -28.08], 20, 16, 1.45, 6, Math.PI),
@@ -37,3 +41,16 @@ export const gushanGradingPads = [
   pad('jingyi-pad', [-8.25, -25.95], 20, 15, 10.5, 6, 0.10),
   pad('gushan-sizhao-pad', [-9.25, -24.45], 12, 12, 20.5, 7, 0),
 ];
+
+export const gushanGradingPads = [...gushanWestPads, ...gushanEastPads];
+
+// Survey Z and fraction of the rise. Adjacent flights share a level landing.
+export const palaceStairs = {
+  x: -11.02, width: 6.2, foot: 2.15,
+  gate: gushanEastPads.find(pad => pad.id === 'zhongshan-arch-pad').height,
+  crest: gushanEastPads.find(pad => pad.id === 'tianxiajing-pad').height,
+  profile: [
+    [-19.44, 0], [-19.86, .24], [-20.00, .24], [-20.42, .52], [-20.56, .52],
+    [-20.96, .80], [-21.10, .80], [-21.42, 1], [-21.66, 1],
+  ],
+};

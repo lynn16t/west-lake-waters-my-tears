@@ -1,3 +1,5 @@
+import { visitMetadata } from './history.js';
+
 const visitKey = 'west-lake-journal-visits-v1';
 const modeKey = 'west-lake-journal-unlocked';
 
@@ -20,11 +22,35 @@ function sitePage(site, story, guests) {
   return `
     ${story?.quote ? `<blockquote>${story.quote}</blockquote><p class="citation">${story.person} · ${story.title}</p>` : ''}
     <h3>景观沿革</h3><p>${site.note}</p>
-    ${story ? `<h3>${story.title}</h3><p>${story.note}</p>` : ''}
+    ${story ? `<h3>${story.person} · ${story.title}</h3><p>${story.note}</p>` : ''}
     ${guests.filter(g => g.source).map(g => `
-      <h3>${g.person} · ${g.title}</h3><p>${g.source.note}</p>
+      <h3>${g.person} · ${g.subtitle}</h3><p>${g.source.note}</p>
       ${links([[g.source.title,g.source.url]])}`).join('')}
     <h3>史料出处</h3>${links([['景观沿革与构成',site.url], ...(story?.url ? [['查看原文',story.url]] : [])])}`;
+}
+
+// A scenic visitor has an individual entry, but arrival is still recorded by site id.
+export function buildJournalVisits({ chapters, modernSites, scenicStories, scenicGuestsBySite }) {
+  const visits = [...chapters];
+  for (const site of modernSites) {
+    const story = scenicStories[site.id];
+    const guests = (scenicGuestsBySite.get(site.id) ?? []).filter(guest => guest.era);
+    for (const guest of guests) {
+      visits.push({ ...guest, place: site.name, source: guest.source ?? story });
+    }
+    // Some places have a poem or a memorial without a resident portraying its author.
+    if (story && !guests.some(guest => guest.id === story.guest || guest.person === story.person)) {
+      visits.push({ ...story, id: 'story-' + site.id, site: site.id, place: site.name, source: story });
+    }
+  }
+  return visits;
+}
+
+function visitorPage({ source, place }) {
+  return `<h3>${source.title}</h3>
+    ${source.quote ? `<blockquote>${source.quote}</blockquote>` : ''}
+    <p>${source.note}</p><h3>寻访地点</h3><p>${place}</p>
+    ${links([[source.title, source.url]])}`;
 }
 
 export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSources, supportStories, getNotes,
@@ -45,14 +71,17 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
   });
 
   // Keep the index independent of the rendered 3D world and share the existing sources.
+  const people = buildJournalVisits({ chapters, modernSites, scenicStories, scenicGuestsBySite });
   const volumes = [
     { title:'湖山', pages:modernSites.map(site => ({
-      id:site.id, title:site.name, site:true, subtitle:scenicStories[site.id]?.title ?? '湖畔地标',
+      id:site.id, title:site.name, site:site.id,
+      ...visitMetadata(scenicStories[site.id]?.subtitle ?? '当代 · ' + site.name.replace(' · ', '、') + ' · 湖畔寻访'),
       read:() => sitePage(site, scenicStories[site.id], scenicGuestsBySite.get(site.id) ?? []),
     })) },
-    { title:'人物', pages:chapters.map(item => ({
-      id:item.id, title:item.person, subtitle:item.era + ' · ' + item.title,
-      place:item.place, read:() => chapterPage(item, portraitNotes[item.id], supportStories[item.id]),
+    { title:'人物', pages:people.map(item => ({
+      id:item.id, title:item.person, site:item.site, place:item.place,
+      ...visitMetadata(item.subtitle, item.sceneBucket),
+      read:() => item.site ? visitorPage(item) : chapterPage(item, portraitNotes[item.id], supportStories[item.id]),
     })) },
     { title:'沿革', pages:fabricNotes.map(item => ({
       title:item.title, subtitle:'地标沿革', read:() => `<p>${item.detail}</p><h3>资料出处</h3>${links(item.sources)}`,
@@ -71,7 +100,8 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
   let volume = 0;
   let page = 0;
   const current = () => volumes[volume].pages[page];
-  const unlocked = p => !p.id || toggle.checked || visits.has(p.id);
+  const visited = p => visits.has(p.site ?? p.id);
+  const unlocked = p => !p.id || toggle.checked || visited(p);
 
   function showNotes() {
     const notes = getNotes();
@@ -139,8 +169,8 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
     selected.scrollIntoView({block:'nearest',inline:'nearest'});
     const leaf = body.querySelector('.folio-text');
     leaf.innerHTML = `
-      <div class="leaf-meta">${item.subtitle}${visits.has(item.id) ? '<b>已访</b>' : ''}</div>
-      <h2>${item.title}</h2>${item.place ? `<p class="citation">${item.place}</p>` : ''}
+      <div class="leaf-meta">${item.subtitle}${visited(item) ? '<b>已访</b>' : ''}</div>
+      <h2>${item.title}</h2>
       ${unlocked(item) ? item.read() : '<p class="locked-page">行至此处，方可展卷。</p>'}`;
     leaf.scrollTop = 0;
     body.querySelector('[data-turn="-1"]').disabled = index === 0;
@@ -156,11 +186,13 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
     body.querySelector('.folio-foot').hidden = volumes[index] === personal;
     if (volumes[index] === personal) return showNotes();
     const { pages } = volumes[index];
-    const seen = pages.filter(p => visits.has(p.id)).length;
+    const seen = pages.filter(visited).length;
     body.querySelector('.folio-status').textContent = pages[0].id
       ? `已访 ${seen} / ${pages.length}　${toggle.checked ? '全卷开放' : '到访解锁'}` : `共 ${pages.length} 篇`;
     body.querySelector('.folio-list').innerHTML = pages.map((p,i) =>
-      `<button type="button" data-leaf="${i}"><span>${p.title}</span><small>${visits.has(p.id) ? '已访' : unlocked(p) ? (p.place ? p.subtitle.split(' · ')[0] : '') : '待访'}</small></button>`
+      `<button type="button" data-leaf="${i}"><span>${p.title}
+        ${p.place ? `<br><small style="white-space:normal">${p.subtitle}</small>` : ''}</span>
+        <small>${visited(p) ? '已访' : unlocked(p) ? '' : '待访'}</small></button>`
     ).join('');
     showPage(initial);
   }
@@ -175,7 +207,9 @@ export function createJournal({ dialog, icon, chapters, fabricNotes, spatialSour
     if ('visit' in data) {
       const item = current();
       dialog.close();
-      go(item.id, Boolean(item.site));
+      go(item.site ?? item.id, Boolean(item.site), {
+        id: item.id, subtitle: item.subtitle, sceneBucket: item.sceneBucket, replayDykeIntro: item.replayDykeIntro,
+      });
     }
   });
   dialog.addEventListener('keydown', event => {

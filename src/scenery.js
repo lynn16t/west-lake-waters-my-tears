@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { variantCount } from './ez-woodland.js';
+import { replaceShell } from './model-assets.js';
 import { SHELTER_SPOTS } from './shelters.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { architectureMaterial, finishArchitectureGeometry } from './architecture-materials.js';
@@ -11,7 +13,7 @@ import { shoreDetails, shoreLandings, tenScenes, baochuSite, lakePavilion, moonT
 import { bridgeCenters, modernPaths } from './modern-survey.js';
 import { modernGardens } from './modern-scenery.js';
 import { roadMaterial, roadTile } from './road-materials.js';
-import { roadAlignment, roadGroundOffset, stoneDeckPaving, terrainClearances } from './roads.js';
+import { addCurbs, roadAlignment, roadGroundOffset, stoneDeckPaving, terrainClearances } from './roads.js';
 import { deckHeight, historicSuBridgeFractions, meters, metersPerUnit, structureMeters, suDeckHeight, widths } from './world.js';
 
 const boxGeometry = new T.BoxGeometry(1, 1, 1);
@@ -131,6 +133,27 @@ export function foundationGrade(root,elevation,x,z,width,depth) {
   return {low:Math.min(...heights),high:Math.max(...heights)};
 }
 
+// Positive local Z points out from the doorway. The lowest tread ends on the
+// paved grade, while every riser extends below its own lowest terrain sample.
+export function entranceSteps(root,material,elevation,{edge,width,top,side=1}) {
+  const tread=.34;
+  const landingAt=run=>{
+    const {low,high}=foundationGrade(root,elevation,0,side*(edge+run),width,.12);
+    return (low+high)*.5 + roadGroundOffset/root.scale.x;
+  };
+  let count=1;
+  while (count<64 && top-landingAt(count*tread)>count*.155) count++;
+  const landing=landingAt(count*tread);
+  for (let i=0;i<count;i++) {
+    const z=side*(edge+(i+.5)*tread);
+    const y=T.MathUtils.lerp(top,landing+.012,(i+1)/count);
+    const step=stoneFooting(root,material,elevation,{z,width,depth:tread+.025,top:y});
+    step.userData.footing=step.userData.plantWalkway=true;
+  }
+  const audit=siteAudit(root);
+  if (audit) (audit.entrances??=[]).push({name:root.userData.structure,root,edge,width,top,side,run:count*tread,landing,count});
+}
+
 export function stoneFooting(root,material,elevation,{x=0,z=0,width,depth=width,top=0,corners=4}) {
   const bottom=Math.min(top-.35,foundationGrade(root,elevation,x,z,width,depth).low-.28);
   const height=top-bottom;
@@ -159,10 +182,12 @@ function worldVertices(parts) {
 
 export function auditBuilding(frame,name,floor,xRadius,zRadius,roof,shell) {
   const audit=siteAudit(frame);
-  if (!audit) return;
-  frame.updateWorldMatrix(true,true);
   const base=[[-1,-1],[1,-1],[1,1],[-1,1],[0,0]].map(([x,z])=>
     frame.localToWorld(new T.Vector3(x*xRadius,floor,z*zRadius)).toArray());
+  const xs=base.map(p=>p[0]), zs=base.map(p=>p[2]);
+  frame.userData.roadExclusion={minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)};
+  if (!audit) return;
+  frame.updateWorldMatrix(true,true);
   audit.buildings.push({name,base,roof:worldVertices(roof),shell:worldVertices(shell)});
 }
 
@@ -181,6 +206,7 @@ export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=t
   root.scale.setScalar(meters(1));
   root.userData.structure=name;
   parent.add(root);
+  root.userData.walkLine=points.map(([x,,z])=>[x,z]);
   const local=points.map(([x,y,z])=>new T.Vector3((x-ox)*metersPerUnit,y*metersPerUnit,(z-oz)*metersPerUnit));
   const segmentNormals=local.slice(1).map((p,i)=>{
     const d=p.clone().sub(local[i]);
@@ -226,7 +252,8 @@ export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=t
   const faces=geometry.toNonIndexed();
   geometry.dispose();
   faces.computeVertexNormals();
-  mesh(root,faces,palette.stoneLight).userData.footing=true;
+  const deck=mesh(root,faces,palette.stoneLight);
+  deck.userData.footing=deck.userData.plantWalkway=true;
   const footing=(x,z,yaw,width,depth,top,material=palette.stone)=>{
     const frame=new T.Group();
     frame.position.set(ox+meters(x),0,oz+meters(z));
@@ -282,14 +309,14 @@ export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=t
       footing(bank.x,bank.z,yaw,1.04,stairWidth+.20,start.y-.17);
       const cap=box(root,palette.stoneLight,bank.x,start.y-.10,bank.z,1.04,.15,stairWidth+.30);
       cap.rotation.y=yaw;
-      cap.userData.footing=true;
+      cap.userData.footing=cap.userData.plantWalkway=true;
     }
     for (let i=0;i<count;i++) {
       const t=(i+.5)/count;
       const step=start.clone().lerp(finish,t);
       const top=T.MathUtils.lerp(start.y,finish.y,i/(count-1));
       const stone=footing(step.x,step.z,yaw,run/count,stairWidth,top,palette.stoneLight);
-      stone.userData.footing=true;
+      stone.userData.footing=stone.userData.plantWalkway=true;
     }
   }
   for (const [end,i] of [[0,0],[1,local.length-1]]) {
@@ -339,9 +366,9 @@ export function batchMasonry(root) {
   root.updateWorldMatrix(true,true);
   const local = root.matrixWorld.clone().invert();
   root.traverse(part => {
-    if (!part.isMesh) return;
+    if (!part.isMesh || part.userData.modelProxy) return;
     if (!groups.has(part.material)) groups.set(part.material,new Map());
-    const flags=[part.castShadow,part.receiveShadow,Boolean(part.userData.gazePass),Boolean(part.userData.closeDetail)].join('/');
+    const flags=[part.castShadow,part.receiveShadow,Boolean(part.userData.gazePass),Boolean(part.userData.closeDetail),Boolean(part.userData.plantWalkway)].join('/');
     const batches=groups.get(part.material);
     if (!batches.has(flags)) batches.set(flags,[]);
     batches.get(flags).push(part);
@@ -392,6 +419,7 @@ export function batchMasonry(root) {
     batch.receiveShadow=first.receiveShadow;
     batch.userData.gazePass=first.userData.gazePass;
     batch.userData.closeDetail=first.userData.closeDetail;
+    if (first.userData.plantWalkway) batch.userData.plantWalkway=true;
     if (footingSpans.length) batch.userData.footing=footingSpans;
   }
 }
@@ -464,7 +492,7 @@ function terraceSlabs(root) {
   }
 }
 
-function modelPalette(chapter) {
+export function modelPalette(chapter) {
   const frost = chapter.id === 'snow';
   return {
     earth: pigment(frost ? 0xb0b2a2 : 0x9cac6b, { vertexColors: true }),
@@ -556,6 +584,7 @@ export function embankment(parent, path, lo, hi, width, baseY, materials, joins 
   const material=batch.get(surface);
   const ground=mesh(parent, geometry, material);
   ground.receiveShadow=true;
+  ground.userData.walkLine=sections.map(({x,z})=>[x,z]);
   ground.userData.plantWalkway='deck';
   ground.userData.footing=true;
   ground.userData.gazePass=true;
@@ -589,6 +618,7 @@ export function archedBridge(parent, path, t, width, length, palette, modern, pr
   const center = path.getPointAt(t);
   const tangent = path.getTangentAt(t);
   root.position.copy(center);
+  root.userData.walkLine=[-.5,.5].map(k=>[center.x+k*length*tangent.x,center.z+k*length*tangent.z]);
   root.rotation.y = -Math.atan2(tangent.z, tangent.x);
   parent.add(root);
   const span = profile.span ? meters(profile.span / 2) : length * .335;
@@ -623,6 +653,7 @@ export function archedBridge(parent, path, t, width, length, palette, modern, pr
     const bottom=Math.min(floor-meters(.20),...levels)-meters(.24);
     box(root,palette.stone,x,(bottom+floor)/2+meters(.025),0,footingWidth,floor-bottom+meters(.06),depth);
   }
+  const foundations=root.children.slice(1);
   for (let side of [-1, 1]) {
     for (let i = 0; i < 11; i++) {
       const x = ((i / 10) - .5) * length;
@@ -645,6 +676,11 @@ export function archedBridge(parent, path, t, width, length, palette, modern, pr
         brick.rotation.z = a - Math.PI / 2;
       }
     }
+  }
+  if (profile.model) {
+    root.remove(...foundations);
+    replaceShell(root,0,profile.model,[0,floor,0],Array(3).fill(meters(1)));
+    root.add(...foundations);
   }
   batchMasonry(root);
   // Unified curved flagstone walking deck matching adjoining causeways & roads seamlessly.
@@ -723,6 +759,7 @@ function causeway(parent, path, width, palette, options) {
       state.tail.push({ object:bridge, start:markers[i+1], kind:'bridge' });
     }
   }
+  for (const {object} of state.tail) object.userData.causeway=options.id;
   for (let i = 0; i < options.trees; i++) {
     const t = (i + .55) / options.trees;
     if (bridgeLocations.some(at => Math.abs(at - t) < .043)) continue;
@@ -938,9 +975,12 @@ export function shorePavilion(parent,palette,{x=0,z=0,width,depth,eaves,rise,cor
     eaveJoinery(frame,palette,width,depth,eaves);
   } else {
     const radius = width*.43;
-    if (elevation) stoneFooting(parent,palette.stone,elevation,{x,z,width:2*(radius+.32),top:.07,corners});
+    if (elevation) {
+      const footing=stoneFooting(parent,palette.stone,elevation,{x,z,width:2*(radius+.32),top:.07,corners});
+      if (stele && passage) footing.rotation.y=0;
+    }
     const deck=mesh(frame,new T.CylinderGeometry(radius+.39,radius+.44,.17,corners),palette.stoneLight,0,.135,0);
-    deck.rotation.y=Math.PI/corners;
+    deck.rotation.y=stele && passage ? 0 : Math.PI/corners;
     deck.userData.footing=true;
     const column=Math.max(.107,width*.024);
     for (let i=0;i<corners;i++) {
@@ -1014,22 +1054,27 @@ export function shorePavilion(parent,palette,{x=0,z=0,width,depth,eaves,rise,cor
     mesh(frame,new T.SphereGeometry(finial,9,6).scale(.81,1.02,.81),palette.ridge,0,top+finial*.98,0);
     mesh(frame,new T.ConeGeometry(finial*.44,finial*.90,8),palette.ridge,0,top+finial*2.14,0);
   }
-  if (stele) {
-    box(frame,palette.stoneLight,0,1.37,0,.85,2.1,.25);
-    box(frame,palette.stone,0,.23,0,1.32,.16,.72);
-    box(frame,palette.stoneLight,0,.34,0,1.18,.09,.63);
-    box(frame,palette.stone,0,.43,0,.98,.13,.46);
-    box(frame,palette.stoneLight,0,.53,0,1.15,.10,.55);
-    box(frame,palette.stoneLight,0,2.44,0,.98,.27,.33);
-    mesh(frame,new T.SphereGeometry(.39,8,5).scale(1,.33,.45),palette.stoneLight,0,2.58,0);
+  const inscription=stele && passage ? new T.Group() : frame;
+  if (inscription!==frame) {
+    inscription.rotation.y=-Math.PI/corners;
+    frame.add(inscription);
   }
-  if (siteAudit(parent)) {
+  if (stele) {
+    box(inscription,palette.stoneLight,0,1.37,0,.85,2.1,.25);
+    box(inscription,palette.stone,0,.23,0,1.32,.16,.72);
+    box(inscription,palette.stoneLight,0,.34,0,1.18,.09,.63);
+    box(inscription,palette.stone,0,.43,0,.98,.13,.46);
+    box(inscription,palette.stoneLight,0,.53,0,1.15,.10,.55);
+    box(inscription,palette.stoneLight,0,2.44,0,.98,.27,.33);
+    mesh(inscription,new T.SphereGeometry(.39,8,5).scale(1,.33,.45),palette.stoneLight,0,2.58,0);
+  }
+  {
     const xRadius=corners===4 ? width/2+.38 : width*.43;
     const zRadius=corners===4 ? depth/2+.38 : width*.43;
     auditBuilding(frame,stele && label ? `${label}碑亭` : label??parent.userData.structure,.22,xRadius,zRadius,
       frame.children.slice(firstRoof),frame.children.slice(0,firstRoof));
   }
-  if (label) shorePlaque(frame,label,stele?2.02:eaves-.39,stele?.132:depth*.45+.035,stele?.76:Math.min(3.85,width*.63));
+  if (label) shorePlaque(inscription,label,stele?2.02:eaves-.39,stele?.132:depth*.45+.035,stele?.76:Math.min(3.85,width*.63));
 }
 
 function terracePost(root,palette,x,z) {
@@ -1326,6 +1371,10 @@ function tower(parent, x, y, z, palette, style, elevation) {
     // The octagonal plinth meets the ground and the tower body has a separate envelope.
     auditBuilding(root,root.userData.structure,0,apron*.36,apron*.36,root.children.slice(tierParts),[]);
   }
+  if (modern || style==='bao-current') {
+    replaceShell(root,1,modern?'pagoda_leifeng':'pagoda_baochu');
+
+  }
   batchMasonry(root);
   return root;
 }
@@ -1339,16 +1388,24 @@ export function batchTrees(root, trees) {
   for (const plant of trees.children) {
     const {plantKind} = plant.userData;
     const {x,z} = plant.position;
-    // Merge shore, causeway, Gushan, and Xiaoyingzhou trees into 200m x 200m blocks (5 world units)
-    // balancing lean draw calls with frustum culling and 30m dynamic shadow cutoff!
-    // Regional 960m quadrant batching keeps all 8 shoreline species under ~200 draw calls total!
-    const key = `${plantKind}/${Math.floor(x/24)}/${Math.floor(z/24)}`;
+    // Local batches keep the full-resolution branch network near the viewer.
+    const key = [plantKind,Math.floor(x/3),Math.floor(z/3)].join('/');
     if (!patches.has(key)) patches.set(key,[]);
     patches.get(key).push(plant);
   }
-  for (const plants of patches.values()) {
-    const {plantKind} = plants[0].userData;
+  // Merge neighbouring patches only when their original GLB variant matches.
+  const groups=new Map();
+  for (const patch of patches.values()) {
+    const {plantKind}=patch[0].userData;
+    const {x,z}=patch[0].position;
+    const variant=1+Math.abs(Math.floor(371*Math.fround(x)+913*Math.fround(z)))%variantCount(plantKind);
+    const key=[plantKind,variant,Math.floor(x/12),Math.floor(z/12)].join('/');
+    if (!groups.has(key)) groups.set(key,{plantKind,variant,plants:[]});
+    groups.get(key).plants.push(...patch);
+  }
+  for (const {plantKind,variant,plants} of groups.values()) {
     const batch = createInkTree(plantKind,plants.length);
+    batch.userData.variant=variant;
     for (const [i,plant] of plants.entries()) {
       plant.updateMatrix();
       batch.setMatrixAt(i,plant.matrix);
@@ -1476,9 +1533,9 @@ export function scenery(chapter, elevation, audit) {
     const width=stone?widths.baiModern:widths.bai;
     const bai=roadAlignment(modern?modernPaths.bai:geography.bai,width);
     const baiBridges = modern ? [bridgeAt(bai, [3.861, -31.137]), bridgeAt(bai, bridgeCenters[6])] : stone ? [.96] : [];
-    const baiProfiles = modern ? [structureMeters.jindai, structureMeters.duan] : undefined;
+    const baiProfiles = modern ? [structureMeters.jindai, {...structureMeters.duan,model:'bridge_duan'}] : undefined;
     causeway(root,bai,width,palette,{
-      bridges:baiBridges, length:meters(structureMeters.duan.length), profile:structureMeters.duan, profiles:baiProfiles,
+      id:'bai',bridges:baiBridges, length:meters(structureMeters.duan.length), profile:structureMeters.duan, profiles:baiProfiles,
       trees:stone?95:40,seed:54,modern:stone,clearing:chapter.position,elevation,
       surface:modern?'flagstone':'dirt',
     });
@@ -1498,9 +1555,9 @@ export function scenery(chapter, elevation, audit) {
       return { t: gap.mid, profile: { length, width: baseProf.width, span, deck: suDeckHeight } };
     }) : null;
     su = causeway(root,path,widths.su,palette,{
-      bridges:modern?suSlots.map(s=>s.t):historicSuBridgeFractions,
+      id:'su',bridges:modern?suSlots.map(s=>s.t):historicSuBridgeFractions,
       length:meters(17), trees:growing?0:145,
-      profiles:modern?suSlots.map(s=>s.profile):structureMeters.suBridges.map(profile=>({...profile,deck:suDeckHeight})), deck:suDeckHeight,
+      profiles:modern?suSlots.map((s,i)=>({...s.profile,model:'bridge_su'+(i+1)})):structureMeters.suBridges.map(profile=>({...profile,deck:suDeckHeight})), deck:suDeckHeight,
       inks:growing?[0x433f31,0x605a47]:null,
       growing,seed:93,modern:chapter.id==='today',clearing:chapter.position,elevation,
       surface:modern?'flagstone':'dirt',
@@ -1519,7 +1576,7 @@ export function scenery(chapter, elevation, audit) {
     const modern = state.yang === 'restored';
     const path=roadAlignment(state.modern ? modernPaths.yang : modern ? geography.yangModern : geography.yang,widths.yang);
     yang = causeway(root,path,widths.yang,palette,{
-      bridges: state.yang === 'building' ? [] : [.16, .29, .44, .59, .72, .86],
+      id:'yang',bridges: state.yang === 'building' ? [] : [.16, .29, .44, .59, .72, .86],
       length: meters(21), trees: modern ? 40 : 13, seed: 33, modern, growing:state.yang==='building',clearing: chapter.position,elevation,
       surface:state.modern?'gravel':'dirt',
     });
@@ -1587,6 +1644,7 @@ export function scenery(chapter, elevation, audit) {
     batchMasonry(inlet);
   }
   batchEmbankments(root);
+  for (const part of root.children) if (part.userData.staticEmbankment && part.material.name==='road-flagstone') addCurbs(part);
   const treeBatches=[];
   const specimenTrees=[];
   const closeDetails=[];
@@ -1606,7 +1664,7 @@ export function scenery(chapter, elevation, audit) {
   const proj = new T.Matrix4();
   const frustum = new T.Frustum();
   return {
-    root,state,sites,
+    root,state,sites,palette,roadNetwork:landscape?.roadNetwork,
     animate(time,camera,reduced) { landscape?.update(time,camera,reduced); },
     updateVegetation(position,camera) {
       const moved = lastView.distanceToSquared(position)>=meters(6.5)**2;

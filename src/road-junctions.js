@@ -66,7 +66,7 @@ function subtract(polygon,triangle) {
   return partition(polygon,triangle).outside;
 }
 
-function blendProfile(vertex,triangle,sameKind,snapHeight=true) {
+export function blendProfile(vertex,triangle,sameKind,snapHeight=true) {
   const w=barycentric(vertex,triangle);
   if (!w || w.some(weight=>weight<-1e-3 || weight>1+1e-3)) return vertex;
   const c0=Math.max(0,Math.min(1,w[0])), c1=Math.max(0,Math.min(1,w[1])), c2=Math.max(0,Math.min(1,w[2]));
@@ -75,7 +75,7 @@ function blendProfile(vertex,triangle,sameKind,snapHeight=true) {
   const copy=vertex.slice();
   if (snapHeight) {
     const targetY=a*triangle[0][1]+b*triangle[1][1]+c*triangle[2][1];
-    if (Math.abs(copy[1]-targetY)<meters(.18)) copy[1]=targetY;
+    if (Math.abs(copy[1]-targetY)<meters(.30)) copy[1]=targetY;
   }
   if (sameKind) {
     const latOther=Math.abs(a*triangle[0][8]+b*triangle[1][8]+c*triangle[2][8]);

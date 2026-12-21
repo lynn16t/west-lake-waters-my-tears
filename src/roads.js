@@ -50,7 +50,7 @@ function weldRoutes(routes) {
         }
         if (matches.length !== 1) break;
         const [{j,other,first}] = matches;
-        if (route.kind !== other.kind || route.width !== other.width || route.grade !== other.grade) break;
+        if (route.layer !== other.layer || route.kind !== other.kind || route.width !== other.width || route.grade !== other.grade) break;
         const points = first === atStart ? other.points.slice().reverse() : other.points;
         if (atStart) route.points.unshift(...points.slice(0,-1));
         else route.points.push(...points.slice(1));
@@ -164,7 +164,7 @@ export function terrainClearances(positions,indices,elevation,{bankDistance,deck
 }
 
 function snapRoutes(routes) {
-  const centerlines = routes.map(route => roadSections(route.points,route.width,route.closed));
+  const centerlines = routes.map(route => route.connect===false ? [] : roadSections(route.points,route.width,route.closed));
   for (const [i,route] of routes.entries()) {
     if (route.closed || route.connect === false) continue;
     for (const start of [true,false]) {
@@ -198,15 +198,14 @@ function snapRoutes(routes) {
 }
 
 function pave(route, elevation, bankDistance, stonework) {
-  const {points,kind,width,closed,grade=elevation,levelAcross=false} = route;
-  const rows=roadSections(points,width,closed);
+  const {rows,kind,width,closed,grade=elevation,levelAcross=false} = route;
   if (rows.length<2) return;
   const columns=width>meters(6) ? 5 : 3;
   const positions=[], colors=[], uv=[], profile=[], indices=[];
   const length=rows.at(-1).along;
   const tile=roadTile(kind);
   const repeat=closed ? Math.max(1,Math.round(length/tile))/length : 1/tile;
-  const gradeLimit=.13;
+  const gradeLimit=route.layer==='arterials' ? .04 : .13;
   for (const [i,section] of rows.entries()) {
     const {x,z,tx,tz,halfWidth,along}=section;
     let wet=false;
@@ -339,10 +338,72 @@ export function stoneDeckPaving(sections, originX, originZ) {
   return geometry;
 }
 
-export function buildRoads(parent, entries, elevation, bankDistance, pavedDecks = []) {
-  const routes=entries.map(route=>({...route,points:clean(route.points)})).filter(route=>route.points.length>1);
+export function addCurbs(road) {
+  const {index,attributes:{position,roadProfile}}=road.geometry;
+  const vertices=[],coords=[],indices=[];
+  const first=new T.Vector3(),last=new T.Vector3(),tangent=new T.Vector3();
+  const profile=[[-.072,-.095],[-.072,.042],[-.056,.058],[.056,.058],[.072,.042],[.072,-.095]];
+  for (let offset=0;offset<index.count;offset+=3) {
+    if (road.userData.staticEmbankment && (offset%36<12 || offset%36>=24)) continue;
+    for (let side=0;side<3;side++) {
+      const start=index.getX(offset+side),end=index.getX(offset+(side+1)%3);
+      if (roadProfile.getX(start)*roadProfile.getX(end)<.999 ||
+          Math.abs(Math.abs(roadProfile.getX(start))-1)>.001 || Math.abs(Math.abs(roadProfile.getX(end))-1)>.001 ||
+          [start,end].some(point=>Math.abs(roadProfile.getY(point)-1)>.01 || roadProfile.getZ(point)>.45)) continue;
+      first.fromBufferAttribute(position,start);
+      last.fromBufferAttribute(position,end);
+      tangent.subVectors(last,first).setY(0);
+      const length=tangent.length()/meters(1);
+      if (length<.08) continue;
+      tangent.normalize();
+      const sections=Math.ceil(length/1.2);
+      for (let section=0;section<sections;section++) {
+        const base=vertices.length/3;
+        for (const along of [section/sections+.004/length,(section+1)/sections-.004/length]) {
+          const center=first.clone().lerp(last,along);
+          for (const [width,height] of profile) {
+            vertices.push(center.x-tangent.z*meters(width),center.y+meters(height),center.z+tangent.x*meters(width));
+            coords.push(along*length/1.7,(width+height)*2);
+          }
+        }
+        for (let row=base;row<base+5;row++) indices.push(row,row+1,row+6,row+1,row+7,row+6);
+        for (let row=1;row<5;row++) indices.push(base,base+row,base+row+1,base+6,base+row+7,base+row+6);
+      }
+    }
+  }
+  if (!indices.length) return;
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const {map,normalMap,roughnessMap,aoMap,aoMapIntensity,normalScale}=road.material;
+  const trim=new T.Mesh(geometry,new T.MeshStandardMaterial({
+    map,normalMap,roughnessMap,aoMap,aoMapIntensity,normalScale,color:0xc9d6d5,roughness:.89,side:T.DoubleSide,
+  }));
+  trim.name='青石道牙';
+  trim.userData.gazePass=true;
+  trim.raycast=()=>{};
+  trim.receiveShadow=true;
+  road.add(trim);
+}
+
+export function prepareRoadRoutes(entries) {
+  // Keep reference lines out of junction snapping, paving and walkway collision.
+  const routes=entries.filter(route=>route.layer!=='trails')
+    .map(route=>({...route,points:clean(route.points)})).filter(route=>route.points.length>1);
   weldRoutes(routes);
   snapRoutes(routes);
+  const prepared=[];
+  for (const route of routes) {
+    const rows=roadSections(route.points,route.width,route.closed);
+    if (rows.length>1) prepared.push({...route,rows});
+  }
+  return prepared;
+}
+
+export function buildRoads(parent, entries, elevation, bankDistance, pavedDecks = []) {
+  const routes=prepareRoadRoutes(entries);
   const priority=['gravel','flagstone','dirt'];
   const stonework=[];
   const embankments=parent.children.filter(child=>child.userData.staticEmbankment);
@@ -353,16 +414,18 @@ export function buildRoads(parent, entries, elevation, bankDistance, pavedDecks 
   routes.sort((a,b)=>priority.indexOf(a.kind)-priority.indexOf(b.kind) || b.width-a.width);
   for (const route of routes) {
     const geometry=pave(route,elevation,bankDistance,stonework);
-    if (geometry) surfaces.push({geometry,kind:route.kind});
+    if (geometry) surfaces.push({geometry,kind:route.kind,route});
   }
   resolveRoadSurfaces(surfaces);
   const batches=new Map();
-  for (const {kind,geometry,mask} of surfaces) {
+  const paved=[];
+  for (const {kind,geometry,mask,route} of surfaces) {
     if (mask) continue;
     if (!geometry.index.count) {
       geometry.dispose();
       continue;
     }
+    if (route) paved.push(route);
     if (!batches.has(kind)) batches.set(kind,[]);
     batches.get(kind).push(geometry);
   }
@@ -377,6 +440,7 @@ export function buildRoads(parent, entries, elevation, bankDistance, pavedDecks 
     road.userData.gazePass=true;
     road.userData.plantWalkway=true;
     road.userData.footing=true;
+    if (kind==='flagstone') addCurbs(road);
     parent.add(road);
   }
   if (stonework.length) {
@@ -388,4 +452,5 @@ export function buildRoads(parent, entries, elevation, bankDistance, pavedDecks 
     stone.userData.gazePass=true;
     parent.add(stone);
   }
+  return paved;
 }

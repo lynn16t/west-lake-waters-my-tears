@@ -1,0 +1,24 @@
+# 西湖扫描材质来源
+
+[Powered by Poly Haven](https://polyhaven.com/) · [CC0 1.0](https://polyhaven.com/license) · [构建期 API](https://polyhaven.com/our-api)
+
+运行 `python scripts/fetch_cc0_assets.py` 需要 requests、Pillow 和已安装的 three。脚本按 API 的 MD5 校验原图，调整漫反射饱和度，输出 1024 × 1024 WebP。法线使用 OpenGL 方向。
+
+|本地前缀|Poly Haven ID|许可|原始文件|
+|---|---|---|---|
+|flagstone|[slate_floor_02](https://polyhaven.com/a/slate_floor_02)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor_02/slate_floor_02_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor_02/slate_floor_02_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor_02/slate_floor_02_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor_02/slate_floor_02_ao_1k.jpg)|
+|gravel|[bicolour_gravel](https://polyhaven.com/a/bicolour_gravel)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bicolour_gravel/bicolour_gravel_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bicolour_gravel/bicolour_gravel_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bicolour_gravel/bicolour_gravel_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bicolour_gravel/bicolour_gravel_ao_1k.jpg)|
+|dirt|[forest_ground_05](https://polyhaven.com/a/forest_ground_05)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_ground_05/forest_ground_05_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_ground_05/forest_ground_05_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_ground_05/forest_ground_05_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_ground_05/forest_ground_05_ao_1k.jpg)|
+|grass|[leafy_grass](https://polyhaven.com/a/leafy_grass)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_ao_1k.jpg)|
+|shore|[coast_land_rocks_01](https://polyhaven.com/a/coast_land_rocks_01)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_land_rocks_01/coast_land_rocks_01_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_land_rocks_01/coast_land_rocks_01_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_land_rocks_01/coast_land_rocks_01_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_land_rocks_01/coast_land_rocks_01_ao_1k.jpg)|
+|rock|[mossy_rock](https://polyhaven.com/a/mossy_rock)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/mossy_rock/mossy_rock_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/mossy_rock/mossy_rock_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/mossy_rock/mossy_rock_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/mossy_rock/mossy_rock_ao_1k.jpg)|
+|tree-bark|[japanese_camphor_bark](https://polyhaven.com/a/japanese_camphor_bark)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/japanese_camphor_bark/japanese_camphor_bark_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/japanese_camphor_bark/japanese_camphor_bark_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/japanese_camphor_bark/japanese_camphor_bark_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/japanese_camphor_bark/japanese_camphor_bark_ao_1k.jpg)|
+|plaster|[clay_plaster](https://polyhaven.com/a/clay_plaster)|CC0|[diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_plaster/clay_plaster_diff_1k.jpg) · [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_plaster/clay_plaster_nor_gl_1k.jpg) · [roughness](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_plaster/clay_plaster_rough_1k.jpg) · [ao](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_plaster/clay_plaster_ao_1k.jpg)|
+
+## 本地派生资源与重建
+
+草地、林地、山岩、湿岸各有两张合并贴图。`diffuse-ao` 的 RGB 为 sRGB 漫反射，Alpha 为 AO。`normal-roughness` 的 RGB 为线性 OpenGL 法线，Alpha 为粗糙度。道路的四张单通道用途贴图共用同一套世界坐标 UV。
+
+三张 1024 × 512 HDRI 由 Blender 5.3.1 Cycles 在本地生成。用 `blender --background --python scripts/blender/render_westlake_hdri.py` 重建 `public/assets/hdri/` 中的 `day.hdr`、`gold.hdr` 和 `mist.hdr`。Nishita 多重散射天空关闭日盘，场景方向光提供太阳直射。
+
+离线解码器来自 three 0.187.0 随附的 [Google Draco](https://github.com/google/draco) glTF 版。代码许可为 Apache-2.0，见 `public/draco/LICENSE`。
