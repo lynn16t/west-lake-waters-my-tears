@@ -64,7 +64,7 @@ export function lakesideLawn(source=loadModel('grass/meadow')) {
   const projection=new T.Matrix4(),previousProjection=new T.Matrix4(),rotation=new T.Quaternion();
   const frustum=new T.Frustum(),sphere=new T.Sphere();
   const tiles=new Map();
-  let heightAt,shore,clear,season,pending=true,lastHeight;
+  let heightAt,shore,clear,shadeField,season,pending=true,lastHeight;
 
   function plant(a,b,x,z) {
     const y=heightAt(x,z);
@@ -96,14 +96,15 @@ export function lakesideLawn(source=loadModel('grass/meadow')) {
     envelope.copy(batch.geometry.boundingBox).applyMatrix4(pose.matrix).expandByScalar(meters(.018));
     const radius=Math.hypot(Math.max(x-envelope.min.x,envelope.max.x-x),Math.max(z-envelope.min.z,envelope.max.z-z));
     if (bank<radius || !clear(envelope,envelope)) return null;
-    const light=.78+.32*variation+.15*field;
+    const light=(.78+.32*variation+.15*field)*(1-.72*(shadeField?.at(x,z)??0));
     const color=new T.Color(light*(.85+high*.18-damp*.12),light*(.97+damp*.09),light*(.79+.2*tuft+damp*.09));
     return {batch,matrix:pose.matrix.clone(),color,bounds:envelope.getBoundingSphere(new T.Sphere())};
   }
 
   return {
     mesh,ready,
-    setGround(sample,bankDistance,clearance,theme) {
+    setGround(sample,bankDistance,clearance,theme,shade) {
+      shadeField=shade;
       heightAt=sample;
       shore=bankDistance;
       clear=clearance;

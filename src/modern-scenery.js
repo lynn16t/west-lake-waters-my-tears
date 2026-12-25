@@ -8,12 +8,12 @@ import { buildGushanEast } from './gushan-east.js';
 import { buildGushanWest } from './gushan-west.js';
 import { inkGeometry, inkMaterial } from './ink-flora.js';
 import { modernBankDistance } from './lake-layout.js';
-import { modernSites, poolsStele, poolTowers, shoreLandings, towerSite, westLakePoint } from './modern-sites.js';
-import { fishPlan, fishRing, gushanSouthWalk, guozhuangBridge, guozhuangJetty, islandBuildings, jingciPool, jingciStele, jingciSteps,
+import { modernSites, poolsStele, poolTowers, shoreLandings, westLakePoint } from './modern-sites.js';
+import { offsetPoint, islandDyke, guoLevel, fishPlan, fishRing, gushanSouthWalk, guozhuangBridge, guozhuangJetty, islandBuildings, jingciPool, jingciStele, jingciSteps,
   jingciVisit, modernCompounds, qianwangArchway, quyuanWaterfront, wenlanSteps, xilingBridgePlan, yueSpiritWay,
   yueTombs } from './modern-plans.js';
 import { modernPaths, xiaoyingShore } from './modern-survey.js';
-import { archedBridge, auditBuilding, auditWall, ball, batchMasonry, batchTrees, box, embankment, entranceSteps, foundationGrade, mesh, pigment,
+import { archedBridge, auditBuilding, auditWall, ball, batchMasonry, batchTrees, box, entranceSteps, foundationGrade, mesh, pigment,
   randomizer, shorePavilion, shorePlaque, stoneFooting, stoneWalk, tree } from './scenery.js';
 import { meters, metersPerUnit } from './world.js';
 import { surveyRoads, projectRoadNetwork } from './road-network.js';
@@ -31,7 +31,7 @@ function situated(parent,[x,z],elevation,rotation=0,minimum=.75) {
   return root;
 }
 
-function courtyardHall(parent,footprint,elevation,palette,{temple=false,label,double=false,deck,gate=false,batch=true,style}={}) {
+function courtyardHall(parent,footprint,elevation,palette,{temple=false,label,double=false,deck,gate=false,batch=true,style,doors}={}) {
   const [x,z,width,depth,angle]=footprint;
   const root=situated(parent,[x,z],elevation,angle,deck===undefined?.75:0);
   root.userData.structure=label??'园林院落';
@@ -57,7 +57,7 @@ function courtyardHall(parent,footprint,elevation,palette,{temple=false,label,do
     rise:gate ? 1.58 : gallery ? 1.18 : pavilion ? 1.65 : 2.01+width*.058,
     corners,bays,double:double || ['bronze','bell','drum','double-open'].includes(style),
     ridge:pavilion ? 0 : width*.38,
-    label,hall:!gate&&!open,passage:gate||gallery||style==='bronze'||doubleOpen,stele:style==='stele',temple});
+    label,doors,hall:!gate&&!open,passage:gate||gallery||style==='bronze'||doubleOpen||!!doors,stele:style==='stele',temple});
   if (style==='bronze') {
     for (const [y,lip] of [[-.095,1.30],[.02,1.10],[.115,1.22]]) {
       box(root,palette.stoneLight,0,y,0,width+lip,.13,depth+lip).userData.footing=true;
@@ -377,13 +377,13 @@ function qianwangForecourt(parent,{point,angle},elevation,palette,roads) {
 
 function guozhuangGarden(compound,worldRoot,plan,elevation,palette,roads,pavedDecks) {
   const {point,angle,pools}=plan;
-  for (const spec of pools) gardenPool(compound,plan,spec,1.65,elevation,palette);
+  for (const spec of pools) gardenPool(compound,plan,spec,guoLevel,elevation,palette);
   moonGateWall(compound,plan,[-4.4,16.5],0,9.2,2.25,elevation,palette,'郭庄 · 宅园月洞门');
-  taihuPeak(compound,palette,point(-9.6,-25.8),1.60,401,{height:2.45,width:1.15,depth:1.10,plinth:true});
-  taihuPeak(compound,palette,point(2.8,-26.2),1.60,402,{height:1.95,width:.98,depth:.96,plinth:true});
-  taihuPeak(compound,palette,point(-9.2,11.2),1.60,403,{height:1.85,width:.95,depth:.92,plinth:true});
+  taihuPeak(compound,palette,point(-9.6,-25.8),guoLevel-.05,401,{height:2.45,width:1.15,depth:1.10,plinth:true});
+  taihuPeak(compound,palette,point(2.8,-26.2),guoLevel-.05,402,{height:1.95,width:.98,depth:.96,plinth:true});
+  taihuPeak(compound,palette,point(-9.2,11.2),guoLevel-.05,403,{height:1.85,width:.95,depth:.92,plinth:true});
   // East lakeside stone quay framing West Lake without obstructing the borrowed Su Causeway view.
-  const quay=situated(compound,point(19.6,0),()=>meters(1.65),angle,0);
+  const quay=situated(compound,point(19.6,0),()=>meters(guoLevel),angle,0);
   box(quay,palette.stone,0,-1.15,0,1.45,2.45,76.8);
   const cap=box(quay,palette.stoneLight,0,.09,0,1.62,.14,77.0);
   cap.userData.footing=true;
@@ -396,11 +396,11 @@ function guozhuangGarden(compound,worldRoot,plan,elevation,palette,roads,pavedDe
     }
   }
   const bridgePoints=[[-12.2,-15.5],[-7.5,-15.5],[-7.5,-21.5],[-3.5,-21.5],[-3.5,-28.7]];
-  stoneWalk(worldRoot,palette,elevation,bridgePoints.map(([x,z])=>[...point(x,z),meters(1.81)]).map(([wx,wz,y])=>[wx,y,wz]),
+  stoneWalk(worldRoot,palette,elevation,bridgePoints.map(([x,z])=>[...point(x,z),meters(guoLevel+.16)]).map(([wx,wz,y])=>[wx,y,wz]),
     {name:'郭庄 · 镜池曲桥',width:1.85,railHeight:.44,railGaps:[0,bridgePoints.length-1],landings:[true,true],pavedDecks});
-  stoneWalk(worldRoot,palette,elevation,guozhuangJetty.map(([x,z])=>[...point(x,z),meters(1.81)]).map(([wx,wz,y])=>[wx,y,wz]),
+  stoneWalk(worldRoot,palette,elevation,guozhuangJetty.map(([x,z])=>[...point(x,z),meters(guoLevel+.16)]).map(([wx,wz,y])=>[wx,y,wz]),
     {name:'郭庄 · 赏心悦目亭栈桥',width:2.15,railHeight:.48,railGaps:[0,1],landings:[true,false],pavedDecks});
-  roads.push({points:[point(-20.0,28.0),point(-28.5,28.0),[-34.62,-.37]],width:meters(3.4),kind:'flagstone',squareEnds:true});
+  roads.push({points:[point(-20.0,28.0),point(-28.5,28.0),[-34.58,-.37]],width:meters(3.4),kind:'flagstone',squareEnds:true});
 }
 
 function wenlanGarden(compound,plan,elevation,palette,roads) {
@@ -431,11 +431,11 @@ function wenlanGarden(compound,plan,elevation,palette,roads) {
 
 function beishanGarden(compound,worldRoot,plan,elevation,palette,roads) {
   const {point,angle,pools}=plan;
-  for (const spec of pools) gardenPool(compound,plan,spec,5.0,elevation,palette);
+  for (const spec of pools) gardenPool(compound,plan,spec,plan.pad.height,elevation,palette);
   gardenRockCluster(compound,palette,point(-6.8,-5.2),elevation,611,.72);
-  taihuPeak(compound,palette,point(-4.6,1.8),4.95,612,{height:1.55,width:.78,depth:.74,plinth:true});
+  taihuPeak(compound,palette,point(-4.6,1.8),plan.pad.height-.05,612,{height:1.55,width:.78,depth:.74,plinth:true});
   // Yihongyuan guqin stone table & stools beside the east gallery.
-  const qin=situated(compound,point(6.5,6.5),()=>meters(5.0),angle,0);
+  const qin=situated(compound,point(6.5,6.5),()=>meters(plan.pad.height),angle,0);
   box(qin,palette.stoneLight,0,.09,0,2.85,.12,2.25).userData.footing=true;
   box(qin,palette.stone,0,.44,0,1.25,.58,.46);
   box(qin,palette.stoneLight,0,.76,0,1.56,.11,.76);
@@ -452,7 +452,7 @@ function quyuanNorthGarden(compound,plan,elevation,palette,roads) {
   const {point,angle}=plan;
   moonGateWall(compound,plan,[5.5,13.5],0,8.2,2.30,elevation,palette,'曲院风荷 · 曲院月洞门');
   gardenRockCluster(compound,palette,point(-4.5,-1.5),elevation,641,.68);
-  const table=situated(compound,point(1.5,-4.5),()=>meters(4.2),angle,0);
+  const table=situated(compound,point(1.5,-4.5),()=>meters(plan.pad.height),angle,0);
   mesh(table,new T.CylinderGeometry(.22,.28,.64,10),palette.stone,0,.38,0);
   mesh(table,new T.CylinderGeometry(.68,.68,.10,14),palette.stoneLight,0,.74,0);
   for (const a of [0,Math.PI/2,Math.PI,Math.PI*1.5]) {
@@ -466,7 +466,7 @@ function compoundBuildings(parent,elevation,palette,roads,pavedDecks) {
   const bronzeRoof=architectureMaterial(0x756045,'roof-tile',{side:T.DoubleSide,metalness:.36,roughness:.64});
   const shrinePalette={...palette,bronzeRoof,bronzeRidge:pigment(0x69583c,{metalness:.41,roughness:.56}),
     bronzeTimber:architectureMaterial(0x64563e,'wood-timber',{metalness:.31,roughness:.72})};
-  const fixedDecks={'郭庄 · 赏心悦目亭':1.81,'文澜阁 · 趣亭':10.37};
+  const fixedDecks={'郭庄 · 赏心悦目亭':guoLevel+.16,'文澜阁 · 趣亭':10.37};
   for (const [id,plan] of Object.entries(modernCompounds)) {
     const {point,angle,buildings,walls,courts,temple}=plan;
     const compound=new T.Group();
@@ -495,13 +495,8 @@ function compoundBuildings(parent,elevation,palette,roads,pavedDecks) {
 
 function quyuanShore(root,elevation,palette,roads,pavedDecks) {
   const east=[-30.05,-17.68],west=[-31.65,-17.92],water=[-30.80,-18.08];
-  const terrace=situated(root,[-30.05,-17.55],elevation,0,0);
-  terrace.position.y=meters(.97);
-  terrace.userData.structure='曲院风荷 · 亲水石台';
-  stoneFooting(terrace,palette.stone,elevation,{width:13.0,depth:10.42,top:0}).userData.footing=true;
-  const paving=box(terrace,palette.stoneLight,0,.02,0,13,.06,10.42);
-  paving.userData.footing=true;
-  batchMasonry(terrace);
+  roads.push({points:[east,[-30.05,-17.42]],width:meters(2.55),kind:'flagstone',
+    grade:()=>meters(.945),squareEnds:true,levelAcross:true});
   const join=(name,points,options)=>stoneWalk(root,palette,elevation,points.map(([x,z,h])=>[x,meters(h),z]),
     {name,pavedDecks,...options});
   join('曲院风荷 · 荷池石曲桥',[
@@ -524,11 +519,6 @@ function quyuanShore(root,elevation,palette,roads,pavedDecks) {
   const zhanbiWall=gardenWall(zhanbiFrame,palette,{x:-11.4,width:5.4,height:2.45,depth:.34,moon:true});
   const zhanbiFoot=stoneFooting(zhanbiFrame,palette.stone,elevation,{x:-11.4,width:5.5,depth:.46,top:.20});
   auditWall(zhanbiFrame,'曲院风荷 · 湛碧月洞墙',[zhanbiWall,zhanbiFoot]);
-  // Waterside lotus-viewing stone deck projecting toward Yue Lake from Zhanbi Lou's open ground floor.
-  stoneFooting(zhanbiFrame,palette.stone,elevation,{z:6.6,width:11.0,depth:5.2,top:.06}).userData.footing=true;
-  box(zhanbiFrame,palette.stoneLight,0,.11,6.6,11.2,.10,5.4).userData.footing=true;
-  for (const sx of [-5.3,5.3]) box(zhanbiFrame,palette.stoneLight,sx,.48,6.6,.22,.64,5.0);
-  box(zhanbiFrame,palette.stoneLight,0,.48,9.1,10.8,.64,.22);
   batchMasonry(zhanbiFrame);
   courtyardHall(root,[...yingxun.point,yingxun.width,yingxun.depth,yingxun.angle],elevation,palette,
     {label:'迎薰阁',double:true,style:'double'});
@@ -536,8 +526,8 @@ function quyuanShore(root,elevation,palette,roads,pavedDecks) {
     {label:'波香亭',style:'hex'});
   roads.push({points:[yingxun.point,[-30.72,-17.38]],width:meters(2.8),kind:'flagstone',squareEnds:true});
   roads.push({points:[steleAt,[-29.65,-17.20]],width:meters(2.4),kind:'flagstone',squareEnds:true});
-  roads.push({points:[zhanbi.point,[-29.10,-17.00]],width:meters(3.0),kind:'flagstone',squareEnds:true});
-  roads.push({points:[boxiang.point,[-28.66,-15.10]],width:meters(2.2),kind:'flagstone',squareEnds:true});
+  roads.push({points:[[-29.02,-16.92],[-29.04,-16.59]],width:meters(3.0),kind:'flagstone',squareEnds:true});
+  roads.push({points:[[-28.63,-15.10],[-28.75,-15.10]],width:meters(2.2),kind:'flagstone',squareEnds:true});
 }
 
 function stele(parent,site,elevation,palette,corners=4,deck) {
@@ -775,29 +765,13 @@ function moonShore(root,site,elevation,palette,roads) {
   const point=(x,z)=>[site.position[0]+meters(x),site.position[1]+meters(z)];
   const random=randomizer(527);
   const basin=situated(root,site.position,()=>0,0,0);
-  const willow=[-29.1,-12.7];
+  const willow=[-25,-15];
   const curve=new T.CatmullRomCurve3([
-    [-41,-12],[-35,-9.5],[-30,-7.5],[-25,-3.4],[-22,2.0],[-21.5,6.6],[-18,9.5],[-14.7,9.9],
+    [-21.15,-4.5],[-21.15,-2],[-21.15,2],[-21.15,6.6],[-18,9.5],[-14.7,9.9],
     [-9,10.02],[-2,10.12],[4,10.07],[11,10.12],[14.7,9.95],
-    [17.6,8.75],[19.0,5.75],[18.45,2.25],[17,-1.4],[14.5,-5.7],[9.9,-9.5],[3.2,-14.4],
+    [17.6,8.75],[19.0,5.75],[18.45,2.25],[18.5,-1.4],[18.5,-4.5],
   ].map(([x,z])=>new T.Vector3(x,0,z)));
   const outline=curve.getSpacedPoints(82);
-  const border=new T.Shape(outline.map(({x,z})=>new T.Vector2(x,-z)));
-  border.lineTo(-4,30);
-  border.lineTo(-20,36);
-  border.lineTo(-38,24);
-  const treeBed=new T.Path();
-  treeBed.absarc(willow[0],-willow[1],.83,0,TAU,true);
-  border.holes.push(treeBed);
-  const floor=new T.ShapeGeometry(border);
-  floor.rotateX(-Math.PI/2);
-  const courtyard=mesh(basin,floor,pigment(0x858b6c,{surface:'stone'}),0,.505,0);
-  courtyard.receiveShadow=true;
-  courtyard.userData.gazePass=true;
-  courtyard.userData.plantWalkway=true;
-  const soil=mesh(basin,new T.CircleGeometry(.83,16),pigment(0x727451),willow[0],.498,willow[1]);
-  soil.rotation.x=-Math.PI/2;
-  soil.receiveShadow=true;
   const bank=new T.Group();
   basin.add(bank);
   bank.userData.structure='平湖秋月 · 石驳岸';
@@ -820,9 +794,9 @@ function moonShore(root,site,elevation,palette,roads) {
   batchMasonry(bank);
 
   roads.push({
-    points:[point(-12,-4.4),point(-14.3,-11.2),point(-20.8,-21),point(-27,-32),modernPaths.bai[0]],
-    grade:(x,z)=>Math.max(meters(.39),elevation(x,z),meters(.92)*T.MathUtils.smoothstep(site.position[1]-z,meters(19),meters(36))),
-    width:meters(3),kind:'flagstone',
+    points:[point(-12,-4.70),point(-12.3,-8),point(-14.3,-11.2),point(-20.8,-21),point(-27,-32),modernPaths.bai[0]],
+    grade:(x,z)=>meters(.69+.23*T.MathUtils.smoothstep(site.position[1]-z,meters(6),meters(39))),
+    width:meters(3),kind:'flagstone',squareEnds:true,
   });
 
   for (const [x,z,scale,turn] of [[-16.7,11.1,.74,-.48],[15.6,10.9,.61,.49]]) {
@@ -842,7 +816,7 @@ function moonShore(root,site,elevation,palette,roads) {
 
   const plum=[16.55,3.1];
   for (const [px,pz,kind,scale,seed,footing=.51] of [[...willow,'willow',.73,201],[...plum,'plum',.89,121],
-    [-18.3,-3.2,'plum',.72,195],[-39,-5,'willow',.81,221,.14]]) {
+    [-18.3,-3.2,'plum',.72,195],[-43,-19,'willow',.81,221,.14]]) {
     const [tx,tz]=point(px,pz);
     const plant=tree(root,tx,Math.max(elevation(tx,tz),meters(footing)),tz,scale,kind,seed);
     plant.userData.gazePass=false;
@@ -850,8 +824,8 @@ function moonShore(root,site,elevation,palette,roads) {
 
   const pose=new T.Object3D();
   for (const [kind,patches] of [
-    ['reed',[[-18.6,10.7],[-15.4,11.0],[16.7,9.7],[18.8,7.5],[-23.6,3.0],[-30,-6.6]]],
-    ['grass',[[-19.4,5.1],[-18.2,6.7],[-21.2,4.1],[-20.6,-1.3],[16.9,4.5],[17.1,6.8],[-24.4,-7.3]]],
+    ['reed',[[-18.6,10.7],[-15.4,11.0],[16.7,9.7],[18.8,7.5],[-22,3.0]]],
+    ['grass',[[-19.4,5.1],[-18.2,6.7],[-21.2,4.1],[-20.6,-1.3],[16.9,4.5],[17.1,6.8],[-20.8,-3.8]]],
   ]) {
     const plants=new T.InstancedMesh(inkGeometry(kind,1),inkMaterial,patches.length*5);
     let index=0;
@@ -954,17 +928,19 @@ function fishCourtyard(parent,elevation,palette,roads,pavedDecks) {
     {name:'花港园门 · 白墙',inner:gate.wallInner,width:gate.wallWidth,height:gate.wallHeight,depth:.38});
   stoneWalk(parent,palette,elevation,fishPlan.bridge.map(([x,z])=>[x,meters(fishPlan.cap),z]),
     {name:'花港观鱼 · 红鱼池曲桥',width:2.10,railHeight:.46,railGaps:[0,fishPlan.bridge.length-1],pavedDecks});
-  roads.push({points:fishPlan.approach,width:meters(2.5),kind:'flagstone',squareEnds:true});
-  roads.push({points:[[5,12.1],[7.5,14.65],[13.2,14.65],[17.1,17.4]].map(p=>fishPlan.point(...p)),
-    width:meters(2.30),kind:'flagstone',squareEnds:true});
+  // Keep only the short stele access from the pond ring.
   roads.push({points:[[5,12.1],[3.1,15.2]].map(p=>fishPlan.point(...p)),width:meters(1.7),kind:'flagstone'});
 }
 
 function islandCrossings(root,elevation,palette,mark,roads,pavedDecks) {
   const level=.96;
-  const quqiao=modernPaths.quqiao;
-  const [opening,west,central]=[[-2.49,9.20],[-2.65,10.40],[-3.03,11.15]];
-  const branch=quqiao[10], north=quqiao.at(-1), south=quqiao[0];
+  const opening=[-2.49,9.20],west=[-2.73,10.42],central=[-3.03,11.15];
+  const north=[-2.575,8.464],south=[-1.98,10.27];
+  const branch=[opening[0],9.42];
+  // A straight bay leaves room for the T junction and both sets of posts.
+  const quqiao=[south,[-1.91,9.96],[-2.05,9.90],[-1.98,9.73],[-2.22,9.60],
+    [-2.22,9.49],[-2.36,9.42],branch,[-2.62,9.42],[-2.62,9.30],
+    [-2.79,9.22],[-2.72,9.07],[-2.82,9.02],[-2.69,8.73],[-2.59,8.76],north];
   const gate=islandBuildings.gate;
   const landmark=[-2.4238,11.0434];
   const inland=[-3.15,11.85];
@@ -974,57 +950,59 @@ function islandCrossings(root,elevation,palette,mark,roads,pavedDecks) {
     const t=meters(inset)/distance;
     return from.map((value,i)=>T.MathUtils.lerp(value,to[i],t));
   };
-  const rectangularRim=([x,z,w,d,angle],toward)=>{
-    const dx=toward[0]-x,dz=toward[1]-z,c=Math.cos(angle),s=Math.sin(angle);
-    const across=dx*c-dz*s, along=dx*s+dz*c;
-    const scale=Math.min(meters(w/2+.31)/Math.abs(across),meters(d/2+.31)/Math.abs(along));
-    return [x+dx*scale,z+dz*scale];
-  };
+  const path=(points,width=2.55)=>roads.push({points,width:meters(width),kind:'flagstone',
+    levelAcross:true,connect:false,squareEnds:true});
+  const bay=([x,z],dx,dz)=>[x+meters(dx),z+meters(dz)];
+  const door=([x,z,,depth,angle],side=1,extra=.36)=>offsetPoint([x,z],angle,0,side*(depth/2+extra));
   const walk=(name,points,options={})=>{
     const {start=level,end=level,...details}=options;
     stoneWalk(root,palette,elevation,points.map(([x,z],i)=>[x,meters(i===0?start:i===points.length-1?end:level),z]),
-      {name,pavedDecks,...details});
+      {name,pavedDecks,landingClearance:2.15,...details});
   };
-  walk('小瀛洲 · 九曲桥',[[-1.96,10.16],...quqiao],{landings:[true,false],railGaps:[0,1,11]});
-  const gateEdge=[gate[0]+Math.sin(gate[4])*meters(gate[3]*.50+.34),
-    gate[1]+Math.cos(gate[4])*meters(gate[3]*.50+.34)];
-  walk('先贤祠 · 北步桥',[north,[-2.35,8.53],gateEdge],{width:2.65,end:1.28,stairs:true});
-  walk('开网亭 · 曲桥支线',[branch,toEdge(opening,branch,1.45)],{width:1.85});
-  const hallEdge=rectangularRim(islandBuildings.northHall,opening);
-  walk('小瀛洲 · 北水榭栈桥',[toEdge(opening,hallEdge,1.84),hallEdge],{width:1.75});
-
-  walk('小瀛洲 · 内池北桥',[south,[-2.20,10.25],toEdge(west,[-2.20,10.25],1.85)]);
-  walk('小瀛洲 · 内池平桥',[toEdge(west,landmark,1.83),[-2.55,10.69],toEdge(landmark,west,1.92)]);
-  walk('小瀛洲 · 内池折桥',[toEdge(landmark,central,1.92),[-2.77,11.10],toEdge(central,landmark,1.82)]);
-  walk('小瀛洲 · 中岛北桥',[toEdge(central,inland,1.82),[-3.13,11.70],inland],
-    {end:(elevation(...inland)+roadGroundOffset)/meters(1),stairs:true,landings:[false,true]});
-  const northCenter=[-3.32,13.01], southCenter=[-3.55,13.58], outerSouth=[-4.2786,14.5378];
-  roads.push({points:[inland,[-3.18,12.28],[-3.28,12.65],northCenter],width:meters(2.8),kind:'flagstone',squareEnds:true});
-  const crossDyke=[[-6.513,12.3432],[-6.80,11.42],[-6.14,11.21],[-5.05,11.53],[-4.20,11.82],
-    inland,[-2.36,12.21],[-1.35,12.31],[-.3784,12.3859]];
-  const width=meters(4.25);
-  embankment(root,roadAlignment(crossDyke,width),0,1,width,meters(.52),[palette.earth,palette.sand],{surface:'flagstone',elevation});
-  const approach=(name,points,startGround,endGround)=>{
-    const start=startGround ? (elevation(...points[0])+roadGroundOffset)/meters(1) : level;
-    const end=endGround ? (elevation(...points.at(-1))+roadGroundOffset)/meters(1) : level;
-    walk(name,points,{start,end,width:2.65,landings:[startGround,endGround]});
-  };
-  approach('小瀛洲 · 中步桥',[northCenter,...modernPaths.centerBridge.slice().reverse(),southCenter],true,false);
-  approach('小瀛洲 · 南步桥',[southCenter,...modernPaths.southBridge.slice().reverse(),outerSouth],false,true);
-  // Single clean OSM-aligned shore approaches to Wo Xin Xiang Yin Pavilion and Stele Pavilion (no duplicate bridges)
-  const moonEntry=toEdge(moon,outerSouth,2.95);
-  walk('我心相印亭 · 接岸步桥',[outerSouth,moonEntry],
-    {start:(elevation(...outerSouth)+roadGroundOffset)/meters(1),end:level,width:2.45,landings:[true,false]});
+  walk('小瀛洲 · 九曲桥',quqiao,{landings:[true,true],railGaps:[7],railSide:0});
+  const gateEdge=door(gate);
+  path([toEdge(north,quqiao.at(-2),.45),north,[-2.41,8.52],[-2.30,8.55],offsetPoint(gate,gate[4],0,10.7),gateEdge],2.65);
+  path([door(gate,-1),[-1.89,7.98]],2.65);
+  walk('开网亭 · 曲桥支线',[bay(branch,0,-1.25),bay(opening,0,2.40)],{width:2.1});
+  walk('小瀛洲 · 北水榭栈桥',[bay(opening,2.40,0),[-2.33,9.20],[-2.27,9.06],door(islandBuildings.northHall)],{width:2.1});
+  // Approach the middle of each open bay, clear of the corner columns.
+  path([toEdge(south,quqiao[1],.45),south,[-2.22,10.39],[-2.48,10.42],toEdge([-2.48,10.42],bay(west,2.48,0),.45)],2.5);
+  walk('小瀛洲 · 内池北桥',[[-2.48,10.42],bay(west,2.48,0)],{landings:[true,false]});
+  walk('小瀛洲 · 内池平桥',[bay(west,0,2.48),[-2.73,10.64],[-2.4238,10.83],bay(landmark,0,-2.60)]);
+  walk('小瀛洲 · 内池折桥',[bay(landmark,-2.60,0),[-2.69,11.0434],[-2.86,11.15],bay(central,1.96,0)]);
+  walk('小瀛洲 · 中岛北桥',[bay(central,-.98,1.70),[-3.14,11.34],inland],{landings:[false,true]});
+  const northCenter=[-3.32,13.01], outerSouth=[-4.212,14.45];
+  path([inland,[-3.18,12.28],[-3.28,12.65],toEdge(northCenter,modernPaths.centerBridge.at(-1),-1.2),
+    toEdge(northCenter,modernPaths.centerBridge.at(-1),.8)],2.65);
+  const [westBank,eastBank]=islandDyke;
+  walk('小瀛洲 · 东堤水口桥',[westBank.at(-1),eastBank[0]],{width:2.8,landings:[true,true]});
+  path([toEdge(westBank.at(-1),westBank.at(-2),3.6),toEdge(westBank.at(-1),eastBank[0],-1.2),
+    toEdge(westBank.at(-1),eastBank[0],.8)],2.8);
+  path([toEdge(eastBank[0],westBank.at(-1),.8),toEdge(eastBank[0],westBank.at(-1),-1.2),
+    toEdge(eastBank[0],eastBank[1],3.6)],2.8);
+  const {centralHall,eastHall,guestHouse}=islandBuildings;
+  path([[-3.24,12.50],door(centralHall,-1,.72)]);
+  path([[-.14,9.74],door(eastHall,1,.72)]);
+  path([[-.956,8.83],[-.90,9.17],door(guestHouse,-1,.72)]);
+  path([toEdge(south,quqiao[1],.45),south,[-1.65,10.26],[-1.49,10.09],[-1.40,9.82],[-1.13,9.60],door(guestHouse,1,.72)]);
+  walk('小瀛洲 · 南步桥',[northCenter,...modernPaths.centerBridge.slice().reverse(),
+    [-3.61,13.61],...modernPaths.southBridge.slice().reverse(),outerSouth],{width:2.65,landings:[true,true]});
+  // End the railings at dry land, before the ring. A level junction allows
+  // pedestrians to turn either way or continue to the pavilion's central bay.
+  const moonDoor=offsetPoint(moon,-.40,0,-3.23);
+  // Run the shore paving 45 cm under the bridge clipping mask. The two
+  // angled corners then share the entire abutment instead of leaving a wedge.
+  path([toEdge(outerSouth,modernPaths.southBridge[0],.45),outerSouth,moonDoor],2.65);
   // The stele stands on dry ground. Join the path to the open hexagonal bay.
   const steleShore=[stelePoint[0],14.646];
   roads.push({points:[steleShore,toEdge(stelePoint,steleShore,1.79)],width:meters(1.32),
     kind:'flagstone',levelAcross:true,connect:true,squareEnds:true});
   for (const [point,width,corners,label] of [[opening,4.05,4,'开网亭'],[west,4.25,4,'西池亭'],
     [central,4.4,6,'中池亭'],[landmark,4.5,4,'折桥亭']]) {
-    const frame=situated(root,point,()=>0,-.37,0);
+    const frame=situated(root,point,()=>0,0,0);
     frame.position.y=meters(level-.22);
     frame.userData.structure=`小瀛洲 · ${label}`;
-    shorePavilion(frame,palette,{width,depth:width,eaves:2.83,rise:1.30,corners,elevation});
+    shorePavilion(frame,palette,{width,depth:width,eaves:2.83,rise:1.30,corners,passage:true,elevation});
     batchMasonry(frame);
   }
   return {moon,stelePoint,level};
@@ -1069,9 +1047,13 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
     }
   };
 
-  for (const [key,label,deck] of [['gate','先贤祠',1.28],['northHall','北水榭',.96],['centralHall','岛心厅',undefined],
-    ['eastHall','东岸花厅',undefined],['guestHouse','东岸客舍',undefined]]) {
-    courtyardHall(root,islandBuildings[key],elevation,palette,{label,deck});
+  // Door signs refer to the local depth axis used by the paths and steps.
+  for (const [key,label,deck,doors] of [
+    ['gate','先贤祠',1.28,[-1,1]], ['northHall','北水榭',.96,[1]],
+    ['centralHall','岛心厅',undefined,[-1]], ['eastHall','东岸花厅',undefined,[1]],
+    ['guestHouse','东岸客舍',undefined,[-1,1]],
+  ]) {
+    courtyardHall(root,islandBuildings[key],elevation,palette,{label,deck,doors});
   }
   const guo=sitePoint('guozhuang');
 
@@ -1082,11 +1064,6 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
         : id==='lotus' ? {...site,position:[-29.65,-17.37]} : site;
     stele(root,shifted,elevation,palette,id==='willow' ? 6 : 4);
   }
-  const lei=[towerSite[0]+.9,towerSite[1]+.41];
-  const leiPavilion=situated(root,lei,elevation,-.16);
-  leiPavilion.userData.structure='夕照亭';
-  shorePavilion(leiPavilion,palette,{width:6.2,depth:6.2,eaves:3.53,rise:1.94,corners:8,double:true,label:'夕照亭',elevation});
-  batchMasonry(leiPavilion);
   const willow=sitePoint('willow');
   for (let i=0;i<6;i++) grove([willow[0]-i*.63,willow[1]+i*2.3],18,1.15,1.08,i%2?'ezAsh':'willow',.68,1.18);
   grove([20.2,28.8],34,1.65,1.35,'ezCamphor',.65,1.10);
@@ -1166,15 +1143,15 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
   const jadeMid=[(jadeWest[0]+jadeEast[0])*.5,(jadeWest[1]+jadeEast[1])*.5];
   const jade=new T.CatmullRomCurve3([new T.Vector3(jadeWest[0],0,jadeWest[1]),new T.Vector3(jadeEast[0],0,jadeEast[1])]);
   const jadeLen=25.4;
-  archedBridge(root,jade,.5,meters(6.4),meters(jadeLen),palette,true,{span:13.2,width:6.4,deck:meters(1.18),rise:2.45,surface:'flagstone'},elevation);
+  archedBridge(root,jade,.5,meters(6.4),meters(jadeLen),palette,true,{span:13.2,width:6.4,deck:meters(1.18),rise:.82,surface:'flagstone'},elevation);
   const jadeDirection=jade.getTangentAt(.5);
   for (const [side,[x,z]] of [[-1,jadeWest],[1,jadeEast]]) {
     const sx=jadeMid[0]+side*jadeDirection.x*meters(jadeLen*.5-.45), sz=jadeMid[1]+side*jadeDirection.z*meters(jadeLen*.5-.45);
     const approach=[T.MathUtils.lerp(sx,x,.55),meters(1.18),T.MathUtils.lerp(sz,z,.55)];
     stoneWalk(root,palette,elevation,[[sx,meters(1.18),sz],approach,[x,elevation(x,z)+roadGroundOffset,z]],
       {name:'玉带桥 · 桥台踏步',width:6.3,stairs:true,pavedDecks,landings:[false,true],railGaps:[0]});
-    const path=side<0 ? [[-26.15,-12.56],[-26.45,-12.49],[-26.81,-12.37]] : [[-25.00,-12.96],[-24.79,-12.77],[-24.59,-12.56]];
-    roads.push({points:[[x,z],...path],width:meters(3.2),kind:'flagstone',squareEnds:true});
+    if (side<0) roads.push({points:[[x,z],[-26.31,-12.55],[-26.56,-12.44],[-26.81,-12.37],[-26.89,-12.37]],
+      width:meters(3.2),kind:'flagstone',squareEnds:true});
   }
   buildGushanWest(root,palette,elevation);
   buildGushanEast(root,palette,elevation);
@@ -1182,28 +1159,39 @@ export function modernGardens(root,palette,sites,elevation,actorPosition,pavedDe
   const roadNetwork=projectRoadNetwork(routes,root);
   // Stagger camphor and willow crowns on either side of the south walk.
   const avenue=roadAlignment(gushanSouthWalk,meters(5.2));
-  const nearby=routes.flatMap(({rows})=>rows.filter(({x,z})=>x>-20 && x<0 && z>-25 && z<-17));
+  const nearby=routes.flatMap(({rows})=>rows.filter(({x,z})=>x>-20 && x<0 && z>-29 && z<-17));
   const shade=randomizer(726);
-  const count=Math.floor(avenue.getLength()/meters(7.4));
+  const count=Math.floor(avenue.getLength()/meters(8.5));
   for (let i=0;i<count;i++) for (const side of [1,-1]) {
     const t=(i+(side===1 ? .24 : .74))/count;
     const at=avenue.getPointAt(t), tangent=avenue.getTangentAt(t);
-    const offset=side*meters(8.2+shade()*1.25);
+    const offset=side*meters((side>0?5.15:7.6)+shade()*1.1);
     const x=at.x-tangent.z*offset,z=at.z+tangent.x*offset;
-    if (x<-18.1 || x>-3.35 || modernBankDistance(x,z)<meters(1.1) || elevation(x,z)<meters(.32)) continue;
+    if ((side<0 && x<-18.1) || x>-3.35 || modernBankDistance(x,z)<meters(1.1) || elevation(x,z)<meters(.32)) continue;
+    if (side>0 && (Math.abs(x+12.18)<.15 || Math.abs(x+11.02)<.20)) continue;
     if (nearby.some(p=>Math.hypot(p.x-x,p.z-z)<p.halfWidth+meters(1.65))) continue;
     if (gushanGradingPads.some(({center:[cx,cz],angle,width,depth})=>{
       const dx=(x-cx)*metersPerUnit,dz=(z-cz)*metersPerUnit;
       return Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))<width/2+1 &&
         Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))<depth/2+1;
     })) continue;
-    const kind=side>0 && i%3===0 ? 'willow' : i%5===0 ? 'ezOsmanthus'
-      : i%3===1 ? 'ezMetasequoia' : 'ezCamphor';
-    const plant=tree(gardenTrees,x,elevation(x,z),z,.85+shade()*.16,kind,4400+i*2+(side>0?1:0),i%4*Math.PI/2);
-    // Narrow the lateral spread of avenue trees, retaining full crown height.
-    if (kind!=='ezMetasequoia') {
-      plant.scale.x*=.65;
-      plant.scale.z*=.65;
+    const kind=side>0 && i%3===0 ? 'willow' : i%2 ? 'ezOsmanthus' : 'ezCamphor';
+    const plant=tree(gardenTrees,x,elevation(x,z),z,.74+shade()*.16,kind,4400+i*2+(side>0?1:0),i%4*Math.PI/2);
+    plant.scale.x*=.57;
+    plant.scale.z*=.57;
+  }
+  // Shade the inner walks without narrowing the gate approaches.
+  for (const [cx,cz,rx,rz] of [[-17.05,-20.74,.28,.66],[-15.56,-20.56,.23,.45],
+    [-8.01,-24.4,.48,1.05],[-7.49,-23.08,.38,.61],[-7.24,-25.55,.27,.75]]) {
+    const planted=[];
+    for (let i=0;i<44;i++) {
+      const x=cx+(shade()*2-1)*rx,z=cz+(shade()*2-1)*rz;
+      if (nearby.some(p=>Math.hypot(p.x-x,p.z-z)<p.halfWidth+meters(2.6)) ||
+          planted.some(([a,b])=>Math.hypot(a-x,b-z)<meters(6.4)) ||
+          gushanGradingPads.some(({center:[a,b],width,depth})=>
+            Math.hypot(a-x,b-z)<meters(Math.hypot(width,depth)/2+2))) continue;
+      planted.push([x,z]);
+      placeGardenTree([x,z],.58+shade()*.24,i%3?'ezOsmanthus':'ezCamphor',6100+Math.floor(shade()*400));
     }
   }
   batchTrees(root,gardenTrees);

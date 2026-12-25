@@ -36,10 +36,21 @@ function createOverlay(container) {
 }
 
 // The first frame presents the overlay. Heavy synchronous work starts on the next.
+// In background tabs, requestAnimationFrame is throttled/paused by browsers, so race
+// with setTimeout so initial 3D scene preloading completes even when the tab is hidden.
 function nextFrame() {
+  if (typeof document !== 'undefined' && document.hidden) {
+    return new Promise(resolve => setTimeout(resolve, 16));
+  }
   return new Promise(resolve => {
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resolve);
-    else setTimeout(resolve, 0);
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
+    setTimeout(done, 48);
   });
 }
 
@@ -58,6 +69,8 @@ function nextFrame() {
 export function createSceneLoader({
   renderer, scene, camera, container = renderer.domElement?.parentElement,
   overlay = container?.querySelector('.scene-loading-overlay'),
+  suppressOverlay = () => false,
+  onStage,
   renderFrame = () => renderer.render(scene, camera), onAudit,
 }) {
   let loading = false;
@@ -79,35 +92,37 @@ export function createSceneLoader({
     }
     if (loading) throw new Error('场景正在加载中');
     loading = true;
-    let panel = overlay;
+    const quiet = typeof suppressOverlay === 'function' ? suppressOverlay() : Boolean(suppressOverlay);
+    let panel = quiet ? null : overlay;
     try {
-      if (!panel && container) panel = createOverlay(container);
+      if (!quiet && !panel && container) panel = createOverlay(container);
       if (panel) panel.hidden = false;
       const title = panel?.querySelector('.scene-loading-overlay__title');
       const status = panel?.querySelector('.scene-loading-overlay__status');
       if (title) title.textContent = sceneNames[sceneBucket];
 
-      /** @param {string} label */
-      async function showStage(label) {
+      /** @param {string} label @param {string} shortLabel */
+      async function showStage(label, shortLabel = label) {
         if (status) status.textContent = label;
+        onStage?.(shortLabel, { bucket: sceneBucket, ready: false });
         await nextFrame();
         await nextFrame();
       }
 
-      await showStage('正在载入湖山');
+      await showStage('正在载入湖山', '载入湖山');
       const assetStart = performance.now();
       const assets = await loadAssets(sceneBucket);
       const assetLoadMs = performance.now() - assetStart + setupMs;
 
       let bvhBuildMs = null;
       if (rebuildCollider) {
-        await showStage('正在生成通行区域');
+        await showStage('正在生成通行区域', '生成地形');
         const buildStart = performance.now();
         await rebuildCollider(assets);
         bvhBuildMs = performance.now() - buildStart;
       }
 
-      await showStage('正在预编译着色器');
+      await showStage('正在预编译着色器', '编译着色');
       const compileStart = performance.now();
       if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
       else renderer.compile(scene, camera);
@@ -121,6 +136,7 @@ export function createSceneLoader({
         ? { calls: render.calls - calls, triangles: render.triangles - triangles }
         : render);
       const audit = auditScenePerformance(renderer, { sceneBucket, assetLoadMs, bvhBuildMs, compileMs }, frame);
+      onStage?.('湖山已备', { bucket: sceneBucket, ready: true });
       onAudit?.(audit);
       return { assets, audit };
     } finally {

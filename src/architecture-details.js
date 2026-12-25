@@ -156,7 +156,7 @@ function windowFrame(parent, palette, x, y, z, width, height, door) {
   if (door) ornament(box(parent, timber, x, y + height * .43, z + .024, width, .044, .045));
 }
 
-export function hallFront(parent, palette, { width, depth, height, bays, temple = false }) {
+export function hallFront(parent, palette, { width, depth, height, bays, temple = false, openDoor = false }) {
   const z = depth * .30, bay = width * .92 / bays;
   const base = .22, lintel = height - .44, aperture = lintel - base;
   const wallMaterial = temple ? palette.temple : palette.wall;
@@ -183,6 +183,18 @@ export function hallFront(parent, palette, { width, depth, height, bays, temple 
         wallSkirt(parent, palette, pier, .26, base, .59, px, z);
       }
       box(parent, palette.stoneLight, x, base + .04, z, clear + .14, .09, .37);
+      if (openDoor) {
+        // A low stone threshold and a lattice transom leave the centre bay clear.
+        const head = Math.min(lintel - .42, 2.85);
+        box(parent, timber, x, head, z, clear + .12, .14, .28);
+        windowFrame(parent, palette, x, (head + lintel) / 2, z + .05, clear - .09, lintel - head - .13, false);
+        for (const sign of [-1, 1]) {
+          const jamb = x + sign * (clear / 2 - .045);
+          box(parent, timber, jamb, (base + head) / 2, z, .12, head - base, .32);
+          box(parent, palette.stoneLight, jamb, base + .13, z, .20, .26, .37);
+        }
+        continue;
+      }
       const separator = base + aperture * .47;
       for (let panel = 0; panel < leaves; panel++) {
         const px = x + (panel + .5 - leaves / 2) * leaf;

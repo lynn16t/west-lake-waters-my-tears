@@ -185,6 +185,92 @@ def bridge(length,width,span,deck,rise=None):
                     for e in [-1,1]: g.rod('stone',p+X*a*.144,p+Z*e*.148,.023,sides=4,caps=False)
 
 
+def leifeng_terraces():
+    plan = json.loads((ROOT/'src/leifeng-stairs.json').read_text())
+    MATS['granite'] = (None,(.29,.31,.30),1)
+    MATS['tread'] = (None,(.123,.139,.145),1)
+    # South entrance, in metres. Keep the walkable profiles in scenery.js aligned.
+    def rail(a,b,n):
+        for i in range(n+1):
+            p=a.lerp(b,i/n)
+            g.box('granite',p+Z*.57,.26,.26,1.14)
+            g.box('granite',p+Z*1.12,.35,.35,.105)
+            g.lathe('granite',p+Z*1.17,[(0,.15),(.14,.12),(.23,.044)],6)
+        for h,r in [(.16,.12),(.96,.115)]:
+            g.rod('granite',a+Z*h,b+Z*h,r,sides=8)
+        for i in range(n*4):
+            if i%4:
+                g.box('granite',a.lerp(b,i/(n*4))+Z*.55,.11,.11,.78)
+    g.box('stone',(0,0,2.35),67.4,67.4,4.7)
+    g.box('stone',(0,0,.32),68,68,.64)
+    g.box('granite',(0,0,4.65),68,68,.4)
+    for k in range(4):
+        a=k*pi/2
+        u,v=V((cos(a),sin(a),0)),V((sin(a),-cos(a),0))
+        for i in range(-7,8):
+            if k or abs(i)>1:
+                g.box('stone',v*33.76+u*(i*4.4)+Z*2.53,.56,.48,3.83,a)
+        for l,r in ([(-33.6,-3.7),(3.7,33.6)] if not k else [(-33.6,33.6)]):
+            rail(v*33.6+u*l+Z*4.85,v*33.6+u*r+Z*4.85,round((r-l)/2.8))
+    # Hexagon with horizontal north and south faces.
+    for low,high,d in [(4.85,5.36,22),(5.36,9.24,21.6),(9.24,9.7,22)]:
+        g.rod('granite' if high==9.7 else 'stone',Z*low,Z*high,d/cos(pi/6),sides=6)
+    # Flush masonry backing for the stair stringers along the south face.
+    g.box('stone',(0,-21.8,7.3),24.8,.4,3.88)
+    for k in range(6):
+        a=k*pi/3
+        u,v=V((cos(a),sin(a),0)),V((sin(a),-cos(a),0))
+        for i in range(-3,4):
+            if k:
+                g.box('stone',v*21.68+u*(i*3.65)+Z*7.3,.46,.36,3.8,a)
+        edge=21.6*sin(pi/6)/cos(pi/6)
+        for l,r in ([(-9.5,9.5)] if not k else [(-edge,edge)]):
+            rail(v*21.6+u*l+Z*9.7,v*21.6+u*r+Z*9.7,max(1,round((r-l)/2.5)))
+    for a,b,h,w in plan['landings']:
+        g.box('stone',(0,-(a+b)/2,h-.52),w,b-a,.88)
+        # Continue the tread stone through each opening without transverse bands.
+        g.box('tread',(0,-(a+b)/2,h-.04),w,b-a,.08)
+        if a==44.8:
+            for side in [-1,1]:
+                rail(V((side*3.7,-a,h)),V((side*3.7,-b,h)),1)
+            continue
+        for side in (-1,1):
+            x=side*(w/2-.23)
+            rail(V((x,-a-.2,h)),V((x,-b+.2,h)),round(w/2.5))
+            for d in [a+.2,b-.2]:
+                rail(V((x,-d,h)),V((side*3.7,-d,h)),round((w/2-3.7)/2.5))
+    for x,z,h,ex,ez,low,n,width in plan['flights']:
+        a,b=V((x,-z,h)),V((ex,-ez,low))
+        along=(b-a)/n
+        right=Z.cross(along).normalized()
+        r=right*(width/2)
+        if x:
+            # The two flights rise parallel to the wall from the centre.
+            sign=1 if x>0 else -1
+            g.box('stone',(sign*11,-z,7.235),3,width,4.77)
+            g.box('tread',(sign*11,-z,h-.04),3,width,.08)
+            rail(V((x,-25.7,h)),V((sign*12.4,-25.7,h)),1)
+            rail(V((sign*12.4,-25.7,h)),V((sign*12.4,-21.6,h)),2)
+        for side in [-1,1]:
+            v=right*side*(width/2-.1)
+            if x and v.y>0: continue
+            rail(a+v,b+v,round((b-a).length/2.45))
+        # One exposed skin. Neighbouring treads share an edge, never a coplanar wall.
+        for i in range(n):
+            p,q=a+along*i,a+along*(i+1)
+            corner=q-Z*along.z
+            bevel=corner-(along-Z*along.z).normalized()*.025
+            front=corner-Z*.025
+            for u,v in [(p,bevel),(bevel,front),(front,q)]:
+                g.face('tread',[u-r,v-r,v+r,u+r])
+            foot=lambda point: V((point.x,point.y,low if z<44 else point.z-1.1))
+            for side in [-1,1]:
+                pts=[p,bevel,front,q,foot(q),foot(p)]
+                g.face('stone',[v+r*side for v in (pts if side==1 else pts[::-1])])
+        if z>=44:
+            g.face('stone',[b-r,b-r-Z*1.1,b+r-Z*1.1,b+r])
+
+
 def tower(slim):
     if slim:
         g.lathe('stone',(0,0,0),[(0,5.45),(.65,5.2),(1,4.69)],8)
@@ -198,7 +284,7 @@ def tower(slim):
         g.lathe('gold',(0,0,34.95),[(0,1.51),(.53,.86),(1.29,.62),(2.56,.44),(10.35,.024)])
         for j in range(8): g.lathe('gold',(0,0,36+j*.75),[(0,.86-j*.07),(.21,.62-j*.055)])
         return
-    g.lathe('stone',(0,0,0),[(0,32.47),(1,32.47),(1.4,31),(8.6,28.5),(9,29.4),(9.7,29.4)],8)
+    leifeng_terraces()
     for j in range(5):
         z,r = 9.7+9.14*j,15.14-j*1.22
         g.lathe('red',(0,0,z),[(0,r),(5.36,r),(5.46,r+.36),(5.94,r),(6.33,r-1.35)],8)
@@ -300,7 +386,8 @@ for name,(builder,*params) in models.items():
     g = Shape()
     builder(*params)
     bottom = min(p.z for p in g.points)
-    for p in g.points: p.z -= bottom
+    if name!='pagoda_leifeng':
+        for p in g.points: p.z -= bottom
     ob = g.object(name)
     if name=='garden_taihu':
         ob.data.remesh_voxel_size = .066
@@ -327,4 +414,7 @@ for name,(builder,*params) in models.items():
         mod.limit_method = 'ANGLE'
         mod.angle_limit = 1.24
         bpy.ops.object.modifier_apply(modifier=mod.name)
+    if name=='pagoda_leifeng':
+        bpy.context.preferences.filepaths.save_version=0
+        bpy.ops.wm.save_as_mainfile(filepath=str(HERE/'pagoda_leifeng.blend'),copy=True)
     export('arch',name,textures())

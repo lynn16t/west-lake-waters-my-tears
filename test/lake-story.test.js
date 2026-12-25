@@ -3,19 +3,19 @@ import test from 'node:test';
 import { guidePoint, eastPo, recluse } from '../src/lake-story.js';
 import { suConstructionNpcs, suFolkInterviews } from '../src/su-campaign-data.js';
 
-test('视野内锚点跟随投影，视野外及正后方给出有限且方向正确的边缘指示',()=>{
-  assert.deepEqual(guidePoint({x:.12,y:.2,z:-1}),{edge:false,x:.12,y:.2});
-  for (const [x,y,z] of [[5,1,-1],[-4,-2,-1],[0,8,-1],[0,0,1],[-1,0,1]]) {
-    const p=guidePoint({x,y,z});
-    assert.ok(p.edge && Number.isFinite(p.angle));
-    assert.ok(Math.abs(p.x)<=.571 && Math.abs(p.y)<=.631);
-    if (x) assert.equal(Math.sign(x),Math.sign(p.x));
-  }
+test('任务点只在视野内显示，不把身后目标吸附到屏幕边缘',()=>{
+  assert.deepEqual(guidePoint({x:.12,y:.2,z:.9}),{x:.12,y:.2});
+  for (const [x,y,z] of [[5,1,0],[-4,-2,0],[0,8,0],[0,0,1],[-1,0,1],[.91,0,.9]])
+    assert.equal(guidePoint({x,y,z}),null);
 });
 
 test('五户与三名工人各有称呼、追问和竣工回访，东坡三阶段及林逋对话完整',()=>{
   assert.equal(suFolkInterviews.length,5);
   assert.equal(new Set(suConstructionNpcs.map(n=>n.callName)).size,8);
+  for (const folk of suFolkInterviews) {
+    assert.ok(folk.memorialLabel && folk.memorialQuote && folk.memorialSource);
+    assert.equal(folk.memorialSource,'——苏轼《杭州乞度牒开西湖状》');
+  }
   for (const n of suConstructionNpcs) {
     assert.ok(n.portrait && n.quote && n.reply && n.question && n.after);
     assert.notEqual(n.quote,n.after);
@@ -28,8 +28,8 @@ test('五户与三名工人各有称呼、追问和竣工回访，东坡三阶�
   }
 });
 
-test('交谈时保留玩家刚问的话，换人后清空，回答后才触发剧情',async()=>{
-  const {createConversation}=await import('../src/lake-story.js');
+test('交谈时保留玩家刚问的话，换人后清空，回答后才触发剧情，入北宋先交代随行背景再接苏轼对白',async()=>{
+  const {createConversation,songOpening}=await import('../src/lake-story.js');
   const fields=new Map();
   const panel={addEventListener(){},showModal(){},close(){},querySelector(key){
     if(!fields.has(key)) fields.set(key,{focus(){}});
@@ -49,6 +49,20 @@ test('交谈时保留玩家刚问的话，换人后清空，回答后才触发�
     fields.get('[data-finish]').onclick();
   }
   assert.equal(done,4);
+
+  // Northern Song opening prelude establishes traveling with Su Shi without mentioning the future causeway
+  assert.ok(songOpening.line.includes('苏轼'));
+  assert.ok(!songOpening.line.includes('堤'));
+  speak(eastPo.W1,()=>done++,{prelude:songOpening});
+  assert.equal(fields.get('strong').textContent,songOpening.title);
+  assert.equal(fields.get('p').textContent,songOpening.line);
+  fields.get('[data-ask]').onclick();
+  assert.equal(fields.get('strong').textContent,'苏轼');
+  assert.equal(fields.get('p').textContent,eastPo.W1[2]);
+  fields.get('[data-ask]').onclick();
+  assert.equal(fields.get('p').textContent,eastPo.W1[4]);
+  fields.get('[data-finish]').onclick();
+  assert.equal(done,5);
 });
 
 test('环湖分区落在正确岸线，施工前后苏轼地图位置与阶段一致',async()=>{

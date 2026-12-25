@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { metersPerUnit } from './world.js';
 import { surfaceMaps, terrainMaps } from './surface-maps.js';
+import { CANOPY_SHADOW_UNIFORMS_GLSL, canopyShadowUniforms } from './canopy-shadow.js';
 
 const surfaces = {
   flagstone: { tile: 2.4, tint: 0xa2a497, shoulder: 0x817f6e, feather: .065, curb: .01 },
@@ -24,6 +25,7 @@ export function roadTile(surface) {
 export function roadMaterial(kind, { embankment = false } = {}) {
   const {tint, shoulder, feather, curb} = surfaces[kind];
   const bank=embankment && terrainMaps();
+  const jointMap=kind==='flagstone' && textures('gravel').map;
   const material = new T.MeshStandardMaterial({
     ...textures(kind),
     aoMapIntensity: .62,
@@ -37,8 +39,13 @@ export function roadMaterial(kind, { embankment = false } = {}) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  material.customProgramCacheKey = () => embankment ? 'embankment-paving' : 'road-paving';
+  material.customProgramCacheKey = () => embankment ? (jointMap?'embankment-stone-joint-sun':'embankment-paving-sun') : jointMap ? 'road-stone-joint-sun' : 'road-paving-sun';
   material.onBeforeCompile = shader => {
+    shader.uniforms.woodShade = canopyShadowUniforms.woodShade;
+    shader.uniforms.woodShadeBounds = canopyShadowUniforms.woodShadeBounds;
+    shader.uniforms.woodSunDir = canopyShadowUniforms.woodSunDir;
+    shader.uniforms.woodSunDay = canopyShadowUniforms.woodSunDay;
+    if (jointMap) shader.uniforms.jointMap={value:jointMap};
     if (bank) {
       shader.uniforms.grassAlbedo={value:bank.grass.albedo};
       shader.uniforms.grassDetail={value:bank.grass.detail};
@@ -57,7 +64,9 @@ export function roadMaterial(kind, { embankment = false } = {}) {
     `);
     shader.fragmentShader = `varying vec3 vRoad;
       varying vec3 vRoadWorld;
+      ${CANOPY_SHADOW_UNIFORMS_GLSL}
       ${bank ? 'uniform sampler2D grassAlbedo, grassDetail, shoreAlbedo, shoreDetail;' : ''}
+      ${jointMap ? 'uniform sampler2D jointMap;' : ''}
       uniform vec3 roadTint, roadShoulder;
       uniform vec2 roadEdge;
     ` + shader.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `
@@ -74,6 +83,9 @@ export function roadMaterial(kind, { embankment = false } = {}) {
       float curb = smoothstep(.72, .84, edge) * (1. - smoothstep(.85, .97, edge));
       paving = mix(paving, roadShoulder, shoulder * .78) * (1. + curb * roadEdge.y);
       ${embankment ? `
+        ${jointMap ? `
+          paving=mix(paving,texture2D(jointMap,vRoadGround/${surfaces.gravel.tile}).rgb,vRoad.z);
+        ` : ''}
         float pavingMask = 1. - smoothstep(1.-roadEdge.x, 1., edge);
         ${bank ? `
           float waterLine=1.-smoothstep(.03,.46,vRoadWorld.y+.05*ripple);
@@ -89,11 +101,17 @@ export function roadMaterial(kind, { embankment = false } = {}) {
         float outline = length(vec2(edge, endCorner));
         float fade = max(roadEdge.x, min(.58, fwidth(outline) * .52));
         float bankBlend = 1. - smoothstep(1. - fade, 1., outline);
-        float bridgeBlend = 1. - smoothstep(.91, 1., outline);
+        float bridgeBlend = 1. - smoothstep(.95, 1., outline);
         float junction = smoothstep(1., 1.78, vRoad.y);
-        diffuseColor.rgb *= mix(paving, roadTint, vRoad.z * .20);
+        ${jointMap ? `
+          vec3 gravel=texture2D(jointMap,vRoadGround/${surfaces.gravel.tile}).rgb;
+          paving=mix(paving,gravel,smoothstep(1.04,1.98,vRoad.y+.07*ripple));
+        ` : ''}
+        diffuseColor.rgb *= paving;
         diffuseColor.a *= mix(mix(bankBlend, bridgeBlend, vRoad.z), 1., junction);
       `}
+      float roadCanopy = sampleCanopyShadow(vRoadGround / ${metersPerUnit.toFixed(6)}, vRoadGround);
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.24, .29, .27), roadCanopy * .88);
     `).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       ${bank ? 'roughnessFactor=mix(clamp(bankDetail.a*.89+.09-.29*wetBank,.38,1.),roughnessFactor,pavingMask);' : ''}
     `).replace('#include <normal_fragment_maps>', T.ShaderChunk.normal_fragment_maps

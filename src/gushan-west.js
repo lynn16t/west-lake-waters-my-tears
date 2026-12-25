@@ -156,33 +156,22 @@ function buildXilingMoonGate(parent, palette, elevation, pos) {
  * Intentionally NOT passed to auditBuilding because it is a water pier.
  */
 function buildLouwailouDock(parent, palette, elevation, pos) {
-  const deckLevel = 0.85;
+  const deckLevel = 1.72;
   const root = placeGushanRoot(parent, pos, elevation, 0, '楼外楼码头', deckLevel);
-  // Ensure the pier deck stays cleanly at y = 0.85m above water level
   root.position.y = meters(deckLevel);
 
   const deckW = 11.4;
   const deckD = 8.5;
   const deckZ = 2.8; // spans z_local = -1.45m .. +7.05m over West Lake
   const pierW = 4.2;
-  const pierLen = 16.0; // connects z_local = -13.2m (Gushan Rd at -18.55) to z_local = +2.8m
-  const pierZ = -5.2;
+  const pierLen = 10.15;
+  const pierZ = -6.525;
 
   // Approach pier stone slab & coping
   box(root, palette.stoneLight, 0, -0.06, pierZ, pierW, 0.14, pierLen).userData.footing = true;
   box(root, palette.granite, 0, -0.26, pierZ, pierW + 0.18, 0.30, pierLen + 0.12);
 
-  // Smooth granite landing steps bridging Gushan Road down to pier deck height
-  const shoreLift = Math.max(0, (elevation(pos[0], -18.55) - root.position.y) / meters(1));
-  if (shoreLift > 0.06) {
-    const steps = Math.max(2, Math.ceil((shoreLift + .075) / .15));
-    for (let i = 0; i < steps; i++) {
-      const h = (shoreLift + .035) * (1 - i / steps);
-      box(root, palette.stoneLight, 0, h * 0.5, -13.2 + i * 0.45 + 0.22, pierW, h + 0.08, 0.48).userData.footing = true;
-    }
-  }
-
-  // Main lakeside boat dock deck (11.4m x 8.5m at y = 0.85m above water)
+  // Main lakeside boat dock deck (11.4m x 8.5m at street grade)
   box(root, palette.stoneLight, 0, -0.06, deckZ, deckW, 0.14, deckD).userData.footing = true;
   box(root, palette.granite, 0, -0.28, deckZ, deckW + 0.24, 0.34, deckD + 0.24);
   // Timber rubbing fender rails along the lakefront edges
@@ -223,7 +212,7 @@ function buildLouwailouDock(parent, palette, elevation, pos) {
   const deckNorth = deckZ - deckD * 0.5;
   const deckSouth = deckZ + deckD * 0.5;
   for (const sx of [-1, 1]) {
-    railSpan(sx * (pierW * 0.5 - 0.14), -12.6, sx * (pierW * 0.5 - 0.14), deckNorth + 0.14);
+    railSpan(sx * (pierW * 0.5 - 0.14), -11.0, sx * (pierW * 0.5 - 0.14), deckNorth + 0.14);
     // North shoulders of main boat dock
     railSpan(sx * (pierW * 0.5 - 0.14), deckNorth + 0.14, sx * (deckW * 0.5 - 0.16), deckNorth + 0.14);
     // Partial side railings leaving southern lakefront wide open for boat boarding
@@ -256,21 +245,6 @@ export function buildGushanWest(root, basePalette, elevation) {
   const group = new T.Group();
   group.name = '孤山西麓建筑群';
   root.add(group);
-
-  // 1. 慕才亭 & 苏小小墓 (Xiling Bridge NW bridgehead — positioned cleanly on dry land clear of bridge deck)
-  buildJiangnanPavilion(group, palette, elevation, {
-    name: '慕才亭 · 苏小小墓',
-    pos: [-19.55, -23.46],
-    angle: -0.5,
-    corners: 6,
-    width: 5.6,
-    eaves: 3.1,
-    rise: 2.3,
-    stonePillars: true,
-    crimsonTrim: true,
-    tombMound: true,
-    plaque: '慕才亭',
-  });
 
   // 2. 秋瑾墓 (Facing West toward Gushan Road)
   buildQiuJinMemorial(group, palette, elevation, [-18.02, -21.15], -Math.PI / 2);

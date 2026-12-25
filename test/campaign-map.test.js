@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector2, Vector3 } from 'three';
 import { LakeScene } from '../src/scene.js';
-import { modernBankDistance } from '../src/lake-layout.js';
+import { historicBankDistance, modernBankDistance } from '../src/lake-layout.js';
 import { flightBounds, historicSuBridgeFractions, meters, widths } from '../src/world.js';
 import { roadAlignment } from '../src/roads.js';
 import {
@@ -318,4 +318,9 @@ test('抵达目标后平滑落位，方向键接管时取消落位',()=>{
   s.keys.add('KeyW');
   s.updateCamera(.01);
   assert.equal(s.arrival,null);
+});
+
+test('两处测深点及测船在历史水域与今景湖岸以内',()=>{
+  for(const {pos:[x,z]} of suSurveyPoints) for(const bank of [historicBankDistance,modernBankDistance])
+    assert.ok(bank(x,z)<-meters(12));
 });

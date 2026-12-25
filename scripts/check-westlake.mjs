@@ -131,6 +131,47 @@ try {
     }
     throw Error('Bridge model did not load');
   }
+  if (process.argv.includes('actors')) {
+    shots.actors=await js(`(async()=>{
+      const world=s.world, revision=s.loadRevision, checked=[];
+      const tick=()=>new Promise(r=>requestAnimationFrame(r));
+      const verify=(id,eye,yaw,pitch)=>{
+        if(!s.modern || s.world!==world || s.loadRevision!==revision || s.campaignStage ||
+          s.memory || s.route || s.arrival || s.buildCamera || !s.camera.position.equals(eye) ||
+          s.yaw!==yaw || s.pitch!==pitch || !document.querySelector('#caption').hidden ||
+          s.snow.mesh.visible || s.water.uniforms.uMoonlight.value) throw Error('Exit failed '+id);
+      };
+      for(const chapter of [...s.visibleChapters,...s.localCast]){
+        const actor=s.residents.get(chapter.id);
+        if (!chapter.site) s.locate(chapter);
+        if(s.world!==world || !s.modern)throw Error('Navigation changed scene '+chapter.id);
+        for(const subject of [actor,actor.support].filter(Boolean)){
+          const id=subject.story?.role??chapter.id;
+          const eye=s.camera.position.clone(),yaw=s.yaw,pitch=s.pitch;
+          for(const finish of [false,true]){
+            s.interact(false,{chapter,subject});
+            if(s.memory?.resident!==actor || s.memory.side!==(subject!==actor))throw Error('Not playing '+id);
+            s.updateMemory(s.memory.duration*.51);
+            await tick();
+            if(finish) s.updateMemory(s.memory.duration);
+            else window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape'}));
+            await tick();
+            verify(id,eye,yaw,pitch);
+          }
+          checked.push(id);
+        }
+        if(actor.support){
+          const eye=s.camera.position.clone(),yaw=s.yaw,pitch=s.pitch;
+          s.playSupport();
+          if(!s.memory?.side)throw Error('Support button failed '+chapter.id);
+          s.updateMemory(s.memory.duration);
+          verify(chapter.id,eye,yaw,pitch);
+        }
+      }
+      return {checked,gl:s.renderer.getContext().getError(),revision};
+    })()`);
+    console.log('actor exits', JSON.stringify(shots.actors));
+  }
   if (process.argv.includes('quest')) {
     await js(`window.clickUI=selector=>{
       const b=document.querySelector(selector);
@@ -158,8 +199,8 @@ try {
       if(result[6])failures.push(label+' gl');
       return result;
     };
-    await check('tour',`if(document.querySelector('#quest-beacon').hidden)throw Error('Missing guide');
-      task('tour');mapAction('fly')`);
+    await check('tour',`if(document.querySelector('#compare-bar').getClientRects().length)throw Error('Comparison controls on screen');
+      if(document.querySelector('#campaign-task [data-campaign=tour]')){task('tour');mapAction('fly')}`);
     await check('north',`task('start')`);
     if (!await js("document.querySelector('#lake-talk').open")) throw Error('Missing briefing');
     const portrait=await send('Page.captureScreenshot',{format:'jpeg',quality:88});
@@ -193,6 +234,27 @@ try {
       await js(`(async()=>{task('visit');await waitMs(320);reply('${['顾掌柜','沈二娘','田阿公','陆七郎','明澈师父'][i]}');await waitMs(350)})()`);
     }
     console.log('greeting',await js("document.querySelector('#npc-call').hidden?'out of sight':document.querySelector('#npc-call').innerText"));
+    if (process.argv.includes('actors')) {
+      await check('crew and Song conversations',`
+        const map=s.world, revision=s.loadRevision;
+        for(const [id,name] of [...s.songCast.map(p=>[p.id,p.callName]),['causeway','苏轼'],['plum','林逋']]){
+          if(!s.meetPerson(id))throw Error('Unreachable '+id);
+          const eye=s.camera.position.clone(),yaw=s.yaw,pitch=s.pitch;
+          await waitMs(550);
+          s.handlers.onTalk();
+          if(!document.querySelector('#lake-talk').open) throw Error('No dialogue '+id);
+          reply(name);
+          await waitMs(350);
+          if(s.world!==map || s.loadRevision!==revision || s.campaignStage!=='W1' ||
+            !s.camera.position.equals(eye) || s.yaw!==yaw || s.pitch!==pitch || s.route)
+            throw Error('Conversation changed map or camera '+id);
+        }
+        s.playSupport();
+        if(!s.memory?.side)throw Error('Missing Song worker');
+        s.updateMemory(s.memory.duration);
+        if(s.world!==map || s.construction!==0 || s.memory)throw Error('Worker changed campaign');
+      `);
+    }
     await check('gaps',`for(let i=0;i<6;i++){task('plan');mapAction('record');mapAction('close')}`);
     await check('build',`task('deliver');reply('苏轼')`);
     await stopShot('works');
@@ -328,7 +390,7 @@ try {
     await shot(k,typeof v==='function'?await v():v,k==='ink'||k.endsWith('-ink')?'ink':'realistic');
   }
   if (!Object.keys(shots).length) throw Error('No matching camera');
-  if (!shots.quest && !shots.panorama && !process.argv.includes('engine')) fs.writeFileSync('.qa/flora-points.json',JSON.stringify(await js(`(()=>{const result=[];s.stage.updateMatrixWorld(true);
+  if (!shots.actors && !shots.quest && !shots.panorama && !process.argv.includes('engine')) fs.writeFileSync('.qa/flora-points.json',JSON.stringify(await js(`(()=>{const result=[];s.stage.updateMatrixWorld(true);
     const wild=new Set(),garden=new Set();s.vegetation.root.traverse(o=>wild.add(o));s.world.root.traverse(o=>garden.add(o));
     s.stage.traverse(o=>{
     if(o.name.startsWith('garden_')||o.name.startsWith('pavilion_')||o.name.startsWith('hall_'))result.push([o.name,...o.matrixWorld.elements.slice(12,15)]);
@@ -344,7 +406,7 @@ try {
   if (process.argv.includes('engine') && craneRequests!==1) failures.push('crane requests '+craneRequests);
   const results={craneRequests,size:[1440,900],shots,failures,external:[...outside],models:[...requests].filter(p=>p.endsWith('.glb')),sprays:[...requests].filter(p=>p.includes('sprays/'))};
   console.log('errors',failures.length,'external',outside.size,'glb',results.models.length,'sprays',results.sprays.length);
-  fs.writeFileSync(shots.panorama?'.qa/panorama-results.json':shots.quest?'.qa/quest-results.json':process.argv.includes('engine')?'.qa/engine-results.json':'.qa/flora-results.json',JSON.stringify(results,null,2));
+  fs.writeFileSync(shots.actors?'.qa/actors-results.json':shots.panorama?'.qa/panorama-results.json':shots.quest?'.qa/quest-results.json':process.argv.includes('engine')?'.qa/engine-results.json':'.qa/flora-results.json',JSON.stringify(results,null,2));
   if(failures.length||outside.size||Object.values(shots).some(x=>x.gl))process.exitCode=1;
   socket.send(JSON.stringify({id:++n,method:'Browser.close'}));
 } finally {

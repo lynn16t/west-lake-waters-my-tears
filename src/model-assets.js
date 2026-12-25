@@ -22,6 +22,20 @@ export async function loadModel(name) {
         const material=part.material;
         material.userData.shared=true;
         material.aoMapIntensity=.78;
+        if (material.name==='tread') {
+          // Blend the alternating riser and tread normals as their projected
+          // separation falls below a couple of pixels. Keep the close bevel.
+          material.aoMapIntensity=.18;
+          material.roughness=1;
+          material.onBeforeCompile=shader=>{
+            shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+              #include <normal_fragment_begin>
+              vec3 stairUp=normalize(mat3(viewMatrix)*vec3(0.,1.,0.));
+              float farSteps=smoothstep(1.1,3.4,length(vViewPosition));
+              normal=normalize(mix(normal,stairUp,0.97*farSteps));
+            `);
+          };
+        }
         if (material.name==='interior') {
           material.emissive.setHex(0xffb76b);
           material.emissiveIntensity=windowLight;

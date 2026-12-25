@@ -1,5 +1,5 @@
 import { geography } from './history.js';
-import { modernWater } from './modern-survey.js';
+import { modernPaths, modernWater } from './modern-survey.js';
 
 export function smoothHistoricShore(points) {
   let ring = points;
@@ -68,7 +68,29 @@ export function historicBankDistance(x,z) {
   }
   return distance;
 }
-export const modernBankDistance = waterSurvey(modernWater);
+const surveyedBank=waterSurvey(modernWater);
+// The lake polygons omit the approaches to Jindai and Broken Bridge.
+// Extend the actual bank to the abutments, leaving the arch openings wet.
+const baiBanks=[[2,3.861,-31.137,.187],[4,11.6985,-41.6239,.205]].map(([i,cx,cz,gap])=>{
+  const [x,z]=modernPaths.bai[i],[u,v]=modernPaths.bai[i+1];
+  const len=Math.hypot(u-x,v-z);
+  return {cx,cz,gap,dx:(u-x)/len,dz:(v-z)/len};
+});
+export function modernBankDistance(x,z) {
+  let d=surveyedBank(x,z);
+  // The widened Guozhuang court ends at the masonry quay.
+  if (x> -34.8 && x< -32.7 && z> -2.5 && z<.4)
+    d=Math.max(d,Math.min(-33.04-x,x+34.65,1.09-Math.abs(z+1.07)));
+  if (x<1 || x>15 || z> -28 || z< -45) return d;
+  for (const {cx,cz,gap,dx,dz} of baiBanks) {
+    const along=Math.abs((x-cx)*dx+(z-cz)*dz);
+    const across=Math.abs((x-cx)*dz-(z-cz)*dx);
+    const halfWidth=.175+.15*Math.min(1,Math.max(0,along-gap)/.9);
+    const bank=Math.min(halfWidth-across,along-gap,2.05-along);
+    d=Math.max(d,bank);
+  }
+  return d;
+}
 export const fishPoolDistance = waterSurvey([modernWater[6]]);
 export const modernCoast = modernWater.reduce((longest,[ring])=>ring.length>longest.length ? ring : longest,[]);
 export const closedRing = ring => [...ring,ring[0]];

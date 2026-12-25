@@ -7,9 +7,9 @@ import { gushanGradingPads } from '../src/gushan-pads.js';
 import { modernSites } from '../src/modern-sites.js';
 import { blendProfile } from '../src/road-junctions.js';
 import { causewayRoutes, projectRoadNetwork, stairLine, surveyRoads, surveyedTrails } from '../src/road-network.js';
-import { buildRoads } from '../src/roads.js';
+import { buildRoads, prepareRoadRoutes } from '../src/roads.js';
 import { gushanInnerPaths, gushanNorthWalk, gushanSouthWalk, modernWaterWalks } from '../src/modern-plans.js';
-import { beishanLink, modernParkSurfaces, modernPaths, modernRoads } from '../src/modern-survey.js';
+import { modernParkSurfaces, modernPaths, modernRoads } from '../src/modern-survey.js';
 import { terrainSurface } from '../src/terrain.js';
 import { lineDistance, meters, metersPerUnit } from '../src/world.js';
 import { westlakeTrails } from '../src/westlake-trails.js';
@@ -73,7 +73,7 @@ test('核对 2D 与 3D 道路折线来源及孤山补充支线', () => {
   }
   assert.ok(westlakeTrails.length >= 500);
 
-  for (const points of [...modernRoads.beishan, beishanLink, ...modernRoads.nanshan]) {
+  for (const points of [...modernRoads.beishan, ...modernRoads.nanshan]) {
     assert.ok(surveyRoads.some(road => road.layer === 'arterials' && road.points === points));
   }
   for (const [i, points] of modernRoads.parks.entries()) {
@@ -105,4 +105,13 @@ test('核对 2D 与 3D 道路折线来源及孤山补充支线', () => {
       assert.ok(matches, '缺少孤山路段 ' + JSON.stringify(path[0]));
     }
   }
+});
+
+test('北山街末段合并后逐渐收窄至东岸青石步道宽度',()=>{
+  const walk=modernWaterWalks.find(w=>w.shoreShelf);
+  const [x,z]=walk.points.at(-1);
+  const street=prepareRoadRoutes(surveyRoads).find(r=>r.layer==='arterials' && lineDistance(x,z,r.points)<meters(1));
+  assert.ok(street);
+  assert.ok(Math.abs(street.rows.at(-1).halfWidth*2-walk.width)<meters(.01));
+  assert.ok(street.rows.at(-4).halfWidth>street.rows.at(-1).halfWidth);
 });

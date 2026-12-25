@@ -1,3 +1,4 @@
+import { huagangLinks, gushanSouthWalk } from './modern-plans.js';
 import * as T from 'three';
 import { distantPlantGeometry } from './distant-plants.js';
 import { trunkBounds } from './building-collision.js';
@@ -9,7 +10,7 @@ import { ezCanopyBounds, isEzWoodland, showSpecimen, treeSeason, variantCount } 
 import { isUnderstoryShrub, isNativeUnderstory, nativeUnderstorySpecies, understoryMaterial } from './native-understory.js';
 import { chapters, geography } from './history.js';
 import { closedRing, historicBankDistance, modernBankDistance } from './lake-layout.js';
-import { tenScenes, poolsStele } from './modern-sites.js';
+import { towerSite, tenScenes, poolsStele } from './modern-sites.js';
 import { bridgeCenters, modernPaths, modernWater, xiaoyingShore } from './modern-survey.js';
 import { roadAlignment } from './roads.js';
 import { coast, innerForestBounds, lineDistance, meters, metersPerUnit, widths } from './world.js';
@@ -69,6 +70,11 @@ export function vegetation(
 
   function add(kind, x, y, z, height, width = 1, angle = rng() * Math.PI * 2) {
     // Keep a specimen's variant independent of view, batch visibility and clearance order.
+    if (bankDistance===modernBankDistance && x> -19 && x< -3 && z> -28.5 && z< -18 &&
+        (kind==='ezMetasequoia' || kind==='ezMaple')) {
+      kind=kind==='ezMaple'?'ezOsmanthus':'ezCamphor';
+      height=Math.min(height,meters(kind==='ezCamphor'?11:6));
+    }
     const tree = isEzWoodland(kind);
     const glb = tree || kind === 'reed' || kind === 'shrubAzalea' || kind === 'shrubShore';
     const variant = glb ? 1 + Math.abs(Math.floor(371*x+913*z)) % variantCount(kind) : 1;
@@ -416,6 +422,17 @@ export function vegetation(
       patch(x,z,kind,h*(.84+rng()*.32),.8+rng()*.18,waterAngle(x,z));
     }
 
+    // Small crowns and shrubs fit the strip between the Gushan road and water.
+    const edgeWalk=roadAlignment(gushanSouthWalk,meters(5.2));
+    for(let run=meters(7);run<edgeWalk.getLength();run+=meters(5.3)) {
+      const t=run/edgeWalk.getLength(),a=edgeWalk.getPointAt(t),dir=edgeWalk.getTangentAt(t);
+      if (a.x> -6.9 || Math.abs(a.x+12.18)<.17 || Math.abs(a.x+11.02)<.2) continue;
+      const offset=meters(5.35+rng()*.7);
+      const x=a.x-dir.z*offset,z=a.z+dir.x*offset;
+      if (bankDistance(x,z)<meters(.65)) continue;
+      patch(x,z,rng()<.42?'ezShoreWillow':'ezOsmanthus',5.6+rng()*1.75,.54,waterAngle(x,z));
+    }
+
     // Short clusters follow the surveyed waterline. Check the rendered ground
     // height as well as the survey to avoid plants floating above sloped banks.
     for (const ring of modernWater.flat()) {
@@ -458,6 +475,69 @@ export function vegetation(
         along-=span;
       }
     }
+
+    // Stagger the crowns on both sides of the path and around the retaining wall.
+    // Leave the south stair and the view of the tower clear.
+    const groveRng=randomizer(977);
+    function canopy(dx,dz,inX,inZ,outer) {
+      const x=towerSite[0]+meters(dx),z=towerSite[1]+meters(dz);
+      if (bankDistance(x,z)<meters(1.5)) return;
+      const perimeter=!outer && dz<41 && Math.max(Math.abs(dx),Math.abs(dz))<40;
+      const height=(perimeter?18:outer?10:13)+groveRng()*5;
+      const kind=groveRng()<.64?'ezCamphor':'ezAsh';
+      const tree=add(kind,x,heightAt(x,z)-meters(.21),z,meters(height),.82+groveRng()*.22);
+      tree.useVariantBounds=true;
+      const tilt=(perimeter ? .31 : outer ? .07 : .15)+groveRng()*.12;
+      tree.tilt=[inZ*tilt,-inX*tilt];
+      if (groveRng()<.76) {
+        const px=x+meters(groveRng()*3-1.5),pz=z+meters(groveRng()*3-1.5);
+        add('shrubAzalea',px,heightAt(px,pz)-meters(.08),pz,meters(1.3+groveRng()*1.6),1.25);
+      }
+    }
+    for (let side=0;side<4;side++) {
+      const a=side*Math.PI/2,c=Math.cos(a),s=Math.sin(a);
+      for (let row=0;row<3;row++) for (let u=-38;u<39;u+=2.45+groveRng()*2.5) {
+        if (!side && Math.abs(u)<13.5) continue;
+        const d=36.9+row*4.1+groveRng()*2.7;
+        canopy(c*u+s*d,c*d-s*u,-s,-c,row>0);
+      }
+    }
+    for (const side of [-1,1]) for (let row=0;row<3;row++) {
+      for (let d=46;d<182;d+=2.8+groveRng()*2.6) {
+        const edge=d>75 && d<103 ? 10 : d>127 && d<151 ? 8 : 4.5;
+        const opening=d<65 ? 5*(65-d)/19 : 0;
+        const x=side*(edge+4.5+opening+row*4.4+groveRng()*2.4);
+        canopy(x,d,-side,0,row>0);
+      }
+    }
+    // Underplant the strips between the stairs and the larger canopy trees.
+    // Keep the corners of the two rest platforms and the handrails free.
+    for (const side of [-1,1]) for (const [lo,hi] of [[46,76],[102,128],[150,181]]) {
+      for (let d=lo;d<hi;d+=3.1+groveRng()*1.9) {
+        const x=towerSite[0]+meters(side*(6.45+groveRng()*1.35)),z=towerSite[1]+meters(d);
+        const sapling=add(groveRng()<.55?'ezOsmanthus':'ezCamphor',x,heightAt(x,z)-meters(.13),z,
+          meters(5.5+groveRng()*3.5),.67+groveRng()*.16);
+        sapling.useVariantBounds=true;
+        sapling.tilt=[0,-side*.09];
+      }
+      for (let d=lo;d<hi;d+=1.15+groveRng()*1.45) {
+        const x=towerSite[0]+meters(side*(5.25+groveRng()*1.5)),z=towerSite[1]+meters(d);
+        add('shrubAzalea',x,heightAt(x,z)-meters(.07),z,meters(.85+groveRng()*1.05),.95);
+      }
+    }
+    // A mixed grove replaces the former pavilion and its levelled footprint.
+    for (let i=0;i<22;i++) canopy(46+groveRng()*14,5+groveRng()*23,-1,0,true);
+    for (const path of huagangLinks) for (let i=1;i<path.length;i++) {
+      const [x,z]=path[i-1],dx=path[i][0]-x,dz=path[i][1]-z;
+      const length=Math.hypot(dx,dz);
+      const count=Math.ceil(length/meters(8));
+      for (const side of [-1,1]) for (let k=0;k<count;k++) {
+        const t=(k+.25+groveRng()*.5)/count;
+        const offset=side*meters(4.8+groveRng()*2.8)/length;
+        patch(x+dx*t-dz*offset,z+dz*t+dx*offset,groveRng()<.68?'ezCamphor':'ezAsh',
+          10+groveRng()*4,.82,Math.atan2(dz*side,-dx*side));
+      }
+    }
   }
   const frustum = new T.Frustum();
   const envelope = new T.Box3();
@@ -497,7 +577,6 @@ export function vegetation(
 
   const tiles=new Map();
   const passes=[[],[],[]];
-  const shadowRange=meters(44);
   // Stage only placement indices until the entire view is ready. The current
   // instance matrices stay untouched during a multi-frame visibility pass.
   const queues=[];
@@ -539,7 +618,8 @@ export function vegetation(
       const crown=far.children[0];
       crown.geometry=distantPlantGeometry(crown.geometry,true);
     }
-    if (tree) layer.shadow=makeBatch(layer,Math.min(1024,capacity),true);
+    // Forest canopy shadows are projected in world space from the canopy field + sun vector,
+    // not toggled by player camera distance.
     layer.matrices=new Float32Array(16*capacity);
     layer.colors=new Float32Array(3*capacity);
     passes[isUnderstoryShrub(kind) ? 0 : kind==='stone' ? 1 : 2].push(layer);
@@ -554,18 +634,32 @@ export function vegetation(
     let count=0;
     for (const plant of instances) {
       const {x,y,z,height,width,angle,wash}=plant;
-      dummy.position.set(x,y,z);
-      dummy.rotation.y=angle;
-      dummy.scale.set(height*width,height,height*width);
-      dummy.updateMatrix();
-      // Check the Float32 transform that WebGL will use, including borderline placements.
-      dummy.matrix.toArray(stored);
-      matrix.fromArray(stored);
-      dummy.position.setFromMatrixPosition(matrix);
-      envelope.copy(local).applyMatrix4(matrix).expandByPoint(dummy.position).expandByScalar(meters(.055));
-      const trunk=tree ? trunkBounds(stored[12],stored[13],stored[14],stored[5]) : envelope;
       const bands=plant.useVariantBounds ? ezCanopyBounds(kind,layer.variant) : crown;
-      if (clear && !clear(envelope,trunk,bands,matrix)) continue;
+      const onAscent=tree && bankDistance===modernBankDistance && z>towerSite[1]+meters(42) &&
+        z<towerSite[1]+meters(189) && Math.abs(x-towerSite[0])<meters(23);
+      // Leave the central sightline open even above head height. Where a full
+      // crown clips the balustrade, try a narrower, more upright specimen.
+      let accepted=false,trunk;
+      for (let attempt=0;attempt<(plant.tilt || onAscent ? 4 : 1);attempt++) {
+        const spread=1-attempt*.16,lean=1-attempt*.32;
+        dummy.position.set(x,y,z);
+        dummy.rotation.set((plant.tilt?.[0]??0)*lean,angle,(plant.tilt?.[1]??0)*lean,'ZXY');
+        dummy.scale.set(height*width*spread,height,height*width*spread);
+        dummy.updateMatrix();
+        dummy.matrix.toArray(stored);
+        matrix.fromArray(stored);
+        dummy.position.setFromMatrixPosition(matrix);
+        envelope.copy(local).applyMatrix4(matrix).expandByPoint(dummy.position).expandByScalar(meters(.055));
+        if (onAscent && bands.some(band=>{
+          const bounds=band.clone().applyMatrix4(matrix);
+          return bounds.min.x<towerSite[0]+meters(4.5) && bounds.max.x>towerSite[0]-meters(4.5);
+        })) continue;
+        trunk=tree ? trunkBounds(stored[12],stored[13],stored[14],stored[5]) : envelope;
+        if (clear && !clear(envelope,trunk,bands,matrix)) continue;
+        accepted=true;
+        break;
+      }
+      if (!accepted) continue;
       if (tree && !reserveStem(x,z,Math.max(meters(.84),height*width*.057))) continue;
       if (!tree && !isUnderstoryShrub(kind) && hasGroundObstacle(envelope,kind!=='stone')) continue;
       if (isUnderstoryShrub(kind) || kind==='stone') {
@@ -602,7 +696,6 @@ export function vegetation(
     batch.instanceColor.array.set(layer.colors);
     finishPlantBatch(batch,count,meters(1.8));
     batch.visible=false;
-    if (layer.shadow) {layer.shadow.visible=false;layer.shadow.count=0;}
     if (layer.far) {layer.far.visible=false;layer.far.count=0;}
   }
 
@@ -661,24 +754,7 @@ export function vegetation(
   // Keep three layers through gaps in the foliage. Exposed ridges stay visible at any distance.
   const bins=2048, units=bins/(2*Math.PI);
   const front=new Float32Array(bins),middle=new Float32Array(bins),back=new Float32Array(bins);
-  const visibleTiles=[],distant=[];
-  const skyline=new Float32Array(bins);
-  function submitDistant(eye,focal) {
-    // More canopy overlap in the aerial view. Keep the near ground and ridge untouched.
-    const aerial=T.MathUtils.smoothstep(eye.y,meters(70),meters(115));
-    for (const p of distant) {
-      // Always keep the highest crowns in each azimuth bin, including sparse ridges.
-      const distance=Math.hypot(p.x-eye.x,p.z-eye.z);
-      const gap=skyline[p.bin]*distance-(p.y-eye.y+p.height*1.04);
-      if (gap>p.height*.32) {
-        const pixels=p.height*focal/distance;
-        const density=T.MathUtils.smoothstep(pixels,2,25+6*aerial);
-        const fade=T.MathUtils.smoothstep(distance,meters(360),meters(760));
-        if (p.rank>1-(.84+.06*aerial)*fade*(1-density)) continue;
-      }
-      submit(p,p.layer.far ?? p.layer.batch);
-    }
-  }
+  const visibleTiles=[];
   const sphere=new T.Sphere();
   function drawTile(tile,eye,focal) {
     for (const p of tile.trees) {
@@ -689,19 +765,13 @@ export function vegetation(
       const radius=p.height*p.width*.54;
       sphere.center.set(p.x,p.y+.5*p.height,p.z);
       sphere.radius=radius+p.height*.46;
-      const local=d<shadowRange;
-      if (!local && !frustum.intersectsSphere(sphere)) continue;
+      if (!frustum.intersectsSphere(sphere)) continue;
       if (horizontal>meters(96)) {
         const bin=Math.floor(Math.atan2(dz,dx)*units+bins);
         const top=(dy+p.height*1.04)/horizontal;
         const span=Math.ceil(radius*units/horizontal);
         const horizon=horizontal>meters(470) && p.height*focal<d*20 ? middle : back;
         if (horizontal>meters(185) && top<horizon[bin%bins] && top<horizon[(bin-span)%bins] && top<horizon[(bin+span)%bins]) continue;
-        if (horizontal>meters(360)) {
-          p.bin=bin%bins;
-          skyline[p.bin]=Math.max(skyline[p.bin],top);
-          distant.push(p);
-        }
         const crest=(dy+p.height*.82)/horizontal;
         const r=Math.floor(span*.54);
         if (season!=='winter' || p.layer.evergreen) {
@@ -714,9 +784,7 @@ export function vegetation(
           }
         }
       }
-      if (horizontal>meters(360)) continue;
-      const shadow=p.layer.shadow;
-      submit(p,local && shadow.queue.count<shadow.instanceMatrix.count ? shadow : distanceBatch(p,d));
+      submit(p,distanceBatch(p,d));
     }
     // Thin subpixel stems by a fixed per-plant rank. Do not change their geometry.
     if (!tile.maxLimit || tile.distance>Math.min(meters(900),tile.maxLimit*focal)) return;
@@ -737,7 +805,6 @@ export function vegetation(
       drawTile(visibleTiles[cursor++],lastEye,focal);
       if (!immediate && cursor%16===0 && performance.now()>=deadline) return;
     }
-    submitDistant(lastEye,focal);
     for (const queue of queues) upload(queue);
     presentedEye.copy(lastEye);
     presentedRotation.copy(lastRotation);
@@ -787,10 +854,9 @@ export function vegetation(
       visibleTiles.length=0;
       for (const tile of tiles.values()) {
         tile.distance=tile.bounds.distanceToPoint(position);
-        if (tile.distance<shadowRange || frustum.intersectsBox(tile.bounds)) visibleTiles.push(tile);
+        if (frustum.intersectsBox(tile.bounds)) visibleTiles.push(tile);
       }
       visibleTiles.sort((a,b)=>a.distance-b.distance);
-      skyline.fill(-Infinity);distant.length=0;
       front.fill(-Infinity);middle.fill(-Infinity);back.fill(-Infinity);
       for (const queue of queues) queue.count=0;
       cursor=0;

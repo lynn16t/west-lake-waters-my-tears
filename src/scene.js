@@ -17,7 +17,7 @@ import { visiblePeopleAtStage } from './su-campaign.js';
 import { closedRing, historicBankDistance, historicBanks, historicShore, modernBankDistance, modernCoast } from './lake-layout.js';
 import { modernWater } from './modern-survey.js';
 import { modernCompounds, offsetPoint } from './modern-plans.js';
-import { modernSites, moonTerrace, poolTowers } from './modern-sites.js';
+import { modernSites, moonTerrace, poolTowers, towerSite } from './modern-sites.js';
 import { scenicGuestsBySite, scenicStories } from './scenic-stories.js';
 import { createInkCalligraphy } from './ink-calligraphy.js';
 import { createInkMistSystem } from './ink-mist.js';
@@ -25,11 +25,12 @@ import { createInkPostPipeline } from './ink-post.js';
 import { randomizer, removeTree, scenery } from './scenery.js';
 import { sceneTreeIndex } from './soundscape-trees.js';
 import { loadTerrain } from './terrain.js';
+import { setActiveCanopyShade, setCanopySun } from './canopy-shadow.js';
 import { inkBounds, inkCanopyBounds, setInkFloraStyleMix, setInkWind } from './ink-flora.js';
 import { lakesideLawn } from './lawn.js';
 import { vegetation } from './vegetation.js';
 import { wildlife, makeInkBird } from './wildlife.js';
-import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightBounds, flightClearance, gazeScore, headingTo, inspectionPoint, isAtFlightBoundary, leaveRadius, meters, metersPerUnit, nearbyStory, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
+import { approachPosition, arrivalRadius, canMoveTo, clampFlight, compassName, distanceTo, flightBounds, flightClearance, gazeScore, headingTo, inspectionPoint, isAtFlightBoundary, meters, metersPerUnit, regions, suConstruction, surfaceHeight, wrapHeading } from './world.js';
 
 const lakeThemes = {
   spring: { fog: 0xd4e4df, near: 0x24593b, far: 0x527360, sky: 0xffefd0, bank: 0x7a9670, air: 0x72aed6 },
@@ -64,9 +65,17 @@ const centerRay = new T.Vector2(0, 0);
 const smooth = (value, min, max) => T.MathUtils.smoothstep(value, min, max);
 const holdSeconds = .67;
 const lookLimit = Math.PI / 2 - .018;
-const shadowRadius = meters(56);
-const overviewSun = new T.Vector3(-14,27,7).normalize();
-const sunOffset = new T.Vector3(-.70,.62,.714).normalize();
+// World-space architectural shadow domain covering the playable scenic basin (not player-centered).
+const shadowRadius = meters(1520);
+const shadowCenter = new T.Vector3(-5, 0, 6);
+// +X is east and +Z south. Ten minutes of daylight, then a short
+// twilight below the horizon before the next sunrise.
+export function lakeSun(seconds,out=new T.Vector3()) {
+  const t=(seconds+216)%660;
+  const angle=Math.PI*(t<600?t/600:1+(t-600)/60);
+  const altitude=Math.sin(angle);
+  return out.set(Math.cos(angle),altitude*.87,.24+.31*altitude).normalize();
+}
 const shadowRight = new T.Vector3();
 const shadowUp = new T.Vector3();
 const up = new T.Vector3(0,1,0);
@@ -158,7 +167,7 @@ function westLakeSky(renderer,stage,sky) {
 function atmosphere() {
   const uniforms = { horizon:{value:new T.Color()}, upper:{value:new T.Color()}, drift:{value:0}, glow:{value:0},
     tSky:{value:null},skyStrength:{value:0},
-    moonlight:{value:0}, moonDir:{value:new T.Vector3()}, uInkMix:{value:0} };
+    moonlight:{value:0}, sunDir:{value:lakeSun(0)},moonDir:{value:new T.Vector3()}, uInkMix:{value:0} };
   const material = new T.ShaderMaterial({
     uniforms,side:T.BackSide,depthWrite:false,depthTest:false,
     vertexShader:`varying vec3 vDir;
@@ -168,7 +177,7 @@ function atmosphere() {
       uniform sampler2D tSky;
       uniform float skyStrength;
       uniform float drift,glow,moonlight,uInkMix;
-      uniform vec3 moonDir;
+      uniform vec3 moonDir,sunDir;
       varying vec3 vDir;
       float pigment(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
       float cloud(vec2 p){
@@ -190,7 +199,8 @@ function atmosphere() {
         float vapour=fbmCloud(p);
         float wisps=smoothstep(.40,.76,vapour)*smoothstep(.015,.15,altitude)*(1.-smoothstep(.46,.84,altitude));
         float cloudRim=smoothstep(.44,.64,vapour)*(1.-smoothstep(.64,.82,vapour))*smoothstep(.02,.18,altitude);
-        float light=pow(max(0.,dot(d,normalize(vec3(-.51,.22,.63)))),9.);
+        float sunCos=clamp(dot(d,sunDir),0.,1.);
+        float light=pow(sunCos,9.)*smoothstep(-.15,.08,sunDir.y);
         vec3 cloudBase=mix(vec3(.88,.90,.92),vec3(.98,.95,.89),light*.75 + .25);
         paper=mix(paper,cloudBase,wisps*.54) + vec3(.11,.09,.06)*cloudRim*light + vec3(.08,.07,.04)*light;
         if (uInkMix > .001) {
@@ -200,7 +210,11 @@ function atmosphere() {
           xuanSky += vec3(.05,.045,.025)*light;
           paper = mix(paper, xuanSky, uInkMix);
         }
-        float sunset=pow(max(0.,dot(d,normalize(vec3(-.91,.095,.25)))),9.);
+        float sunset=light;
+        float lowSun=1.-smoothstep(.0,.36,sunDir.y);
+        paper=mix(paper,vec3(1.,.59,.29),.43*light*lowSun);
+        paper+=vec3(1.,.87,.57)*(smoothstep(.99985,.99996,sunCos)+.21*pow(sunCos,260.))*smoothstep(0.,.028,altitude);
+        paper*=mix(.66,1.,smoothstep(-.8,.15,sunDir.y));
         paper=mix(paper,vec3(1.,.63,.38),sunset*glow*(1.-smoothstep(.06,.56,altitude))*(1.-uInkMix*.42));
         float lunar=length(d-moonDir);
         vec3 night=mix(vec3(.14,.25,.35),vec3(.07,.12,.23),smoothstep(.0,.55,altitude));
@@ -402,13 +416,19 @@ function water() {
         }
         float ripple=0.;
         if (uRain>0. && w3>0.) {
-          vec2 cell=p*1.8;
-          vec2 scatter=hash2(floor(cell));
-          float age=fract(uTime*1.4+scatter.x);
-          vec2 radius=fract(cell)-.5-.21*scatter;
-          float ring=length(radius)-.31*age;
-          ripple=(1.-smoothstep(.01,.05+pxM,abs(ring)))*(1.-age)*uRain*w3;
-          slope+=radius/max(length(radius),.001)*ripple*clamp(ring*45.,-1.,1.)*.13;
+          // Stagger both the clock and centre of each impact. Leave a quiet
+          // phase between rings and suppress subpixel circles in aerial views.
+          vec2 cell=mat2(.8,.6,-.6,.8)*p*.58;
+          vec2 id=floor(cell),seed=hash2(id);
+          float tick=uTime*(.54+.14*seed.y)+seed.x;
+          vec2 scatter=hash2(id+floor(tick)*vec2(17.31,7.13));
+          float age=fract(tick)*1.85;
+          vec2 radius=(fract(cell)-.5-.33*scatter)/.58;
+          float ring=length(radius)-(.035+.205*age);
+          float fade=smoothstep(0.,.24,age)*(1.-smoothstep(.27,1.,age));
+          ripple=(1.-smoothstep(.009,.032+min(pxM,.06),abs(ring)))*fade*uRain*w3*
+            (1.-smoothstep(.055,.23,pxM));
+          slope+=radius/max(length(radius),.001)*ripple*clamp(ring*42.,-1.,1.)*.055;
         }
         slope *= 1. - uInkMix * .20;
         vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
@@ -431,7 +451,7 @@ function water() {
         }
         float waterDetail = 1. - smoothstep(${meters(110)}, ${meters(520)}, range);
         color *= 1. + swellHeight * .062 * (.28 + .72 * waterDetail);
-        color+=ripple*.12-uRain*w3*.018;
+        color+=ripple*.034-uRain*w3*.018;
         // Muted green body colour with broad, stationary variations in silt.
         float daylight=(1.-uInkMix)*(1.-uMoonlight);
         color*=1.+.16*currentPot.x*daylight;
@@ -447,6 +467,7 @@ function water() {
         vec2 reflectedUV=projected.xy/max(.0001,projected.w)*.5+.5;
         vec2 margin=min(reflectedUV,1.-reflectedUV);
         float valid=reflectionReady*step(.0001,projected.w)*smoothstep(.001,.024,min(margin.x,margin.y));
+        valid*=1.-smoothstep(${meters(220)},${meters(450)},uEye.y);
         vec3 deflection=reflect(-view,normal)-reflect(-view,vec3(0.,1.,0.));
         vec2 distortion=(mat3(reflectionProjection)*deflection).xy;
         reflectedUV=clamp(reflectedUV+clamp(distortion,vec2(-.42),vec2(.42))*.038*valid,.002,.998);
@@ -463,9 +484,10 @@ function water() {
         sky*=mix(vec3(1.),vec3(.79,.94,.78),daylight);
 
         color=mix(color,sky,reflectance);
-        vec3 halfSun=normalize(uSun+view);
-        float sun=pow(max(0.,dot(normal,halfSun)),240.)*.62
-          +pow(max(0.,dot(normal,halfSun)),26.)*.13;
+        // Anchor the broad glint to the lake, independent of the flight camera.
+        vec3 toLake=normalize(vec3(-vLake.x,${meters(740)},-vLake.z));
+        vec3 halfSun=normalize(uSun+toLake);
+        float sun=pow(max(0.,dot(normal,halfSun)),190.)*.15*smoothstep(.0,.18,uSun.y);
         vec3 glintTint=mix(vec3(1.0,.94,.78),vec3(1.0,.76,.46),clamp(uGlow,0.,1.));
         color+=glintTint*sun*(1.-uMoonlight)*(1.-uInkMix*.38);
         if (uMoonlight>0.) {
@@ -529,7 +551,7 @@ function snowfield() {
         vec2 q=gl_PointCoord-.5;
         float flake=(1.-smoothstep(.05,.48,length(q)))*.78;
         float streak=(1.-smoothstep(.025,.11,abs(q.x+q.y*.31)))*(1.-smoothstep(.25,.5,abs(q.y)));
-        gl_FragColor=vec4(mix(vec3(.95,.94,.91),vec3(.70,.79,.84),rain),mix(flake,streak*.54,rain));
+        gl_FragColor=vec4(mix(vec3(.95,.94,.91),vec3(.70,.79,.84),rain),mix(flake,streak*.38,rain));
       }`,
   });
   const mesh = new T.Points(geometry, material);
@@ -539,7 +561,9 @@ function snowfield() {
     mesh,
     rain: material.uniforms.rain,
     update(time, position, ground=0, roof=null) {
-      for (let i = 0; i < count; i++) {
+      const visible=material.uniforms.rain.value ? 155 : count;
+      geometry.setDrawRange(0,visible);
+      for (let i = 0; i < visible; i++) {
         const [x, y, z, speed] = seeds[i];
         positions[i * 3] = position.x + meters((x - .5) * 38 + Math.sin(z * 7 + time * .41) * 1.38);
         positions[i * 3 + 1] = ground+meters((((y - time * (.065 + .042 * speed)) % 1 + 1) % 1) * 7.4);
@@ -578,6 +602,8 @@ export class LakeScene {
     this.renderer.shadowMap.needsUpdate = true;
     this.lastShadowUpdate = -Infinity;
     this.lastShadowAnchor = new T.Vector3(Infinity, Infinity, Infinity);
+    this.lastShadowSunDir = new T.Vector3(Infinity, Infinity, Infinity);
+    this.shadowDirty = true;
     // Three r187 folds PCFSoftShadowMap into the filtered PCF implementation.
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.setAnimationLoop(timestamp => this.frame(timestamp));
@@ -589,17 +615,18 @@ export class LakeScene {
     this.stage.environmentIntensity = 0.56;
     this.ambient = new T.HemisphereLight(0xc4dff7, 0x7b9473, 0.96);
     this.light = new T.DirectionalLight(0xfff0d4, 2.55);
-    this.light.position.copy(overviewSun).multiplyScalar(meters(105));
+    lakeSun(0,this.light.position).multiplyScalar(meters(1600));
     this.light.castShadow = true;
     const {shadow} = this.light;
-    shadow.mapSize.set(2048,2048);
-    shadow.bias = -.00018;
-    shadow.normalBias = meters(.024);
-    shadow.radius = 2.6;
+    const shadowSize = Math.min(4096, this.renderer.capabilities?.maxTextureSize || 2048);
+    shadow.mapSize.set(shadowSize,shadowSize);
+    shadow.bias = -.00045;
+    shadow.normalBias = meters(.18);
+    shadow.radius = 2.0;
     Object.assign(shadow.camera,{left:-shadowRadius,right:shadowRadius,bottom:-shadowRadius,top:shadowRadius,
-      near:meters(2),far:meters(205)});
+      near:meters(20),far:meters(4500)});
     shadow.camera.updateProjectionMatrix();
-    this.shadowAnchor = new T.Vector3();
+    this.shadowAnchor = shadowCenter.clone();
     this.sunDirection = new T.Vector3();
     this.water = water();
     this.sky = atmosphere();
@@ -630,6 +657,8 @@ export class LakeScene {
     this.walker = initWalker({camera:this.camera, keys:this.keys, unitsPerMeter:meters(1), eyeHeight:1.68, speed:5.4, sprintSpeed:14, gravity:19, enabled:false});
     this.loader = createSceneLoader({
       renderer:this.renderer, scene:this.stage, camera:this.camera, container,
+      suppressOverlay:handlers.suppressLoadingOverlay,
+      onStage:handlers.onLoadStage,
       renderFrame:()=>{
         this.drawScene(performance.now());
         return this.inkPost.lastStats;
@@ -638,7 +667,6 @@ export class LakeScene {
     });
     this.velocity = new T.Vector3();
     this.mouseDelta = new T.Vector2();
-    this.blocked = new Set();
     this.present = chapters.at(-1);
     this.guideMode=handlers.guideMode;
     this.yaw = 0;
@@ -680,7 +708,7 @@ export class LakeScene {
   }
 
   start(chapter) {
-    return this.prepareScene(chapter, async ()=>{
+    return this.prepareScene(this.present, async ()=>{
       await this.initializeWorld(chapter);
       return this.world;
     });
@@ -743,9 +771,13 @@ export class LakeScene {
       const [x,z]=site.position;
       const [vx,vz]=site.view, length=Math.hypot(vx,vz);
       const dx=vx/length,dz=vz/length;
-      const setback=meters(id==='leifeng-view'?180:7);
+      const setback=meters(7);
       const anchor=entries[0].position??[x+dx*setback,0,z+dz*setback];
       return [id,entries.map((entry,index)=>{
+        if (id==='leifeng-view') {
+          const px=x+meters([-7.5,7.5,13.5][index]??-14),pz=z+meters(29.8);
+          return {...entry,place:site.name,position:[px,0,pz],view:[px,0,pz+1]};
+        }
         const side=meters([0,-4.2,4.2,-8.4][index]??(index-2)*4.2);
         const depth=meters(index%2 ? -1.2 : 0);
         const position=entry.position??[anchor[0]+dz*side+dx*depth,0,anchor[2]-dx*side+dz*depth];
@@ -827,7 +859,10 @@ export class LakeScene {
       this.stops=null;
       this.suAnchors=null;
       this.placeResidents();
-      this.lawn.setGround(this.terrainHeight,modernBankDistance,this.world.lawnClear,chapter.theme);
+      const shade=(this.modern?this.terrain.modern:this.terrain.historic).shadeField;
+      setActiveCanopyShade(shade);
+      this.shadowDirty=true;
+      this.lawn.setGround(this.terrainHeight,modernBankDistance,this.world.lawnClear,chapter.theme,shade);
       if (this.handlers.audio) this.handlers.audio.setEnvironment(...this.world.soundEnvironment);
     } else if (rebuild) {
       this.stops=null;
@@ -851,10 +886,18 @@ export class LakeScene {
         return crown.every(part=>!overlaps(band.copy(part).applyMatrix4(matrix).expandByScalar(meters(.055))));
       };
       for (const bounds of cast) this.structures.addBody(bounds,bounds.phase);
-      keepSceneryPlants(this.world.root,clearance,this.structures.addBody);
-      this.vegetation.setClearance(clearance,this.structures.addBody,this.world.root);
+      const shade=(modern?this.terrain.modern:this.terrain.historic).shadeField;
+      shade.reset();
+      setActiveCanopyShade(shade);
+      this.shadowDirty=true;
+      const register=(box,source)=>{
+        this.structures.addBody(box,source);
+        shade.add(box);
+      };
+      keepSceneryPlants(this.world.root,clearance,register);
+      this.vegetation.setClearance(clearance,register,this.world.root);
       this.world.lawnClear=bounds=>clearance(bounds) && !this.vegetation.hasGroundObstacle(bounds);
-      this.lawn.setGround(this.terrainHeight,modern ? modernBankDistance : historicBankDistance,this.world.lawnClear,chapter.theme);
+      this.lawn.setGround(this.terrainHeight,modern ? modernBankDistance : historicBankDistance,this.world.lawnClear,chapter.theme,(this.modern?this.terrain.modern:this.terrain.historic).shadeField);
       if (this.handlers.audio) {
         const [x,z]=modernCompounds.jingci.point(0,0);
         this.world.soundEnvironment=[sceneTreeIndex(this.vegetation.root,this.world.root),
@@ -899,7 +942,7 @@ export class LakeScene {
 
   applyLakeLight() {
     const chapter=this.chapter;
-    const scenic=this.modern ? scenicLight[this.focusedSite?.id] : null;
+    const scenic=this.modern ? scenicLight[this.memory?.guest.site ?? this.focusedSite?.id] : null;
     const theme=this.modern ? {...lakeThemes.present,...scenic} : lakeThemes[chapter.theme];
     const ink = this.inkWeight ?? 0;
     const isSnow = chapter.id === 'snow';
@@ -978,12 +1021,19 @@ export class LakeScene {
     for (const entry of lineUp) {
       const resident=this.residents.get(entry.id);
       let [x,,z]=entry.position;
+      if (this.modern && (entry.id==='relic'||entry.id==='rubble')) {
+        x=towerSite[0]+meters(entry.id==='relic'?-14:-20);
+        z=towerSite[1]+meters(29.5);
+      }
       const atPlumCourt=entry.id==='plum' && this.suAnchors;
       if (atPlumCourt) [x,z]=plumCourt;
       if (entry.post) [x,z]=suPosts[entry.post].pos;
       let y=surface(x,z);
       const side=resident.support?.feet.clone().sub(resident.feet);
+      const towerGuest=this.modern && (entry.site==='leifeng-view' || entry.id==='relic' || entry.id==='rubble');
       const suitable=(px,py,pz)=>{
+        if (towerGuest && (Math.abs(px-towerSite[0])>meters(31) || pz<towerSite[1]+meters(27) ||
+          pz>towerSite[1]+meters(32) || Math.abs(px-towerSite[0])<meters(5))) return false;
         if (atPlumCourt && historicBankDistance(px,pz)<meters(13)) return false;
         const positions=[[px,py,pz,resident]];
         if (side) positions.push([px+side.x,surface(px+side.x,pz+side.z),pz+side.z,resident.support]);
@@ -1037,51 +1087,70 @@ export class LakeScene {
     if (this.world) this.reportNavigation();
   }
 
-  clearMemory() {
-    if (!this.memory) return;
-    if (this.memory.effects) {
-      removeTree(this.memory.effects.root);
-      this.snow.mesh.visible=this.chapter.id==='snow' && !this.handlers.reduced;
+  clearMemory(completed=false) {
+    const memory=this.memory;
+    if (!memory) return;
+    this.memory=null;
+    const {resident,guest,effects}=memory;
+    resident.update(0,this.clock,this.handlers.reduced,this.camera);
+    if (guest.id==='plum') resident.setPropsVisible(false);
+    if (effects) {
+      removeTree(effects.root);
+      this.snow.mesh.visible=false;
       this.snow.rain.value=0;
       this.sky.uniforms.moonlight.value=0;
       this.water.uniforms.uMoonlight.value=0;
-      this.applyLakeLight();
     }
-    this.memory=null;
+    if (guest.site) this.applyLakeLight();
     this.inkCalligraphy?.setActivePoem(null);
-    this.handlers.onMemory(null);
+    this.aimHit=null;
+    this.aimAt=-Infinity;
+    this.gazeElapsed=0;
+    this.handlers.onMemory(null,null,0,completed?guest:null);
   }
 
-  playScenic(guest) {
-    if (!this.modern || this.memory) return;
-    if (guest.historicalChapter) {
-      const siteReturn={id:guest.site,guest:guest.id,position:this.camera.position.clone(),yaw:this.yaw,pitch:this.pitch};
-      this.enter(chapters.find(chapter=>chapter.id===guest.historicalChapter),true);
-      this.siteReturn=siteReturn;
-      this.play();
-      return;
-    }
-    this.route=null;
-    this.buildCamera=null;
-    if (this.state==='playing') this.setState(this.episode ? 'ready' : 'roam');
-    this.focusedSite=this.world.sites.get(guest.site);
-    this.applyLakeLight();
+  // Ordinary stories animate the already placed resident. Only a campaign
+  // stage may replace the terrain, move the construction camera or edit a dyke.
+  playScenic(guest,subject=null) {
+    if (this.loading || this.memory || this.state==='playing') return;
+    const campaignSide=this.campaignStage && this.actor?.support && subject===this.actor.support && guest===this.episode;
+    if (!this.modern && !campaignSide) return;
     const resident=this.residents.get(guest.id);
-    this.siteViewOrigin=this.camera.position.clone();
-    this.memory={guest,resident,elapsed:0,effects:this.createScenicEffects(guest)};
-    const poemText = guest.source?.quote || scenicStories[guest.site]?.quote || guest.beats.at(-1)?.[1] || '';
-    if (poemText) {
-      const anchor = resident.mark;
-      this.inkCalligraphy?.setActivePoem({
-        text: poemText,
-        signature: guest.person,
-        seal: (guest.person || '西湖').slice(0, 2),
-        position: [anchor.x + meters(2.6), anchor.y + meters(4.6), anchor.z],
-        heightM: 7.4,
-      });
+    if (!resident?.root.visible) return;
+    const side=!!subject && subject===resident.support;
+    const story=side ? subject.story : guest;
+    const beats=story.beats ?? [[0,guest.caption]];
+    const duration=story.duration ?? resident.duration;
+    this.arrival=null;
+    this.route=null;
+    this.cursorMotion=false;
+    this.buildCamera=null;
+    this.velocity.setScalar(0);
+    this.heldSubject=subject ?? resident;
+    this.gazeElapsed=0;
+    if (guest.id==='plum') resident.setPropsVisible(true);
+    const effects=guest.site ? this.createScenicEffects(guest) : null;
+    const speaker=side ? {...guest,person:story.role,support:true} : guest;
+    this.memory={guest:speaker,resident,side,beats,duration,elapsed:0,effects};
+    if (guest.site) this.applyLakeLight();
+    const poem=side ? null : guest.quote || guest.source?.quote || scenicStories[guest.site]?.quote || guest.beats?.at(-1)?.[1];
+    if (poem) {
+      const anchor=resident.mark;
+      this.inkCalligraphy?.setActivePoem({text:poem,signature:guest.person,seal:guest.person.slice(0,2),
+        position:[anchor.x+meters(2.6),anchor.y+meters(4.6),anchor.z],heightM:7.4});
     }
-    this.handlers.onMemory(guest,guest.beats[0][1],0);
+    this.handlers.onMemory(speaker,beats[0][1],0);
     this.reportNavigation();
+  }
+
+  updateMemory(dt) {
+    if (!this.memory) return;
+    const {guest,resident,side,beats,duration,effects}=this.memory;
+    const elapsed=this.memory.elapsed+=dt;
+    if (elapsed>=duration) return this.clearMemory(true);
+    resident.update(side?0:elapsed,this.clock,this.handlers.reduced,this.camera,side?elapsed:null);
+    if (effects) this.updateScenicEffects(guest,effects,elapsed);
+    this.handlers.onMemory(guest,beats.findLast(([time])=>time<=elapsed)[1],elapsed/duration);
   }
 
   createScenicEffects(guest) {
@@ -1159,20 +1228,17 @@ export class LakeScene {
     this.route = null;
     this.cursorMotion = false;
     this.buildCamera = null;
-    this.siteReturn = null;
     this.heldSubject = null;
     this.aimHit = null;
     this.velocity.setScalar(0);
     this.campaignStage = stage === 'W4' ? null : stage;
 
     if (stage === 'W4') {
-      if (this.episode) this.leave();
-      else this.loadWorld(this.present);
+      this.leave();
     } else {
       if (keepCamera && !playAnimation) {
         this.clearMemory();
         this.focusedSite = null;
-        this.supportElapsed = null;
         this.actor?.setPropsVisible(false);
         this.actor = null;
         this.inkCalligraphy?.setActivePoem(null);
@@ -1210,18 +1276,17 @@ export class LakeScene {
 
   enter(chapter, frameActor = false, campaignStage = null) {
     this.campaignStage = campaignStage;
-    this.siteReturn=null;
     this.clearMemory();
     this.route = null;
     this.buildCamera = null;
     this.focusedSite = null;
-    this.supportElapsed = null;
     this.velocity.setScalar(0);
     this.actor?.setPropsVisible(false);
-    this.loadWorld(chapter);
+    const worldChapter=campaignStage ? chapters.find(c=>c.id==='causeway') : this.present;
+    if (campaignStage || this.chapter!==worldChapter) this.loadWorld(worldChapter);
     this.episode = chapter;
     this.actor = this.residents.get(chapter.id);
-    this.actor.setPropsVisible(chapter.id!=='causeway' || !campaignStage || campaignStage==='W2');
+    this.actor.setPropsVisible(campaignStage==='W2');
     this.actor.root.updateMatrixWorld(true);
     this.gazeElapsed = 0;
     this.sightAt = -Infinity;
@@ -1241,6 +1306,7 @@ export class LakeScene {
     } else {
       this.inkCalligraphy?.setActivePoem(null);
     }
+    if (this.modern) this.applyLakeLight();
     if (frameActor) this.frameActor();
     else this.clearCameraPosition();
     this.updateView();
@@ -1267,7 +1333,8 @@ export class LakeScene {
   meetPerson(id) {
     const person=this.songCast.find(n=>n.id===id) ?? chapters.find(c=>c.id===id);
     const subject=this.residents.get(id);
-    if (!person || !subject || this.loading) return false;
+    if (!person || !subject || this.loading || !subject.root.visible && !this.campaignStage) return false;
+    this.clearMemory();
     this.endWalking();
     this.stopTravel();
     this.clearInput();
@@ -1292,7 +1359,8 @@ export class LakeScene {
   }
 
   locate(chapter) {
-    if (!this.world) return;
+    if (!this.world || this.loading) return;
+    if (this.campaignStage) return this.meetPerson(chapter.id);
     this.arrival=null;
     this.handlers?.onNewDestination?.();
     if (this.lookMode === 'cursor') this.setLookMode('idle');
@@ -1301,6 +1369,7 @@ export class LakeScene {
 
   overview() {
     if (!this.world) return;
+    this.clearMemory();
     this.focusedSite = null;
     this.applyLakeLight();
     this.stopTravel();
@@ -1397,41 +1466,27 @@ export class LakeScene {
   }
 
   leave() {
-    if (!this.episode) return;
-    this.campaignStage = null;
-    const siteReturn=this.siteReturn;
-    this.siteReturn=null;
     this.clearMemory();
-    this.focusedSite = null;
-    this.buildCamera = null;
-    this.supportElapsed = null;
-    const { x, z } = this.camera.position;
-    for (const chapter of chapters) {
-      if (distanceTo(x, z, chapter) <= leaveRadius) this.blocked.add(chapter.id);
-    }
+    this.campaignStage=null;
+    this.focusedSite=null;
+    this.buildCamera=null;
     this.actor?.setPropsVisible(false);
-    this.actor = null;
-    this.episode = null;
+    this.actor=null;
+    this.episode=null;
     this.inkCalligraphy?.setActivePoem(null);
-    this.loadWorld(this.present);
-    if (siteReturn) {
-      this.focusedSite=this.world.sites.get(siteReturn.id);
-      this.camera.position.copy(siteReturn.position);
-      this.siteViewOrigin=siteReturn.position;
-      this.yaw=siteReturn.yaw;
-      this.pitch=siteReturn.pitch;
-      this.heldSubject=this.residents.get(siteReturn.guest);
-      this.applyLakeLight();
-    }
-    this.clearCameraPosition();
-    this.updateView();
+    if (!this.modern) {
+      this.loadWorld(this.present);
+      this.clearCameraPosition();
+      this.updateView();
+    } else this.applyLakeLight();
     this.handlers.onEpisode(null);
     this.setState('roam');
     this.reportNavigation();
   }
 
   goTo(chapter) {
-    if (!this.world) return;
+    if (!this.world || this.loading) return;
+    if (this.campaignStage) return this.meetPerson(chapter.id);
     this.arrival=null;
     this.handlers?.onNewDestination?.();
     this.clearMemory();
@@ -1452,10 +1507,9 @@ export class LakeScene {
   }
 
   goToSite(id,direct=false) {
-    if (!this.world) return;
+    if (!this.world || !this.modern) return;
     this.arrival=null;
     this.handlers?.onNewDestination?.();
-    if (!this.modern) this.leave();
     const site=this.world.sites.get(id);
     if (!site) return;
     this.clearMemory();
@@ -1474,13 +1528,7 @@ export class LakeScene {
 
   releaseCrane() {
     if (this.loading || !this.crane) return;
-    const {x,z}=this.residents.get('plum').feet;
-    this.endWalking();
-    if (!this.stops) this.flyToPoint(x,z,'孤山放鹤',false,{preserveEpoch:true});
-    if (this.arrival) {
-      this.camera.position.copy(this.arrival.end);
-      this.arrival=null;
-    }
+    this.stopTravel();
     const origin=this.camera.position.clone();
     const forward=this.camera.getWorldDirection(new T.Vector3());
     const side=new T.Vector3().crossVectors(forward,up).normalize();
@@ -1508,7 +1556,7 @@ export class LakeScene {
     this.endWalking();
     this.arrival=null;
     this.handlers?.onNewDestination?.();
-    if (!this.modern && !options.preserveEpoch) this.leave();
+    if (!this.modern && !options.preserveEpoch) return;
     this.clearMemory();
     this.focusedSite = null;
     this.buildCamera = null;
@@ -1739,6 +1787,11 @@ export class LakeScene {
     });
     target.addEventListener('pointerleave', () => { this.lastPointer = null; });
     window.addEventListener('keydown', event => {
+      if (event.code==='Escape' && this.memory && this.handlers.controlsEnabled()) {
+        event.preventDefault();
+        this.clearMemory();
+        return;
+      }
       if (event.code === 'Escape' && !event.repeat && this.lookMode !== 'idle') {
         if (this.handlers.beforeEscape()) {
           event.preventDefault();
@@ -1787,8 +1840,12 @@ export class LakeScene {
   }
 
   play() {
-    if (this.campaignStage && this.campaignStage !== 'W2') return;
-    if (!this.actor || this.supportElapsed !== null || !['ready','complete'].includes(this.state)) return;
+    if (this.modern) {
+      if (this.actor && this.episode) this.playScenic(this.episode,this.actor);
+      return;
+    }
+    if (this.campaignStage !== 'W2' || this.episode?.id!=='causeway') return;
+    if (!this.actor || this.memory || !['ready','complete'].includes(this.state)) return;
     const replay = this.state === 'complete';
     this.gazeElapsed = 0;
     this.elapsed = 0;
@@ -1804,15 +1861,10 @@ export class LakeScene {
     this.handlers.onSupportTarget(null,0);
   }
 
-  playSupport(frameSubject = false) {
+  playSupport() {
     const support = this.actor?.support;
-    if (!support?.hittable() || this.supportElapsed !== null || !['ready','complete'].includes(this.state)) return;
-    this.supportElapsed = 0;
-    this.gazeElapsed = 0;
-    if (frameSubject) this.frameSubject(support,.04);
-    this.handlers.onTarget(null,0);
-    this.handlers.onSupportTarget(null,0);
-    this.handlers.onSupport(0,support.story.beats[0][1]);
+    if (!support?.hittable() || this.memory || !['ready','complete'].includes(this.state)) return;
+    this.playScenic(this.episode,support);
   }
 
   refreshBlockers() {
@@ -1837,11 +1889,11 @@ export class LakeScene {
   }
 
   canInteract() {
-    return this.lookMode !== 'cursor' && this.state !== 'playing' && !this.memory && this.supportElapsed == null && this.handlers.controlsEnabled();
+    return this.lookMode !== 'cursor' && this.state !== 'playing' && !this.memory && this.handlers.controlsEnabled();
   }
 
   interactLocal(id) {
-    if (!this.modern || this.state==='playing' || this.memory || !this.handlers.controlsEnabled()) return;
+    if (!this.modern || this.loading || this.state==='playing' || this.memory || !this.handlers.controlsEnabled()) return;
     const guest=this.localCast.find(guest=>guest.id===id);
     const resident=this.residents.get(id);
     const eye=this.camera.position;
@@ -1892,11 +1944,7 @@ export class LakeScene {
     if (!this.canInteract()) return;
     hit ??= this.scanAim(nearby);
     if (!hit) return;
-    this.heldSubject = hit.subject;
-    if (hit.chapter.site) return this.playScenic(hit.chapter);
-    if (hit.chapter !== this.episode) this.enter(hit.chapter);
-    if (hit.subject.story) this.playSupport();
-    else this.play();
+    this.playScenic(hit.chapter,hit.subject);
   }
 
   floor(x, z, contact = false) {
@@ -2049,7 +2097,10 @@ export class LakeScene {
         }
         if (length < meters(10) || (this.clock - route.progressAt >= 1.8 && movement < meters(.25))) {
           let arrived = false;
-          if (route.personId) arrived=this.meetPerson(route.personId);
+          if (route.personId) {
+            arrived=this.meetPerson(route.personId);
+            if (arrived && route.site?.name) this.handlers.onArrival?.(route.site.name);
+          }
           else if (route.site?.id && this.world?.sites.has(route.site.id)) arrived = this.viewLandmark(route.site.id);
           else if (route.chapter) {
             this.locate(route.chapter);
@@ -2125,17 +2176,6 @@ export class LakeScene {
     }
     this.camera.rotation.set(this.pitch,this.yaw,0);
     this.camera.updateMatrixWorld();
-  }
-
-  updateRegion() {
-    if (this.lookMode === 'cursor' || !this.handlers.controlsEnabled()) return;
-    const { x, z } = this.camera.position;
-    for (const chapter of chapters) {
-      if (this.blocked.has(chapter.id) && distanceTo(x, z, chapter) > leaveRadius) this.blocked.delete(chapter.id);
-    }
-    if (this.guideMode!=='people' || this.episode || this.route || this.camera.position.y - this.floor(x,z) > meters(22)) return;
-    const found = nearbyStory(x, z, this.blocked);
-    if (found) this.enter(found);
   }
 
   sightGuides() {
@@ -2224,7 +2264,6 @@ export class LakeScene {
     this.handlers.onNavigation({
       x, z, yaw: this.yaw, pitch: this.pitch, destination, people: this.guidePeople,
       site:this.focusedSite,
-      returnSite:this.siteReturn?.id,
       scenicContext:this.modern ? this.focusedSite??sightNearby : null,
       construction:this.construction,
       region: nearest.distance < 18 ? nearest.region.title : '外西湖',
@@ -2237,28 +2276,16 @@ export class LakeScene {
   }
 
   updateEncounter(dt) {
-    if (!this.actor) return;
-    const active = this.state === 'playing';
-    if (active) this.elapsed += dt;
-    const moment = Math.min(this.elapsed, this.actor.duration);
-    const support = this.actor.support;
-    if (this.supportElapsed !== null) {
-      this.supportElapsed += dt;
-      if (this.supportElapsed >= support.story.duration) {
-        this.supportElapsed = null;
-        this.sightAt = this.clock;
-        this.handlers.onSupport(null);
-      } else {
-        const cue = support.story.beats.findLast(([at])=>at<=this.supportElapsed);
-        this.handlers.onSupport(this.supportElapsed/support.story.duration,cue[1]);
-      }
-    }
-    this.actor.update(active?moment:0,this.clock,this.handlers.reduced,this.camera,this.supportElapsed);
+    if (!this.actor || this.memory?.resident===this.actor) return;
+    const active=this.campaignStage==='W2' && this.state==='playing';
+    if (active) this.elapsed+=dt;
+    const moment=Math.min(this.elapsed,this.actor.duration);
+    this.actor.update(active?moment:0,this.clock,this.handlers.reduced,this.camera);
     if (active) {
-      const su = this.episode.id === 'causeway' ? suConstruction(moment) : null;
-      this.construction = su?.earth ?? smooth(moment / this.actor.duration, .29, .94);
-      this.world.update(this.construction,su?.bridges);
-      if (su && dt>0 && !this.structures.isClear(this.camera.position)) {
+      const su=suConstruction(moment);
+      this.construction=su.earth;
+      this.world.update(this.construction,su.bridges);
+      if (dt>0 && !this.structures.isClear(this.camera.position)) {
         this.clearCameraPosition();
         this.updateView();
       }
@@ -2267,9 +2294,9 @@ export class LakeScene {
         this.setState('complete');
       }
       else {
-        const phase = su ? moment < 5 ? '苏轼 · 监工　先通泥船的浅口！别叫人挑着百斤泥，再绕半个湖。'
+        const phase = moment < 5 ? '苏轼 · 监工　先通泥船的浅口！别叫人挑着百斤泥，再绕半个湖。'
           : moment < 11 ? '石头哥 · 挑泥　接筐喽！这一担压堤心，下一担填低洼。'
-          : moment < 19.2 ? '鲁木匠 · 打桩　听这声！桩脚坐稳了，抬梁，桥孔给船家留足！' : '苏轼 · 松了口气　慢些收工，先请满载的菱船过一趟！' : '';
+          : moment < 19.2 ? '鲁木匠 · 打桩　听这声！桩脚坐稳了，抬梁，桥孔给船家留足！' : '苏轼 · 松了口气　慢些收工，先请满载的菱船过一趟！';
         this.handlers.onPerformance(this.state,moment/this.actor.duration,phase);
       }
     }
@@ -2319,37 +2346,45 @@ export class LakeScene {
   }
 
   updateLocalShadow() {
-    const {x,y,z} = this.camera.position;
-    const height = y-this.floor(x,z);
-    const detail = 1-smooth(height,meters(24),meters(90));
-    const strength = .82*(1-smooth(height,meters(66),meters(95)));
     const {light} = this;
-    const direction=this.sunDirection.copy(overviewSun).lerp(sunOffset,detail).normalize();
+    const sun=lakeSun(this.handlers.reduced?0:this.clock,this.sunDirection);
+    this.sky.uniforms.sunDir.value.copy(sun);
+    this.water.uniforms.uSun.value.copy(sun);
+    const day=smooth(sun.y,-.04,.26);
+    // Keep the sun-driven shadow vector above the horizon, even at twilight.
+    const direction=vectors.focus.copy(sun);
+    direction.y=Math.max(.32,sun.y);
+    direction.normalize();
+    // Drive world-space forest & understory canopy shadows solely from ground features + sun vector.
+    setCanopySun(direction,day);
     if (!this.memory?.effects && this.chapter.id!=='snow') {
-      light.intensity=1.86+detail*.47;
-      this.ambient.intensity=2.04-detail*.45;
+      light.intensity=2.28*day;
+      this.ambient.intensity=1.28+.35*day;
     }
-    light.castShadow = strength>.001;
-    light.shadow.intensity = strength;
-    const target = this.shadowAnchor;
+    light.castShadow = day>.01;
+    light.shadow.intensity = .72*day;
+    // Anchor the architectural shadow frustum to the fixed playable West Lake basin
+    // rather than chasing the player camera or fading with camera altitude.
+    const target = this.shadowAnchor.copy(shadowCenter);
     if (light.castShadow) {
-      target.set(x-Math.sin(this.yaw)*meters(18),0,z-Math.cos(this.yaw)*meters(18));
-      target.y=this.floor(target.x,target.z)+meters(2);
       shadowRight.crossVectors(up,direction).normalize();
       shadowUp.crossVectors(direction,shadowRight);
-      const texel=2*shadowRadius/light.shadow.mapSize.x;
+      const texel=2*shadowRadius/Math.max(1,light.shadow.mapSize.x);
       for (const axis of [shadowRight,shadowUp]) {
         const coordinate=target.dot(axis);
         target.addScaledVector(axis,Math.round(coordinate/texel)*texel-coordinate);
       }
     }
     light.target.position.copy(target);
-    light.position.copy(target).addScaledVector(direction,meters(105));
-    this.water.uniforms.uSun.value.copy(direction);
+    light.position.copy(target).addScaledVector(direction,meters(1600));
+
     if (light.castShadow) {
-      const movedShadow = target.distanceToSquared(this.lastShadowAnchor) > meters(0.35) ** 2;
-      if (movedShadow || this.clock-this.lastShadowUpdate>.12) {
-        this.lastShadowUpdate=this.clock;
+      const sunMoved = !this.lastShadowSunDir || direction.dot(this.lastShadowSunDir) < 0.999968;
+      const animatingWorld = this.campaignStage === 'W2' && this.playing;
+      if (this.shadowDirty || sunMoved || (animatingWorld && this.clock - this.lastShadowUpdate > .25)) {
+        this.shadowDirty = false;
+        this.lastShadowUpdate = this.clock;
+        if (this.lastShadowSunDir) this.lastShadowSunDir.copy(direction);
         this.lastShadowAnchor.copy(target);
         this.renderer.shadowMap.needsUpdate = true;
       }
@@ -2412,7 +2447,7 @@ export class LakeScene {
       }
       covered = this.hasRoof;
     }
-    const conflict = Boolean(this.memory || this.state === 'playing' || this.supportElapsed != null);
+    const conflict = Boolean(this.memory || this.state === 'playing');
     const result = this.handlers.explore({
       dt, pos, worldStage, covered, clearanceM, conflict,
       moving: this.velocity.length() > meters(.24) || Boolean(this.route && !this.route.passive),
@@ -2473,7 +2508,7 @@ export class LakeScene {
     }
     const effectTime = this.handlers.reduced ? 0 : this.clock;
     const activePoemProgress = this.memory
-      ? this.memory.elapsed / Math.max(0.1, this.memory.resident.duration)
+      ? this.memory.elapsed / Math.max(0.1, this.memory.duration)
       : this.state === 'playing' && this.actor
         ? this.elapsed / Math.max(0.1, this.actor.duration)
         : 1;
@@ -2482,14 +2517,16 @@ export class LakeScene {
     const mistDensity = this.chapter.id === 'snow' ? 1.18 : this.focusedSite?.id === 'peaks' ? 1.24 : 1.0;
     // Keep the whole causeway inside clear air during the aerial reveal.
     // The regular weather and fog are restored even when the player skips the shot.
-    const survey=this.campaignStage==='W2' ||
-      (this.episode?.id==='causeway' && this.state==='playing');
+    const survey=this.campaignStage==='W2';
     const fog=this.stage.fog;
-    if (survey) {
+    const aerial=survey ? 1 : smooth(this.camera.position.y,meters(70),meters(480));
+    if (aerial>0) {
       this.constructionFog.color.copy(fog.color);
+      this.constructionFog.near=T.MathUtils.lerp(fog.near,meters(2450),aerial);
+      this.constructionFog.far=T.MathUtils.lerp(fog.far,meters(5000),aerial);
       this.stage.fog=this.constructionFog;
     }
-    this.water.uniforms.uSurveyView.value=survey ? 1 : 0;
+    this.water.uniforms.uSurveyView.value=aerial;
     try {
       this.reflection?.render(this,timestamp);
       this.inkPost.render(this.stage, this.camera, {
@@ -2497,7 +2534,7 @@ export class LakeScene {
         time: effectTime,
         mistSystem: this.inkMist,
         calligraphySystem: this.inkCalligraphy,
-        mistDensity: survey ? 0 : mistDensity * (this.weatherMist ?? 1),
+        mistDensity: survey ? 0 : (1-.92*aerial)*mistDensity * (this.weatherMist ?? 1),
         enhanceRealistic: true,
       });
     } finally {
@@ -2516,7 +2553,6 @@ export class LakeScene {
     this.lastTime = timestamp;
     this.clock += dt;
     this.updateCamera(dt);
-    this.updateRegion();
     this.stops?.update(this.camera.position,this.campaignStage);
     if (this.campaignStage) for (const person of this.songCast) {
       const resident=this.residents.get(person.id);
@@ -2528,14 +2564,7 @@ export class LakeScene {
       }
     }
     this.updateEncounter(this.lookMode==='cursor' && this.buildCamera && !this.cursorMotion ? 0 : dt);
-    if (this.memory) {
-      const {guest,resident,effects}=this.memory;
-      const elapsed=(this.memory.elapsed+=dt);
-      resident.update(Math.min(elapsed,resident.duration),this.clock,this.handlers.reduced,this.camera);
-      if (effects) this.updateScenicEffects(guest,effects,elapsed);
-      if (elapsed>=resident.duration) this.clearMemory();
-      else this.handlers.onMemory(guest,guest.beats.findLast(([time])=>time<=elapsed)[1],elapsed/resident.duration);
-    }
+    this.updateMemory(dt);
     this.updateExploration(dt);
     this.updateInteraction(dt);
     this.navigationClock += dt;

@@ -170,14 +170,14 @@
     "triangles": 1724
   },
   "pagoda_leifeng": {
-    "KB": 1462.91,
+    "KB": 1912.3,
     "dimensions_m": [
-      59.9967,
-      71.68,
-      59.9967
+      68.0,
+      98.78,
+      219.975
     ],
     "path": "assets/models/arch/pagoda_leifeng.glb",
-    "triangles": 37588
+    "triangles": 75494
   },
   "pavilion_fanghe": {
     "KB": 1915.26,

@@ -95,7 +95,7 @@ export function buildingCollision(world) {
 
   const surfaceNormal=new Vector3();
   world.traverse(surface=>{
-    const {footing,plantWalkway,staticEmbankment}=surface.userData;
+    const {footing,plantWalkway,staticEmbankment,pavingOnly}=surface.userData;
     if (!footing && !plantWalkway) return;
     const { geometry, matrixWorld }=surface;
     const vertices=geometry.attributes.position, indices=geometry.index;
@@ -111,7 +111,7 @@ export function buildingCollision(world) {
       if (!up && !plantWalkway) continue;
       // Only the middle two strips of a dyke are paving. Arched bridges have
       // three vertices across their entire deck and no grass shoulders.
-      const walkway=staticEmbankment===undefined || (i%36>=12 && i%36<24);
+      const walkway=pavingOnly || staticEmbankment===undefined || (i%36>=12 && i%36<24);
       const bounds=new Box3().setFromPoints([triangle.a,triangle.b,triangle.c]);
       const tile={surface,mover,origin,triangle,bounds,index:i};
       tiles(bounds,key=>{

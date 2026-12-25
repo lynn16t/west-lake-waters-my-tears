@@ -6,7 +6,7 @@ const inventory = 'https://www.ttbz.org.cn/Home/PdfFileStreamGet/c3QsMTU2MzEy#pa
 const classic = shoreLandmarks.slice(0,3);
 const sourceSite = index => ({...classic[index], url:classic[index].url});
 const moonPosition = westLakePoint(30.2542019,120.1416133);
-export const moonTerrace = {left:-19,right:19,back:-4.7,front:10.3,top:.18};
+export const moonTerrace = {left:-21.5,right:19,back:-4.7,front:10.3,top:.18};
 export const shoreLandings = {
   jixian:[35.325,-20.216], // Water-side edge of the paved Hubin promenade.
   xiying:[19.7065,28.5641], // Long Bridge Park's surveyed lakeside path.

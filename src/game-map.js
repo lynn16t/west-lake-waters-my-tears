@@ -13,7 +13,7 @@ import { namedBridges, westlakePeaks } from './westlake-trails.js';
 import { metersPerUnit, pathPrefix } from './world.js';
 
 // Full Copernicus GLO-30 DEM extent (-159..160, -129..142) so the relief fills ultrawide screens edge-to-edge.
-const MAP_BOUNDS = { minX: -158, maxX: 158, minZ: -126, maxZ: 140 };
+export const MAP_BOUNDS = { minX: -158, maxX: 158, minZ: -126, maxZ: 140 };
 const RELIEF_W = 474;
 const RELIEF_H = 399;
 const CONTOUR_LEVELS = [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270];
@@ -282,7 +282,7 @@ export function createGameMap({
   onOpenChange,
   getCampaignState,
   onRecordCampaignFeature,
-  onPreviewStage, canPreviewStage, onMeetLin, onVisitFolk,
+  onMeetLin, onVisitFolk,
 }) {
   const modal = document.createElement('div');
   modal.id = 'game-map-modal';
@@ -349,8 +349,7 @@ export function createGameMap({
         </details>
         <aside class="gm-legend" hidden>
           <strong>《西湖治湖勘察图》</strong>
-          <label>对照分期<select data-stage></select></label>
-          <button type="button" class="gm-btn" data-gm="preview">进入三维回看</button>
+          <label>专题分期<select data-stage></select></label>
           <div class="gm-symbols">
             <span><i class="field"></i>葑田推定</span>
             <span><i class="depth"></i>测深点</span>
@@ -435,7 +434,7 @@ export function createGameMap({
       color: marker.color,
       isMainGoal,
       pos: [item.x, item.z],
-      sceneBucket: item.kind === 'thematic' ? worldStage : item.kind === 'person' ? 'history' : item.kind === 'event' ? 'event' : 'modern',
+      sceneBucket: item.kind === 'thematic' || item.kind === 'person' ? worldStage : item.kind === 'event' ? 'event' : 'modern',
     };
   }
 
@@ -766,7 +765,7 @@ export function createGameMap({
     if (layers.people) {
       ctx.save();
       const font = `700 ${Math.round(11 * dpr)}px "Noto Serif SC", "Songti SC", serif`;
-      const currentChapterId = getScene()?.chapter?.id;
+      const currentChapterId = getScene()?.episode?.id;
       for (const ch of (thematicMode ? visiblePeopleAtStage(chapters, worldStage) : chapters)) {
         if (ch.id === 'today') continue;
         const [cx,cz]=worldPoint(ch.id,[ch.position[0],ch.position[2]]);
@@ -910,7 +909,7 @@ export function createGameMap({
   // Use the resolved ground anchors (after clearance), even for a right-click route.
   function worldPoint(id,fallback) {
     const scene=getScene();
-    if (scene?.campaignStage===worldStage) {
+    if (scene && (scene.campaignStage ?? 'W4')===worldStage) {
       const feet=scene.residents?.get(id)?.feet;
       if (feet) return [feet.x,feet.z];
     }
@@ -1013,10 +1012,6 @@ export function createGameMap({
     const stage = worldStages.find(item => item.id === worldStage) ?? worldStages[0];
     stageSelect.title = stage.description;
     stageSelect.value = stage.id;
-    const preview=modal.querySelector('[data-gm="preview"]');
-    preview.hidden=stage.id===(getScene()?.campaignStage??'W4');
-    preview.disabled=!canPreviewStage?.();
-    preview.textContent=preview.disabled?'主线中仅可对照':stage.id==='W4'?'回到今景':'回看'+stage.name;
     legend.hidden = !thematicMode;
     title.textContent = thematicMode ? '《西湖治湖勘察图》' : '西湖湖山舆图';
     subtitle.textContent = thematicMode ? stage.description : '湖岸 · 堤桥 · 山径';
@@ -1178,11 +1173,7 @@ export function createGameMap({
     const btn = event.target.closest('[data-gm]');
     if (!btn) return;
     const action = btn.dataset.gm;
-    if (action==='preview' && canPreviewStage?.()) {
-      navTargetController.clearActiveNavTarget();
-      close();
-      onPreviewStage?.(worldStage);
-    } else if (action==='crane' && selection?.id==='plum') {
+    if (action==='crane' && selection?.id==='plum') {
       navTargetController.clearActiveNavTarget();
       close();
       onMeetLin?.();
@@ -1364,6 +1355,7 @@ export function createGameMap({
     getActiveNavTarget: navTargetController.getActiveNavTarget,
     setActiveNavTarget: navTargetController.setActiveNavTarget,
     clearActiveNavTarget: navTargetController.clearActiveNavTarget,
+    getRelief: ensureRelief,
     refresh() {
       draw();
     },

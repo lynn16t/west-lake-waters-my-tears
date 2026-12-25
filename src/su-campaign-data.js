@@ -20,7 +20,7 @@ export const bridgeNotes = {
   压堤桥: '苏堤自南数来的第四桥。站在桥顶，两边的长堤贴着水面，向南北伸去。',
   东浦桥: '旧时也写作“束浦桥”。明代《杭州府志》所附的西湖图上，标的已是“东浦”。',
   跨虹桥: '苏堤最北一桥。桥拱横跨水道，远望如一道落在湖上的长虹。',
-  西泠桥: '桥的一头连着孤山，另一头通往北山街。桥畔的慕才亭里，是苏小小墓。',
+  西泠桥: '桥的一头连着孤山，另一头通往北山街。从桥上回望，可以看见孤山北岸的林木。',
   锦带桥: '白堤上，断桥与孤山之间，桥身像一段系在长堤上的锦带。',
   断桥: '雪后初晴，向阳一面先露出桥面，远望白堤仿佛从这里断开。',
   玉带桥: '白石桥身横过水面，宛如一条玉带。',
@@ -41,7 +41,7 @@ const historicBridges = suSixBridges.map(bridge => ({
 }));
 
 export const suSurveyPoints = [
-  { id: 'SURVEY-WEED', name: '西北葑田 · 浅水测点', belong: '苏堤', category: '测深点', pos: [-27.8, -22.2], simulated: true, simulatedDepthLabel: '浅水淤积（约三尺余，草根裹泥）', source: 'HIS-101', credibility: '水深估计' },
+  { id: 'SURVEY-WEED', name: '西北葑田 · 浅水测点', belong: '苏堤', category: '测深点', pos: [-27.8, -19.7], simulated: true, simulatedDepthLabel: '浅水淤积（约三尺余，草根裹泥）', source: 'HIS-101', credibility: '水深估计' },
   { id: 'SURVEY-OPEN', name: '东南湖心 · 深水测点', belong: '湖心', category: '测深点', pos: [9, 10], simulated: true, simulatedDepthLabel: '通航深水（约七尺余，水势尚通）', source: 'HIS-101', credibility: '水深估计' },
 ];
 
@@ -76,7 +76,8 @@ function campaignNpc(person) {
   };
 }
 
-const folkCredibility = '主题据《乞开杭州西湖状》，受访者与对白为合成演绎';
+const folkCredibility = '主题据《杭州乞度牒开西湖状》，受访者与对白为合成演绎';
+const memorialSource = '——苏轼《杭州乞度牒开西湖状》';
 export const suFolkInterviews = [
   {
     id: 'FOLK-MONK', role: '僧人', theme: '放生与生灵', pos: [4.4, 27.4],
@@ -88,6 +89,9 @@ export const suFolkInterviews = [
     afterQuestion: '岸边的芦苇也留住了？',
     afterReply: '留住了。你往水里瞧，芦苇根旁还藏着一群小鱼呢。',
     oralSummary: '僧人谈及清理淤塞后水域与生灵的关系。', evidenceNote: '主题取自奏状所述湖中生灵与放生。',
+    memorialLabel: '西湖五不可废 · 其一',
+    memorialQuote: '「若一旦堙塞，使蛟龙鱼鳖同为涸辙之鲋，臣子坐观，亦何心哉！此西湖之不可废者，一也。」',
+    memorialSource,
   },
   {
     id: 'FOLK-WELL', role: '汲水人', theme: '六井供水', pos: [28.3, -5],
@@ -99,6 +103,9 @@ export const suFolkInterviews = [
     afterQuestion: '现在打水还要等吗？',
     afterReply: '不用了。引水口一通，井里的水又涨上来了。你听，这扁担都压得吱呀响！',
     oralSummary: '汲水人讲述湖水与城中水井的联系。', evidenceNote: '主题取自奏状提及的六井水源。',
+    memorialLabel: '西湖五不可废 · 其二',
+    memorialQuote: '「今湖狭水浅，六井渐坏，若二十年之后，尽为葑田，则举城之人，复饮咸苦，其势必自耗散。此西湖之不可废者，二也。」',
+    memorialSource,
   },
   {
     id: 'FOLK-FARMER', role: '老农', theme: '田地灌溉', pos: [-38.8, -16],
@@ -110,6 +117,9 @@ export const suFolkInterviews = [
     afterQuestion: '最远那块田也浇上了？',
     afterReply: '浇上了。我看着最后一行稻子也泡上了水，才舍得回家。',
     oralSummary: '农人谈及葑田与灌溉用水。', evidenceNote: '主题取自奏状所述灌溉与农田。',
+    memorialLabel: '西湖五不可废 · 其三',
+    memorialQuote: '「若蓄泄及时，则濒河千顷，可无凶岁……下湖数十里间，茭菱谷米，所获不赀。此西湖之不可废者，三也。」',
+    memorialSource,
   },
   {
     id: 'FOLK-BOAT', role: '船户', theme: '运河通航', pos: [-27.42, 24],
@@ -121,6 +131,9 @@ export const suFolkInterviews = [
     afterQuestion: '这回还得卸菱角吗？',
     afterReply: '一筐也没卸！我爹隔着船还喊，叫我给他留一筐最嫩的。',
     oralSummary: '船户讲述疏浚对水路往来的影响。', evidenceNote: '主题取自奏状对河港通行的关切。',
+    memorialLabel: '西湖五不可废 · 其四',
+    memorialQuote: '「西湖深阔，则运河可以取足于湖水。若湖水不足，则必取足于江潮。潮之所过，泥沙浑浊，一石五斗……此西湖之不可废者，四也。」',
+    memorialSource,
   },
   {
     id: 'FOLK-WINE', role: '掌柜', theme: '酒坊营生', pos: [17.45, 15],
@@ -132,6 +145,9 @@ export const suFolkInterviews = [
     afterQuestion: '桥头那段坡好走吗？',
     afterReply: '好走。过去我得一路扶着酒坛，如今腾得出手跟桥上的熟人打招呼了。',
     oralSummary: '酒坊掌柜讲述湖岸交通与市井生计。', evidenceNote: '以奏状中的通行与沿岸营生作主题演绎。',
+    memorialLabel: '西湖五不可废 · 其五',
+    memorialQuote: '「天下酒税之盛，未有如杭者也，岁课二十余万缗。而水泉之用，仰给于湖，若湖渐浅狭，水不应沟，则当劳人远取山泉。此西湖之不可废者，五也。」',
+    memorialSource,
   },
 ].map(folk => campaignNpc({
   ...folk, name: folk.theme, belong: '沿岸', category: '民情点',

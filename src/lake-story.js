@@ -3,6 +3,13 @@ import { meters, metersPerUnit } from './world.js';
 import { suConstructionNpcs } from './su-campaign-data.js';
 
 // Original dialogue. The Gushan encounter is an earlier memory, outside the work crew's timeline.
+export const songOpening = {
+  place: '北宋 · 元祐四年 · 西湖北岸',
+  title: '随苏轼勘湖',
+  line: '元祐四年，你随苏轼来到杭州，与他一同勘察西湖。此时湖面葑草漫生、淤泥日厚，岸边尽是浅滩与水草，你正站在他身旁察看湖势。',
+  nextLabel: '继续',
+};
+
 export const eastPo = {
   W1: [
     '北宋 · 西湖北岸', '苏轼',
@@ -39,47 +46,59 @@ export function createConversation(panel,release,resume) {
   const ask=panel.querySelector('[data-ask]'),finish=panel.querySelector('[data-finish]');
   const asked=panel.querySelector('[data-question]');
   panel.addEventListener('close',resume);
-  return ([place,speaker,opening,question,response,action],done)=>{
+  return ([place,speaker,opening,question,response,action],done,options={})=>{
+    const showDialogue=()=>{
+      tag.textContent=place;
+      title.textContent=speaker;
+      line.textContent=opening;
+      asked.hidden=true;
+      ask.textContent=question;
+      ask.hidden=false;
+      finish.textContent=action;
+      finish.hidden=true;
+      ask.onclick=()=>{
+        asked.textContent='你问：“'+question+'”';
+        asked.hidden=false;
+        line.textContent=response;
+        ask.hidden=true;
+        finish.hidden=false;
+        finish.focus();
+      };
+      finish.onclick=()=>{
+        panel.close();
+        done?.();
+      };
+      ask.focus();
+    };
     release();
-    tag.textContent=place;
-    title.textContent=speaker;
-    line.textContent=opening;
-    asked.hidden=true;
-    ask.textContent=question;
-    ask.hidden=false;
-    finish.textContent=action;
-    finish.hidden=true;
-    ask.onclick=()=>{
-      asked.textContent='你问：“'+question+'”';
-      asked.hidden=false;
-      line.textContent=response;
-      ask.hidden=true;
-      finish.hidden=false;
-      finish.focus();
-    };
-    finish.onclick=()=>{
-      panel.close();
-      done?.();
-    };
-    panel.showModal();
-    ask.focus();
+    const {prelude}=options;
+    if (prelude) {
+      tag.textContent=prelude.place;
+      title.textContent=prelude.title;
+      line.textContent=prelude.line;
+      asked.hidden=true;
+      ask.textContent=prelude.nextLabel ?? '继续';
+      ask.hidden=false;
+      finish.hidden=true;
+      ask.onclick=showDialogue;
+      panel.showModal();
+      ask.focus();
+    } else {
+      panel.showModal();
+      showDialogue();
+    }
   };
 }
 
 export function guidePoint(v) {
-  const behind=v.z>=0;
-  const edge=behind || Math.abs(v.x)>.57 || Math.abs(v.y)>.63;
-  if (!edge) return {x:v.x,y:v.y,edge:false};
-  let x=v.x,y=behind?0:v.y;
-  if (!x && !y) x=1;
-  const k=Math.max(Math.abs(x)/.57,Math.abs(y)/.63);
-  return {x:x/k,y:y/k,edge:true,angle:Math.atan2(-y,x)};
+  if (v.z>=1 || v.z< -1 || Math.abs(v.x)>.90 || v.y>.68 || v.y<-.71) return null;
+  return {x:v.x,y:v.y};
 }
 
 export function createGuide(beacon,bubble,talk) {
   const point=new Vector3(),eye=new Vector3();
   const persons=[...suConstructionNpcs,{id:'causeway',callName:'苏轼'},{id:'plum',callName:'林逋'}];
-  const arrow=beacon.querySelector('i'),caption=beacon.querySelector('span');
+  const caption=beacon.lastElementChild,personName=bubble.lastElementChild;
   let nearby=null,lastCheck=-1;
   function place(el,x,y) {
     const left=(50+50*x).toFixed(2)+'%',top=(50-50*y).toFixed(2)+'%';
@@ -88,7 +107,7 @@ export function createGuide(beacon,bubble,talk) {
   }
   function greet() { if (nearby && !bubble.hidden) talk(nearby); }
   bubble.onclick=greet;
-  return {greet,draw(scene,target,paused) {
+  return {greet,draw(scene,target,paused,markers=[]) {
     if (paused || scene.loading || scene.state==='playing' || (!target && !scene.campaignStage)) {
       if (!beacon.hidden) beacon.hidden=true;
       if (!bubble.hidden) bubble.hidden=true;
@@ -115,24 +134,25 @@ export function createGuide(beacon,bubble,talk) {
     if (at) {
       place(bubble,2*at.x-1,1-2*at.y);
       const name=nearby.callName;
-      if (bubble.textContent!==name) bubble.textContent=name;
+      if (personName.textContent!==name) {
+        personName.textContent=name;
+        bubble.setAttribute('aria-label',name);
+      }
     }
     const hide=!target || (!!at && nearby.id===target.id);
-    if (beacon.hidden!==hide) beacon.hidden=hide;
-    if (beacon.hidden) return;
+    if (hide) {beacon.hidden=true;return;}
     const [x,z]=target.pos;
     const npc=target.id && scene.residents.get(target.id);
     if (npc?.root.visible) point.copy(npc.mark);
     else point.set(x,scene.floor(x,z)+meters(2),z);
     const d=Math.round(Math.hypot(camera.position.x-point.x,camera.position.z-point.z)*metersPerUnit);
     eye.copy(point).applyMatrix4(camera.matrixWorldInverse);
-    // Project using the sign of view depth even behind the camera.
-    if (eye.z<0) { eye.applyMatrix4(camera.projectionMatrix); eye.z=-1; }
-    const p=guidePoint(eye);
+    const p=eye.z < -camera.near && guidePoint(eye.applyMatrix4(camera.projectionMatrix));
+    beacon.hidden=!p || d>75*metersPerUnit || d<2 ||
+      markers.some(m=>Math.abs(m.x*2-1-p.x)<.09 && Math.abs(1-m.y*2-p.y)<.09);
+    if (beacon.hidden) return;
     place(beacon,p.x,p.y);
-    if (beacon.classList.contains('edge')!==p.edge) beacon.classList.toggle('edge',p.edge);
-    const rotation=p.edge?'rotate('+p.angle.toFixed(2)+'rad)':'';
-    if (arrow.style.transform!==rotation) arrow.style.transform=rotation;
+    if (beacon.getAttribute('aria-label')!==target.name) beacon.setAttribute('aria-label',target.name);
     const text=target.name+' · '+(d<=target.range?target.prompt:d>=1000?(d/1000).toFixed(1)+' 公里':d+' 米');
     if (caption.textContent!==text) caption.textContent=text;
   }};

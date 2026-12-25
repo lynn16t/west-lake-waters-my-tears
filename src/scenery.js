@@ -1,3 +1,4 @@
+import stairs from './leifeng-stairs.json' with { type: 'json' };
 import * as T from 'three';
 import { variantCount } from './ez-woodland.js';
 import { replaceShell } from './model-assets.js';
@@ -198,7 +199,7 @@ export function auditWall(frame,name,parts=frame.children) {
   (audit.walls??=[]).push({name,vertices:worldVertices(parts)});
 }
 
-export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=true,railHeight=.72,railGaps=[],stairs=false,
+export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=true,railHeight=.72,railGaps=[],railSide,landingClearance=0,stairs=false,
   abutment=false,landings=[false,false],pavedDecks}={}) {
   const [ox,,oz]=points[0];
   const root=new T.Group();
@@ -215,7 +216,7 @@ export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=t
   const sections=local.map((p,i)=>{
     const a=segmentNormals[Math.max(0,i-1)], b=segmentNormals[Math.min(i,segmentNormals.length-1)];
     const side=a.clone().add(b).normalize();
-    const inset=width/2 / Math.max(.64,side.dot(b));
+    const inset=width/2 / Math.max(landingClearance ? .45 : .64,side.dot(b));
     return [p.clone().addScaledVector(side,inset),p.clone().addScaledVector(side,-inset)];
   });
   for (const [end,ground] of landings.entries()) {
@@ -232,7 +233,14 @@ export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=t
     audit.bridges.push({name,width,landings,root,sections:sections.map(section=>section.map(world)),points:local.map(world)});
   }
   const paving=stairs ? sections.slice(0,-1) : sections;
-  if (pavedDecks && paving.length>1) pavedDecks.push(stoneDeckPaving(paving,ox,oz));
+  if (pavedDecks && paving.length>1) {
+    const surface=stoneDeckPaving(paving,ox,oz);
+    // Carry the opening through the low stone edging as well as the handrail.
+    if (railSide!==undefined) for (const index of railGaps) {
+      surface.attributes.roadProfile.setX(index*2+railSide,0);
+    }
+    pavedDecks.push(surface);
+  }
   const positions=[], indexes=[];
   const thickness=.33;
   for (const [i,[a,b]] of sections.entries()) {
@@ -281,12 +289,19 @@ export function stoneWalk(parent,palette,elevation,points,{name,width=2.5,rail=t
     if (rail) for (const side of [0,1]) {
       const left=sections[i-1][side].clone().lerp(a,.085);
       const right=sections[i][side].clone().lerp(b,.085);
-      const trim=Math.min(.31,1.1/length);
-      if (railGaps.includes(i-1)) left.lerp(right,trim);
-      if (railGaps.includes(i)) right.lerp(left,trim);
+      // Recess the terminal posts behind the crossing path on dry banks.
+      const trim=railSide===undefined ? Math.min(.31,1.1/length) : Math.min(.42,1.3/length);
+      if (landingClearance) {
+        const inset=Math.min(.4,landingClearance/left.distanceTo(right));
+        if (landings[0] && i===1) left.lerp(right,inset);
+        if (landings[1] && i===local.length-1) right.lerp(left,inset);
+      }
+      const openAt=index=>railGaps.includes(index) && (railSide===undefined || railSide===side);
+      if (openAt(i-1)) left.lerp(right,trim);
+      if (openAt(i)) right.lerp(left,trim);
       const posts=Math.max(1,Math.ceil(left.distanceTo(right)/2.8));
       for (let j=0;j<=posts;j++) {
-        if (j===0 && i>1 && !railGaps.includes(i-1)) continue;
+        if (j===0 && i>1 && !openAt(i-1)) continue;
         const post=left.clone().lerp(right,j/posts);
         if (abutment && i===local.length-2 && j===posts) {
           box(root,palette.stone,post.x,post.y+.06,post.z,.38,.12,.38);
@@ -536,39 +551,51 @@ export function embankment(parent, path, lo, hi, width, baseY, materials, joins 
   const road=materials[1].color ?? new T.Color(materials[1]);
   const shoulder=turf.clone().lerp(road,.18);
   const textureTile=roadTile(surface);
-  const sections=path.sections?.(lo,hi)??Array.from({length:steps+1},(_,i)=>{
+  // Stop the north Su deck inside the feathered edge of Beishan Street.
+  // Its former end at the centreline masked half the carriageway.
+  const start=joins.streetStart && lo===0 ? meters(5.35)/length : lo;
+  const finish=joins.suSouth && hi===1 ? 1-meters(4.05)/length : hi;
+  const sections=path.sections?.(start,finish)??Array.from({length:steps+1},(_,i)=>{
     const at=T.MathUtils.lerp(lo,hi,i/steps);
     const {x,z}=path.getPointAt(at);
     const {x:tx,z:tz}=path.getTangentAt(at);
     return {x,z,tx,tz,along:at*length,halfWidth:Infinity};
   });
   const outerEdge = Math.min(.78, paveEdge + .16);
-  const profileEdges = [-1, -outerEdge, -paveEdge, 0, paveEdge, outerEdge, 1];
+  // Modern causeways already have surveyed banks. Only historical scenes
+  // need a generated earth skirt outside the paved road.
+  const profileEdges = joins.pavingOnly ? [-paveEdge,0,paveEdge] :
+    [-1, -outerEdge, -paveEdge, 0, paveEdge, outerEdge, 1];
+  const columns=profileEdges.length;
   for (const [i,section] of sections.entries()) {
     const at = section.along/length;
     const left = joins.left ? T.MathUtils.lerp(joins.left,width,T.MathUtils.smoothstep((at-lo)*length,0,meters(24))) : width;
     const right = joins.right ? T.MathUtils.lerp(joins.right,width,T.MathUtils.smoothstep((hi-at)*length,0,meters(24))) : width;
     const shoreWidth = Math.min(left,right,section.halfWidth);
     profileEdges.forEach((edge, j) => {
-      const y = j === 0 || j === 6 ? -meters(.33) : j === 1 || j === 5 ? baseY * .83 : baseY + meters(.07 * (1 - Math.abs(edge)));
+      const rim=Math.abs(edge)===1;
+      const y=rim ? -meters(.33) : Math.abs(edge)===outerEdge ? baseY*.83 : baseY+meters(.07*(1-Math.abs(edge)));
       const extent=shoreWidth*edge*(Math.abs(edge)>outerEdge*.95 ? 1+rng()*.08 : 1);
       const x=section.x-section.tz*extent,z=section.z+section.tx*extent;
-      const terrain = elevation ? elevation(x,z)+(j===0 || j===6 ? -roadGroundOffset : roadGroundOffset) : -Infinity;
-      const height = y + (j===0 || j===6 ? (rng()-.5)*meters(.13) : 0);
-      positions.push(x,Math.max(height,terrain),z);
+      const terrain=elevation ? elevation(x,z)+(rim ? -roadGroundOffset : roadGroundOffset) : -Infinity;
+      positions.push(x,Math.max(y+(rim?(rng()-.5)*meters(.13):0),terrain),z);
       const shade = .85 + rng()*.19;
       const color = Math.abs(edge)>outerEdge ? turf : shoulder;
       colors.push(color.r*shade,color.g*shade,color.b*shade);
       uvs.push(x/textureTile,z/textureTile);
-      edgeProfile.push(edge/paveEdge,1,0);
-      if (i < sections.length-1 && j < 6) {
-        const a = i * 7 + j;
-        indices.push(a, a + 1, a + 7, a + 1, a + 8, a + 7);
+      const streetDistance=Math.min(joins.streetStart?section.along:Infinity,joins.streetEnd?length-section.along:Infinity);
+      const streetBlend=1-T.MathUtils.smoothstep(streetDistance,meters(6.4),meters(14));
+      // Suppress the grass feather inside the street texture transition.
+      const feather=joins.suSouth ? T.MathUtils.smoothstep(streetDistance,meters(6.7),meters(9)) : 1;
+      edgeProfile.push(edge/paveEdge*(.82+.18*feather),1,streetBlend);
+      if (i < sections.length-1 && j < columns-1) {
+        const a = i * columns + j;
+        indices.push(a,a+1,a+columns,a+1,a+1+columns,a+columns);
       }
     });
   }
   if (elevation) {
-    const lift=terrainClearances(positions,indices,elevation,{deckOnly:true});
+    const lift=terrainClearances(positions,indices,elevation,{deckOnly:!joins.pavingOnly});
     for (let i=0;i<lift.length;i++) positions[3*i+1]+=lift[i];
   }
   const geometry = new T.BufferGeometry();
@@ -589,6 +616,7 @@ export function embankment(parent, path, lo, hi, width, baseY, materials, joins 
   ground.userData.footing=true;
   ground.userData.gazePass=true;
   ground.userData.staticEmbankment=!growing;
+  ground.userData.pavingOnly=Boolean(joins.pavingOnly);
   ground.name=`堤道 · ${surface}`;
   return ground;
 }
@@ -596,11 +624,15 @@ export function embankment(parent, path, lo, hi, width, baseY, materials, joins 
 function batchEmbankments(root) {
   const batches=new Map();
   for (const part of root.children) if (part.userData.staticEmbankment) {
-    if (!batches.has(part.material)) batches.set(part.material,[]);
-    batches.get(part.material).push(part);
+    // Collision and curb indexing depend on the cross-section layout.
+    const key=part.material.uuid+'/'+part.userData.pavingOnly;
+    if (!batches.has(key)) batches.set(key,[]);
+    batches.get(key).push(part);
   }
-  for (const [material,parts] of batches) {
-    if (parts.length<2) continue;
+  for (const parts of batches.values()) {
+    // Keep all embankments after ordinary road meshes, including singletons.
+    if (parts.length===1) { root.add(parts[0]); continue; }
+    const material=parts[0].material;
     const combined=mesh(root,mergeGeometries(parts.map(part=>part.geometry)),material);
     combined.receiveShadow=true;
     combined.name=parts[0].name;
@@ -746,7 +778,10 @@ function causeway(parent, path, width, palette, options) {
       const right = i < bridgeLocations.length && profileAt(i) ? meters(profileAt(i).width / (paveEdge * 2)) : 0;
       const shoulder=options.surface==='flagstone' || options.surface==='gravel' ? palette.earth : palette.mud;
       const ground = embankment(parent,path,lo,hi,width,options.deck??deckHeight,options.inks??[shoulder,palette.sand],{
-        left,right,length:state.length,elevation:options.elevation,surface:options.surface,growing:options.growing,paveEdge,
+        left,right,length:state.length,pavingOnly:options.surface==='flagstone'||options.surface==='gravel',
+        suSouth:options.id==='su' && options.surface==='flagstone',
+        streetStart:options.id==='su' && options.surface==='flagstone',
+        streetEnd:(options.id==='bai'||options.id==='su') && options.surface==='flagstone',elevation:options.elevation,surface:options.surface,growing:options.growing,paveEdge,
       });
       state.tail.push({ object:ground, start:lo, end:hi, kind:'soil' });
     }
@@ -942,7 +977,7 @@ export function shorePlaque(parent, label, y, z, width) {
 }
 
 export function shorePavilion(parent,palette,{x=0,z=0,width,depth,eaves,rise,corners=4,bays=1,double=false,ridge=0,label,
-  stele=false,hall=false,temple=false,passage=false,elevation}) {
+  stele=false,hall=false,temple=false,passage=false,doors,elevation}) {
   const frame = new T.Group();
   frame.position.set(x,0,z);
   parent.add(frame);
@@ -1008,10 +1043,20 @@ export function shorePavilion(parent,palette,{x=0,z=0,width,depth,eaves,rise,cor
       box(frame,palette.stoneLight,0,-.044,0,width+.66,.052,depth+.66);
       box(frame,palette.stoneLight,0,.074,0,width+.66,.056,depth+.66);
     }
-    hallFront(frame,palette,{width,depth,height:eaves,bays,temple});
-    gardenWall(frame,palette,{width:width*.90,height:eaves-.36,depth:.30,y:.17,z:-depth*.385,roof:false,temple});
+    if (doors) {
+      for (const sign of [-1,1]) {
+        const face=new T.Group();
+        face.rotation.y=sign<0 ? Math.PI : 0;
+        frame.add(face);
+        if (doors.includes(sign)) hallFront(face,palette,{width,depth,height:eaves,bays,openDoor:true});
+        else gardenWall(face,palette,{width:width*.90,height:eaves-.36,depth:.30,y:.17,z:depth*.30,roof:false});
+      }
+    } else {
+      hallFront(frame,palette,{width,depth,height:eaves,bays,temple});
+      gardenWall(frame,palette,{width:width*.90,height:eaves-.36,depth:.30,y:.17,z:-depth*.385,roof:false,temple});
+    }
     for (const side of [-1,1]) {
-      gardenWall(frame,palette,{width:depth*.685,height:eaves-.36,depth:.32,x:side*width*.451,y:.17,z:-depth*.043,
+      gardenWall(frame,palette,{width:depth*(doors?.60:.685),height:eaves-.36,depth:.32,x:side*width*.451,y:.17,z:doors?0:-depth*.043,
         angle:side*Math.PI/2,roof:false,temple});
     }
   }
@@ -1120,18 +1165,19 @@ function shoreBuildings(parent,palette,chapter,elevation,pavedDecks) {
     };
     if (site.id==='moon') {
       const edge=modern?18.4:14.2;
-      deck(modern?38:30,15,0,2.8);
+      const west=modern?moonTerrace.left+.6:-edge;
+      deck(modern?moonTerrace.right-moonTerrace.left:30,15,modern?(moonTerrace.right+moonTerrace.left)/2:0,2.8);
       if (modern) terraceSlabs(root);
       shorePavilion(root,palette,{x:-1.5,z:1.0,width:15,depth:9.6,eaves:4.69,rise:4.36,bays:3,double:true,ridge:4.7,label:'平湖秋月',hall:true});
       shorePavilion(root,palette,{x:modern?12.8:9.5,z:3.4,width:3.9,depth:3.9,eaves:3.61,rise:1.73,stele:true,label:'平湖秋月'});
-      shorePavilion(root,palette,{x:modern?-16.4:-12.5,z:1.8,width:5,depth:3.1,eaves:3.2,rise:1.41,bays:3,ridge:1.02,label:'月波亭'});
-      for (const at of [-edge,edge]) {
+      shorePavilion(root,palette,{x:modern?-16.8:-12.5,z:modern?3.6:1.8,width:5,depth:3.1,eaves:3.2,rise:1.41,bays:3,ridge:1.02,label:'月波亭'});
+      for (const at of [west,edge]) {
         box(root,palette.stone,at,.164,2.8,.25,.026,14.9);
         box(root,palette.stoneLight,at,.74,2.8,.21,.12,14.55);
         box(root,palette.stoneLight,at,.34,2.8,.16,.085,14.55);
         for (let i=0;i<8;i++) terracePost(root,palette,at,10-i*2.05);
       }
-      for (const [left,right] of [[-edge,1.8],[6.2,edge]]) {
+      for (const [left,right] of [[west,1.8],[6.2,edge]]) {
         const mid=(left+right)*.5;
         box(root,palette.stone,mid,.164,9.65,right-left,.026,.27);
         box(root,palette.stoneLight,mid,.74,10,right-left,.12,.21);
@@ -1255,33 +1301,70 @@ function tower(parent, x, y, z, palette, style, elevation) {
     return root;
   }
   const bottom=Math.min(-.38,foundationGrade(root,elevation,0,0,apron,apron).low-.40);
-  const platform = mesh(root,new T.CylinderGeometry(baseWidth*.98,baseWidth,baseY-bottom,8),palette.stone,0,(baseY+bottom)/2,0);
-  platform.rotation.y = Math.PI / 8;
-  platform.userData.footing=true;
   const bronze=modern ? architectureMaterial(0x8c7954,'roof-tile',{side:T.DoubleSide}) : palette.roof;
   if (modern) {
-    for (const [size,height,y] of [[1.011,.29,baseY-.18],[1.019,.46,baseY-.58],[.99,.34,baseY-1.02]]) {
-      const cornice=mesh(root,new T.CylinderGeometry(baseWidth*size,baseWidth*size,height,8),palette.stoneLight,0,y,0);
-      cornice.rotation.y=Math.PI/8;
+    // The proxy stays available to the ground walker after the GLB loads.
+    const decks=new T.Group();
+    root.add(decks);
+    const rise=baseY/2;
+    box(decks,palette.stone,0,(rise+bottom)/2,0,68,rise-bottom,68).userData.footing=true;
+    const radius=22/Math.cos(Math.PI/6);
+    const upper=mesh(decks,new T.CylinderGeometry(radius,radius,rise,6),palette.stone,0,1.5*rise,0);
+    upper.rotation.y=Math.PI/6;
+    upper.userData.footing=true;
+    function guard(x,z,y,ex,ez,ey) {
+      const run=Math.hypot(ex-x,ez-z);
+      const bar=box(decks,palette.stoneLight,(x+ex)/2,(y+ey)/2+.58,(z+ez)/2,.22,1.16,Math.hypot(run,y-ey));
+      bar.rotation.set(Math.atan2(y-ey,run),Math.atan2(ex-x,ez-z),0,'YXZ');
     }
-    for (let side=0;side<8;side++) {
-      const angle=side*TAU/8;
-      for (let slab=0;slab<4;slab++) {
-        const offset=(slab-1.5)*baseWidth*.15;
-        const x=Math.sin(angle)*baseWidth*.925+Math.cos(angle)*offset;
-        const z=Math.cos(angle)*baseWidth*.925-Math.sin(angle)*offset;
-        const panel=box(root,slab%2===0?palette.stone:palette.stoneLight,x,baseY*.58,z,baseWidth*.135,baseY*.64,.36);
-        panel.rotation.y=angle;
+    for (const [a,b,h,w] of stairs.landings) {
+      box(decks,palette.stone,0,h-.48,(a+b)/2,w,.96,b-a).userData.footing=true;
+      if (a<47) {
+        for (const side of [-3.7,3.7]) guard(side,a,h,side,b,h);
+        continue;
+      }
+      for (const sign of [-1,1]) {
+        const edge=sign*(w/2-.23);
+        guard(edge,a+.2,h,edge,b-.2,h);
+        for (const d of [a+.2,b-.2]) guard(edge,d,h,sign*3.7,d,h);
       }
     }
-    const stairStart=baseWidth*.903, stairEnd=stairStart+22;
-    const land=(elevation(x+meters(stairEnd),z)-root.position.y)*metersPerUnit+.08;
-    const steps=Math.max(4,Math.ceil((baseY-land)/.172));
-    const tread=(stairEnd-stairStart)/steps;
-    for (let step=0;step<steps;step++) {
-      stoneFooting(root,palette.stoneLight,elevation,{x:stairStart+(step+.5)*tread,width:tread+.014,depth:9.2,
-        top:T.MathUtils.lerp(baseY,land,step/steps)}).userData.footing=true;
+    for (const [x,z,y,ex,ez,ey,n,w] of stairs.flights) {
+      const run=Math.hypot(ex-x,ez-z),yaw=Math.atan2(ex-x,ez-z);
+      const rx=Math.cos(yaw),rz=-Math.sin(yaw);
+      for (let i=0;i<n;i++) {
+        const t=(i+.5)/n,top=T.MathUtils.lerp(y,ey,i/n);
+        const h=z<44 ? top-ey : 1.1;
+        const tread=box(decks,palette.stoneLight,x+t*(ex-x),top-h/2,z+t*(ez-z),w,h,run/n);
+        tread.rotation.y=yaw;
+        tread.userData.footing=true;
+      }
+      for (const side of [-1,1]) {
+        const d=side*(w/2-.1);
+        if (!x || rz*d>0) guard(x+rx*d,z+rz*d,y,ex+rx*d,ez+rz*d,ey);
+      }
+      if (x) {
+        const sign=Math.sign(x);
+        box(decks,palette.stone,sign*11,y-rise/2,z,3,rise,w).userData.footing=true;
+        guard(x,25.7,y,sign*12.4,25.7,y);
+        guard(sign*12.4,25.7,y,sign*12.4,21.6,y);
+      }
     }
+    for (const [sides,d,y] of [[4,33.6,rise],[6,21.6,baseY]]) {
+      const end=d*Math.tan(Math.PI/sides);
+      for (let k=0;k<sides;k++) {
+        const angle=k*TAU/sides,c=Math.cos(angle),s=Math.sin(angle);
+        const gaps=sides===4 ? [[-end,-3.7],[3.7,end]] : [[-9.5,9.5]];
+        for (const [l,r] of k ? [[-end,end]] : gaps) {
+          const mid=(l+r)/2;
+          box(decks,palette.stoneLight,c*mid+s*d,y+.58,c*d-s*mid,r-l,1.16,.24).rotation.y=angle;
+        }
+      }
+    }
+  } else {
+    const platform=mesh(root,new T.CylinderGeometry(baseWidth*.98,baseWidth,baseY-bottom,8),palette.stone,0,(baseY+bottom)/2,0);
+    platform.rotation.y=Math.PI/8;
+    platform.userData.footing=true;
   }
   const tierParts=root.children.length;
   let y0 = baseY + .04;
@@ -1368,11 +1451,11 @@ function tower(parent, x, y, z, palette, style, elevation) {
     }
   }
   if (siteAudit(root)) {
-    // The octagonal plinth meets the ground and the tower body has a separate envelope.
+    // The plinth meets the ground and the tower body has a separate envelope.
     auditBuilding(root,root.userData.structure,0,apron*.36,apron*.36,root.children.slice(tierParts),[]);
   }
   if (modern || style==='bao-current') {
-    replaceShell(root,1,modern?'pagoda_leifeng':'pagoda_baochu');
+    replaceShell(root,modern?0:1,modern?'pagoda_leifeng':'pagoda_baochu');
 
   }
   batchMasonry(root);
@@ -1575,8 +1658,16 @@ export function scenery(chapter, elevation, audit) {
   } else if (state.yang) {
     const modern = state.yang === 'restored';
     const path=roadAlignment(state.modern ? modernPaths.yang : modern ? geography.yangModern : geography.yang,widths.yang);
+    // Sample actual channel edges instead of placing bridges on dry hills.
+    const channels=state.modern ? [[-32.9,5.18],[-18.78,42.82]].map(center=>{
+      const gap=waterGapAt(path,bridgeAt(path,center),.012);
+      if (!gap) throw new Error('杨公堤桥位缺少水道');
+      return {t:gap.mid,profile:{length:gap.widthM+12,width:7.92,span:gap.widthM,
+        rise:.48,deck:deckHeight}};
+    }) : null;
     yang = causeway(root,path,widths.yang,palette,{
-      id:'yang',bridges: state.yang === 'building' ? [] : [.16, .29, .44, .59, .72, .86],
+      id:'yang',bridges:channels ? channels.map(c=>c.t) : state.yang === 'building' ? [] : [.16,.29,.44,.59,.72,.86],
+      profiles:channels?.map(c=>c.profile),
       length: meters(21), trees: modern ? 40 : 13, seed: 33, modern, growing:state.yang==='building',clearing: chapter.position,elevation,
       surface:state.modern?'gravel':'dirt',
     });
@@ -1696,8 +1787,7 @@ export function scenery(chapter, elevation, audit) {
         if (moved || !wasVisible) {
           const dist = Math.max(0,sphere.center.distanceTo(position)-sphere.radius);
           updateTreeLOD(batch,dist);
-          const cast = dist < meters(22);
-          if (batch.castShadow !== cast) batch.castShadow = batch.children[0].castShadow = cast;
+          if (batch.castShadow) batch.castShadow = batch.children[0].castShadow = false;
         }
       }
       if (moved) {
@@ -1705,8 +1795,7 @@ export function scenery(chapter, elevation, audit) {
           if (!part.parent) continue;
           const dist = anchor.distanceTo(position);
           updateTreeLOD(part,dist);
-          const cast = dist < meters(30);
-          if (part.castShadow !== cast) part.castShadow = part.children[0].castShadow = cast;
+          if (part.castShadow) part.castShadow = part.children[0].castShadow = false;
         }
       }
     },

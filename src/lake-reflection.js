@@ -53,7 +53,8 @@ export function createLakeReflection(renderer) {
     },
     render({stage,camera,water,sky,lawn,inkWeight,world},timestamp) {
       const uniforms=water.uniforms;
-      if (!water.mesh.visible || camera.position.y<=0) {
+      // At overview altitude the water shader has faded fully to its sky reflection.
+      if (!water.mesh.visible || camera.position.y<=0 || camera.position.y>=meters(450)) {
         uniforms.reflectionReady.value=0;
         return;
       }

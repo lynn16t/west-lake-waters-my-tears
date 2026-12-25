@@ -79,6 +79,14 @@ test('贴地园路在浅溪上自动形成连续桥面与成批石墩',()=>{
   const [deck,stone]=root.children;
   assert.equal(root.children.length,2);
   assert.equal(stone.isMesh,true);
+  const trim=deck.children[0].geometry.attributes.position;
+  for (const side of [-1,1]) {
+    const edges=[];
+    for (let i=0;i<trim.count;i++) {
+      if (side*trim.getZ(i)>0) edges.push(trim.getX(i)/meters(1));
+    }
+    for (let x=-4;x<=4;x+=.25) assert.ok(edges.some(at=>Math.abs(at-x)<.61));
+  }
   assert.ok(stone.geometry.getAttribute('position').count>36);
   for (let x=-3;x<=3;x+=.2) for (const z of [-1.2,0,1.2]) {
     const [hit]=hits(deck,x,z);

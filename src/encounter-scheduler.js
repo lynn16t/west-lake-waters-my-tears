@@ -17,7 +17,7 @@ const beats = [
 ];
 
 export function weatherAt(now) {
-  const phase = now % 300;
+  const phase = now % 480;
   return {
     period: phase < 72 ? 'dawn_mist' : 'day',
     wind: phase >= 82 && phase < 90,

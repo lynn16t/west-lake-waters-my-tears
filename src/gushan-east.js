@@ -157,12 +157,12 @@ function buildZhongshanGrandStairs(parent, palette, elevation) {
  * No auditBuilding called because the jetty projects over open water.
  */
 function buildZhongshanPier(parent, palette) {
-  const deckH = 0.86;
-  const root = placeGushanRoot(parent, [-11.02, -18.18], () => meters(deckH), 0.15, '中山码头', 0);
+  const deckH = 1.62;
+  const root = placeGushanRoot(parent, [-11.02, -18.18], () => meters(deckH), 0, '中山码头', 0);
 
-  // Stone approach causeway joining dry shore (z = -15.2) out to lake pier head (z = +2.4)
-  const causeLen = 17.6;
-  const causeMidZ = -6.4;
+  // Stone approach causeway joining dry shore (z = -13.75) out to lake pier head (z = +2.4)
+  const causeLen = 15.95;
+  const causeMidZ = -5.775;
   const causeW = 5.4;
   box(root, palette.granite, 0, -1.12, causeMidZ, causeW, 2.24, causeLen);
   const causeTop = box(root, palette.stoneLight, 0, 0.05, causeMidZ, causeW + 0.24, 0.12, causeLen + 0.16);
@@ -183,8 +183,8 @@ function buildZhongshanPier(parent, palette) {
 
   // Granite balustrade along both flanks of the causeway & north/side returns of the pier head
   const railSegments = [
-    [-causeW * 0.5 + 0.16, -14.8, -causeW * 0.5 + 0.16, 2.2],
-    [causeW * 0.5 - 0.16, -14.8, causeW * 0.5 - 0.16, 2.2],
+    [-causeW * 0.5 + 0.16, -12.9, -causeW * 0.5 + 0.16, 2.2],
+    [causeW * 0.5 - 0.16, -12.9, causeW * 0.5 - 0.16, 2.2],
     [-headW * 0.5 + 0.18, 2.55, -causeW * 0.5 + 0.16, 2.55],
     [causeW * 0.5 - 0.16, 2.55, headW * 0.5 - 0.18, 2.55],
     [-headW * 0.5 + 0.18, 2.55, -headW * 0.5 + 0.18, 7.55],

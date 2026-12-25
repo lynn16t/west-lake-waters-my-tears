@@ -2,7 +2,9 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roadMaterial, roadTile } from './road-materials.js';
 import { resolveRoadSurfaces } from './road-junctions.js';
-import { meters } from './world.js';
+import { lineDistance, meters } from './world.js';
+import { modernRoads } from './modern-survey.js';
+import { fishToSu, jadeToSu } from './modern-plans.js';
 
 const {clamp, lerp, smoothstep} = T.MathUtils;
 const step = meters(2.35);
@@ -52,6 +54,7 @@ function weldRoutes(routes) {
         const [{j,other,first}] = matches;
         if (route.layer !== other.layer || route.kind !== other.kind || route.width !== other.width || route.grade !== other.grade) break;
         const points = first === atStart ? other.points.slice().reverse() : other.points;
+        route[atStart?'taperStart':'taperEnd']=other[first?'taperEnd':'taperStart'];
         if (atStart) route.points.unshift(...points.slice(0,-1));
         else route.points.push(...points.slice(1));
         routes.splice(j,1);
@@ -231,7 +234,7 @@ function pave(route, elevation, bankDistance, stonework) {
     for (let i=rows.length-2;i>=0;i--) rows[i].lift=Math.max(rows[i].lift,rows[i+1].lift-(rows[i+1].along-rows[i].along)*gradeLimit);
   }
   for (const [i,{halfWidth,along,samples,lift,wet}] of rows.entries()) {
-    const end = closed || route.squareEnds ? 1 : clamp(Math.min(along,length-along)/Math.max(width*.45,meters(.25)),0,1);
+    const end = closed || route.squareEnds ? 1 : clamp(Math.min(route.taperStart?Infinity:along,route.taperEnd?Infinity:length-along)/Math.max(width*.45,meters(.25)),0,1);
     const crown=levelAcross ? Math.max(...samples.map(({y})=>y)) : -Infinity;
     for (const [j,{x,y,z,lateral}] of samples.entries()) {
       const goesOverWater=wet || rows[i-1]?.wet || rows[i+1]?.wet;
@@ -344,20 +347,36 @@ export function addCurbs(road) {
   const first=new T.Vector3(),last=new T.Vector3(),tangent=new T.Vector3();
   const profile=[[-.072,-.095],[-.072,.042],[-.056,.058],[.056,.058],[.072,.042],[.072,-.095]];
   for (let offset=0;offset<index.count;offset+=3) {
-    if (road.userData.staticEmbankment && (offset%36<12 || offset%36>=24)) continue;
+    if (road.userData.staticEmbankment && !road.userData.pavingOnly && (offset%36<12 || offset%36>=24)) continue;
     for (let side=0;side<3;side++) {
       const start=index.getX(offset+side),end=index.getX(offset+(side+1)%3);
       if (roadProfile.getX(start)*roadProfile.getX(end)<.999 ||
           Math.abs(Math.abs(roadProfile.getX(start))-1)>.001 || Math.abs(Math.abs(roadProfile.getX(end))-1)>.001 ||
-          [start,end].some(point=>Math.abs(roadProfile.getY(point)-1)>.01 || roadProfile.getZ(point)>.45)) continue;
+          [start,end].some(point=>Math.abs(roadProfile.getY(point)-1)>.01)) continue;
       first.fromBufferAttribute(position,start);
       last.fromBufferAttribute(position,end);
+      // The two south-facing piers are built separately from the street mesh.
+      // Leave their landings open without removing the opposite curb.
+      if (!road.userData.staticEmbankment && first.z> -18.53 && first.z< -18.39 &&
+          (Math.abs(first.x+12.18)<meters(2.1) || Math.abs(first.x+11.02)<meters(2.82) ||
+           Math.abs(last.x+12.18)<meters(2.1) || Math.abs(last.x+11.02)<meters(2.82))) continue;
       tangent.subVectors(last,first).setY(0);
       const length=tangent.length()/meters(1);
-      if (length<.08) continue;
+      if (length<.009) continue;
       tangent.normalize();
       const sections=Math.ceil(length/1.2);
       for (let section=0;section<sections;section++) {
+        // Trim the stone edging on both the causeway and its overlapping
+        // approach. Leave the full intersecting carriageway clear.
+        const mid=first.clone().lerp(last,(section+.5)/sections);
+        if (Math.abs(mid.x+25.9021)<.4 && Math.abs(mid.z+22.8689)<.4 &&
+            lineDistance(mid.x,mid.z,modernRoads.beishan[0])<meters(6.8)) continue;
+        if (mid.z>35 && mid.x<8 && mid.x> -16 &&
+            modernRoads.nanshan.slice(0,4).some(line=>lineDistance(mid.x,mid.z,line)<meters(6.8))) continue;
+        if (road.userData.pavingOnly) {
+          if ((mid.z>29 && mid.z<32 && lineDistance(mid.x,mid.z,fishToSu)<meters(1.65)) ||
+              (mid.z> -14 && mid.z< -11 && lineDistance(mid.x,mid.z,jadeToSu)<meters(1.9))) continue;
+        }
         const base=vertices.length/3;
         for (const along of [section/sections+.004/length,(section+1)/sections-.004/length]) {
           const center=first.clone().lerp(last,along);
@@ -397,6 +416,17 @@ export function prepareRoadRoutes(entries) {
   const prepared=[];
   for (const route of routes) {
     const rows=roadSections(route.points,route.width,route.closed);
+    if (route.bridgeFan) {
+      // Carry the full 8.24 m clear bridge deck through the fork.
+      for (const row of rows) row.halfWidth=lerp(meters(4.12),row.halfWidth,smoothstep(row.along,meters(3),meters(25)));
+    }
+    if ((route.taperStart || route.taperEnd) && rows.length) {
+      for (const row of rows) {
+        const taper=(width,d)=>lerp(width??route.width,route.width,smoothstep(d,0,meters(38)))/2;
+        row.halfWidth=Math.min(row.halfWidth,taper(route.taperStart,row.along),
+          taper(route.taperEnd,rows.at(-1).along-row.along));
+      }
+    }
     if (rows.length>1) prepared.push({...route,rows});
   }
   return prepared;
@@ -409,7 +439,7 @@ export function buildRoads(parent, entries, elevation, bankDistance, pavedDecks 
   const embankments=parent.children.filter(child=>child.userData.staticEmbankment);
   const surfaces=[
     ...pavedDecks.map(geometry=>({geometry,kind:'flagstone'})),
-    ...embankments.map(({geometry})=>({geometry,mask:true,accept:i=>i%36>=12 && i%36<24})),
+    ...embankments.map(({geometry,userData})=>({geometry,mask:true,accept:i=>userData.pavingOnly || (i%36>=12 && i%36<24)})),
   ];
   routes.sort((a,b)=>priority.indexOf(a.kind)-priority.indexOf(b.kind) || b.width-a.width);
   for (const route of routes) {

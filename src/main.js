@@ -1,4 +1,5 @@
-import { createGuide, createConversation, eastPo, recluse } from './lake-story.js';
+import { createGuide, createConversation, eastPo, recluse, songOpening } from './lake-story.js';
+import { createInkCover } from './ink-cover.js';
 import { plantedSite, willowMontage } from './willow-memory.js';
 import './style.css';
 import './hud.css';
@@ -6,12 +7,12 @@ import { createJournal } from './journal.js';
 import { createEncounterScheduler, createShelterTracking, DEMO_SEEDS } from './encounter-scheduler.js';
 import { willowLocation } from './shelters.js';
 import { createSoundscape } from './audio.js';
-import { createGameMap } from './game-map.js';
+import { createGameMap, drawMapMarker, getMapRoadNetwork, MAP_BOUNDS } from './game-map.js';
 import { chapters, fabricNotes, geography, landmarksAt, portraitNotes, spatialSources, supportStories } from './history.js';
 import { historicShore } from './lake-layout.js';
 import { modernPaths, modernWater } from './modern-survey.js';
 import { baochuSite,towerSite, modernSites, visibleSitesAt } from './modern-sites.js';
-import { amapFishPark, amapLeifeng, fieldPhotos, scenicGuests, scenicGuestsBySite, scenicStories } from './scenic-stories.js';
+import { scenicGuests, scenicGuestsBySite, scenicStories } from './scenic-stories.js';
 import { LakeScene } from './scene.js';
 import { distanceTo, headingTo, meters, metersPerUnit, pathPrefix, wrapHeading } from './world.js';
 import {
@@ -20,7 +21,7 @@ import {
   measureDepthSpot, recordCampaignFeature, saveCampaignState, visitBridge,
 } from './su-campaign.js';
 import {
-  historicYadi as bridgePos, yadiMidpoint, suSixBridges, suSurveyPoints, suFolkInterviews,
+  historicYadi as bridgePos, suFengField, suSixBridges, suSurveyPoints, suFolkInterviews,
 } from './su-campaign-data.js';
 
 const icons = {
@@ -52,17 +53,16 @@ const hashId = () => location.hash.slice(1);
 let selected = Math.max(0, chapterIndex(chapterIndex(hashId()) >= 0 ? hashId() : defaultChapter));
 const startIndex = selected;
 let campaignState = loadCampaignState();
-let previewStage = null;
 let toured=false;
 let noticeTimer;
 let switchingStage = false;
 let scene;
+let gameMap;
 let episode = null;
 let navigation;
 let backdrop;
 let silenceGazeUntil = 0;
 let guideMode=chapters[startIndex].id==='today'?'sights':'people';
-let guideSelection=null;
 let scenicPlayback=null;
 const natural = createEncounterScheduler();
 let scheduler = natural;
@@ -70,12 +70,12 @@ let tracking = createShelterTracking();
 let exploration = null;
 let demo = null;
 window.addEventListener('pagehide', natural.save);
-const requestedStyle = new URLSearchParams(location.search).get('style');
-let styleMode = requestedStyle === 'realistic' || requestedStyle === 'ink'
-  ? requestedStyle
-  : (localStorage.getItem('west-lake-style') === 'realistic' ? 'realistic' : 'ink');
-const layoutMode = new URLSearchParams(location.search).get('layout') === 'page' ? 'page' : 'stage';
+const searchParams = new URLSearchParams(location.search);
+const requestedStyle = searchParams.get('style');
+let styleMode = requestedStyle === 'realistic' ? 'realistic' : 'ink';
+const layoutMode = searchParams.get('layout') === 'page' ? 'page' : 'stage';
 document.documentElement.dataset.layout = layoutMode;
+const skipCover = searchParams.has('nocover') || searchParams.has('cam') || searchParams.has('perf');
 const visited = new Set();
 
 app.innerHTML = `
@@ -98,8 +98,8 @@ app.innerHTML = `
     </div>
     <section class="theater" data-look="idle" data-minimap="true" aria-label="西湖第一人称三维场景">
       <div class="scene" id="scene" tabindex="0" aria-label="西湖游览场景"></div>
-      <button id="quest-beacon" type="button" hidden><i aria-hidden="true"></i><span></span></button>
-      <button id="npc-call" type="button" hidden></button>
+      <button id="quest-beacon" class="world-mark" type="button" hidden><span class="world-seal" aria-hidden="true"></span><span></span></button>
+      <button id="npc-call" class="world-mark" type="button" hidden><span class="world-seal" aria-hidden="true"></span><span></span></button>
       <dialog id="lake-talk" aria-labelledby="talk-person">
         <small></small><div data-question hidden></div><strong id="talk-person"></strong><p aria-live="polite"></p>
         <button type="button" data-ask></button><button type="button" data-finish></button>
@@ -107,13 +107,6 @@ app.innerHTML = `
       </dialog>
       <div id="travel-notice" role="status" hidden></div>
       <div class="lens" aria-hidden="true"></div>
-      <nav id="compare-bar" aria-label="同地古今对照" hidden>
-        <strong>同地古今对照</strong>
-        <button type="button" data-compare="W1">筑堤前</button>
-        <button type="button" data-compare="W3">堤成后</button>
-        <button type="button" data-compare="W4" aria-pressed="true">回到今景</button>
-        <button type="button" data-compare="lock">锁定压堤桥对照</button>
-      </nav>
       <dialog id="folk-dialog" aria-labelledby="folk-title">
         <header>
           <h2 id="folk-title">问水于民 · 湖畔访谈录</h2>
@@ -122,6 +115,13 @@ app.innerHTML = `
         <div id="folk-missing"></div>
         <div id="folk-pages"></div>
         <button type="button" id="folk-report">回报苏轼 · 呈交勘察图</button>
+      </dialog>
+      <dialog id="song-intro-cg" aria-label="进入北宋序幕">
+        <div class="song-intro-inner">
+          <p class="song-intro-quote">杭州之有西湖，如人之有眉目，盖不可废也。</p>
+          <p class="song-intro-source">——苏轼《杭州乞度牒开西湖状》</p>
+        </div>
+        <button type="button" data-cg-skip>跳过</button>
       </dialog>
       <dialog id="awakening-overlay" aria-label="梦醒今景">
         <canvas aria-hidden="true"></canvas>
@@ -164,7 +164,7 @@ app.innerHTML = `
         <button id="collection" type="button" aria-haspopup="dialog">${icon('album')}收集目录</button>
       </div>
       <div class="world-markers" aria-label="视野内的导览标记">${[...modernSites,...chapters].map(entry=>`<button class="world-mark" type="button" data-destination="${entry.id}" data-kind="${entry.name?'sight':'person'}" aria-label="前往${entry.name??entry.person}" hidden><span class="world-seal" aria-hidden="true"></span><span>${entry.name??entry.person}</span></button>`).join('')}</div>
-      <div class="actor-labels" aria-label="附近人物">${scenicGuests.map(guest=>`<button class="actor-label" type="button" data-actor="${guest.id}" aria-label="观看${guest.person} · ${guest.title}" hidden>${guest.era?`<small>${guest.era}</small>`:''}${guest.person}</button>`).join('')}</div>
+      <div class="actor-labels" aria-label="附近人物">${scenicGuests.map(guest=>`<button class="actor-label world-mark" type="button" data-actor="${guest.id}" aria-label="观看${guest.person} · ${guest.title}" hidden><span class="world-seal" aria-hidden="true"></span><span>${guest.era?`<small>${guest.era}</small>`:''}${guest.person}</span></button>`).join('')}</div>
       <div class="reticle" aria-hidden="true"></div>
       <div class="aim-hint" id="aim-hint" hidden><strong></strong></div>
       <button class="target" id="target" type="button" hidden><span class="target-icon">${icon('eye')}</span><span class="target-name"></span></button>
@@ -239,26 +239,17 @@ app.innerHTML = `
       </div>
       <div id="encounter" class="encounter"><p id="caption" role="status" hidden></p></div>
       <aside class="map-panel" id="map-panel" aria-label="湖山小地图">
-        <div class="map-heading"><button id="map" class="map-button" type="button" aria-expanded="true" aria-controls="map-body">${icon('layers')}<span>小地图</span></button><button id="open-navigation" type="button" aria-haspopup="dialog">${icon('compass')}导航</button><button id="open-gamemap" class="map-expand-btn" type="button" title="西湖全图">全图</button></div>
+        <div class="map-heading"><button id="map" class="map-button" type="button" aria-expanded="true" aria-controls="map-body">${icon('layers')}<span>小地图</span></button><button id="open-gamemap" class="map-expand-btn" type="button" title="西湖全图">全图</button></div>
         <div id="map-body">
         <div class="map-board">
-          <canvas id="lake-map" width="392" height="340" aria-label="含游览者朝向、人物位置和比例尺的小地图">西湖地标示意图</canvas>
+          <canvas id="lake-map" width="392" height="340" aria-label="含游览者朝向与人物位置的小地图">西湖地标示意图</canvas>
         </div>
-        <div class="map-scale"><i aria-hidden="true" style="width:${meters(500)*3.16/392*100}%"></i><span>500 米</span></div>
         <p class="map-key"><span><b></b>人物</span><span><b></b>景点</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OSM</a></p>
         </div>
       </aside>
       <dialog id="notes" aria-labelledby="dialog-title">
         <div class="dialog-bar"><h2 id="dialog-title"></h2><button class="square" id="close" type="button" aria-label="关闭">${icon('close')}</button></div>
         <div class="dialog-body" id="dialog-body"></div>
-      </dialog>
-      <dialog id="navigation-dialog" class="navigation-dialog" aria-labelledby="navigation-title">
-        <div class="dialog-bar"><h2 id="navigation-title">湖上导航</h2><button class="square" id="close-navigation" type="button" aria-label="关闭导航">${icon('close')}</button></div>
-        <div class="navigation-modes guide-modes" role="group" aria-label="导航分类">
-          <button type="button" data-mode="sights" aria-pressed="false">十景与地标</button>
-          <button type="button" data-mode="people" aria-pressed="false">历史人物</button>
-        </div>
-        <div class="navigation-grid"><div id="navigation-list" aria-label="导航目的地"></div><article id="navigation-detail"></article></div>
       </dialog>
       <div class="ink-transition" aria-hidden="true"></div>
       <p id="fallback" class="fallback" hidden>当前设备无法绘制 3D，仍可翻阅右下角的书册。</p>
@@ -321,13 +312,12 @@ const caption = choose('#caption');
 const play = choose('#play');
 const chapterButtons = Array.from(document.querySelectorAll('.timeline-item'));
 const dialog = choose('#notes');
-const navigationDialog=choose('#navigation-dialog');
 const folkDialog = choose('#folk-dialog');
+const songIntroCg = choose('#song-intro-cg');
 const awakening = choose('#awakening-overlay');
-const compareBar = choose('#compare-bar');
 const taskButtons = choose('#campaign-task').querySelectorAll('button');
 const talkPanel=choose('#lake-talk');
-const campaignModalOpen = () => folkDialog.open || awakening.open || talkPanel.open;
+const campaignModalOpen = () => folkDialog.open || awakening.open || talkPanel.open || songIntroCg.open;
 const speak=createConversation(talkPanel,releaseForPanel,resumeFlight);
 talkPanel.querySelector('[data-later]').onclick=()=>talkPanel.close();
 const guide=createGuide(choose('#quest-beacon'),choose('#npc-call'),talkTo);
@@ -335,11 +325,10 @@ let objective=null;
 choose('#quest-beacon').onclick=()=>scene?.handlers.onTask();
 const actorName = target.querySelector('.target-name');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const worldMarkers = new Map(Array.from(document.querySelectorAll('.world-mark'),button=>[button.dataset.destination,button]));
+const worldMarkers = new Map(Array.from(document.querySelectorAll('.world-mark[data-destination]'),button=>[button.dataset.destination,button]));
 let visibleMarkers=[];
 const actorLabels=new Map(Array.from(document.querySelectorAll('.actor-label'),label=>[label.dataset.actor,label]));
 let visibleActors=[];
-const visitorEraOrder=['唐','吴越','北宋','南宋','元','明','清'];
 const nearby = choose('#nearby');
 const routeStatus = choose('#route-status');
 const present = chapters.at(-1);
@@ -358,18 +347,29 @@ const journal = createJournal({
     } else travel(chapterIndex(id));
   },
 });
-const mapScale=3.16;
-const mapX = x => 217 + x * mapScale;
-const mapY = z => 164 + z * mapScale;
+const mapScale=3.62;
+const mapOriginX=215;
+const mapOriginY=178;
+const mapX = x => mapOriginX + x * mapScale;
+const mapY = z => mapOriginY + z * mapScale;
 let mapPins=[];
+let minimapBase=null;
+let minimapBaseKey='';
+const minimapPeaks = [
+  ['宝石山', 3.5, -45.0],
+  ['葛岭', -7.2, -44.2],
+  ['夕照山', 6.8, 31.6],
+  ['南屏山', 5.2, 41.2],
+  ['吴山', 37.5, 22.8],
+];
 
 function renderChapter() {
   const chapter = episode || (!scene && !choose('#fallback').hidden ? chapters[selected] : null);
-  const current = chapter || present;
+  const current = scene?.chapter ?? present;
   theater.dataset.chapter = current.id;
   theater.dataset.weather = current.theme;
   theater.dataset.mode = episode ? 'episode' : 'roam';
-  renderMovement(chapter);
+  renderMovement(current);
   choose('#present').hidden = !episode || episode === present;
   choose('#chapter-count').textContent = `${String(selected + 1).padStart(2, '0')} / ${String(chapters.length).padStart(2, '0')}`;
   choose('#prev').disabled = selected === 0;
@@ -405,18 +405,17 @@ function travel(index) {
 function changeEpisode(chapter) {
   episode = chapter;
   if (!switchingStage) {
-    previewStage = null;
-    gameMap.setWorldStage(chapter === mainStory ? 'W1' : 'W4');
+    gameMap.setWorldStage(scene?.campaignStage ?? 'W4');
   }
   if (chapter) {
     selected = chapterIndex(chapter.id);
-    if (!previewStage && !demo) journal.visit(chapter.id);
+    if (!demo) journal.visit(chapter.id);
   }
   const hash = chapter ? `#${chapter.id}` : location.pathname + location.search;
-  if (!previewStage && !demo) history.replaceState(null, '', hash);
+  if (!demo) history.replaceState(null, '', hash);
   silenceGazeUntil = performance.now() + 750;
   backdrop?.cancel();
-  if (!reduced) backdrop = choose('.ink-transition').animate([{ opacity: .8 }, { opacity: 0 }], { duration: 770, easing: 'ease-out' });
+  if (!reduced && switchingStage) backdrop = choose('.ink-transition').animate([{ opacity: .8 }, { opacity: 0 }], { duration: 770, easing: 'ease-out' });
   target.hidden = true;
   sideTarget.hidden = true;
   renderChapter();
@@ -436,7 +435,7 @@ function performanceState(state, progress = 0, phase = '') {
   if (state==='playing' && scene?.campaignStage==='W2') phase='筑堤 '+Math.round(progress*100)+'% · '+(phase||'合拢后前往压堤桥');
   theater.dataset.playback = state;
   choose('#encounter').style.setProperty('--progress', progress);
-  sidePlay.hidden = active || Boolean(previewStage) || !episode || !supportStories[episode.id];
+  sidePlay.hidden = active || !episode || !supportStories[episode.id];
   updateTask();
   caption.hidden = !active;
   const line = active ? phase || episode?.caption || '' : '';
@@ -459,16 +458,11 @@ function notifyTravel(text,duration=3600) {
   noticeTimer=setTimeout(()=>{el.hidden=true;},duration);
 }
 
-function opening() {
-  if (campaignState.node==='P0' && scene?.modern)
-    notifyTravel('元祐四年，你随苏轼到杭州勘湖。脚下这条长堤，当年还是一片湖水。',8500);
-}
-
-function meetLin() {
-  if (!scene.meetPerson('plum')) return;
+function meetLin(frame=true) {
+  if (frame && !scene.meetPerson('plum')) return;
   speak(recluse,()=>{
     if (!scene.releaseCrane()) return;
-    if (!previewStage && !demo && campaignState.constructionDone && (scene.campaignStage==='W3' || campaignState.awakened)) {
+    if (!demo && campaignState.constructionDone && (scene.campaignStage==='W3' || campaignState.awakened)) {
       commitCampaign({...campaignState,craneReleased:true});
       notifyTravel('白鹤飞过湖面。远处又传来了压堤桥下的桨声。',6500);
     } else notifyTravel('孤山 · 林逋放鹤');
@@ -477,14 +471,15 @@ function meetLin() {
 
 function talkTo(person) {
   if (!person || talkPanel.open || scene.loading) return;
-  if (person.id==='plum') return meetLin();
+  if (person.id==='plum') return meetLin(false);
+  scene.stopTravel();
   if (person.id==='causeway') {
     const [place,name,line,q,reply]=eastPo[scene.campaignStage]??eastPo.W1;
     return speak([place,name,line,q,reply,'告辞']);
   }
   const after=scene.campaignStage==='W3';
   const record=!after && campaignState.node==='M2' && person.id.startsWith('FOLK-') &&
-    !campaignState.interviews[person.id] && !previewStage && !demo;
+    !campaignState.interviews[person.id] && !demo;
   speak([person.place+' · '+person.role,person.callName,after?person.after:person.quote,
     after?person.afterQuestion:person.question,after?person.afterReply:person.reply,
     record?'记入勘察簿':'道别'],()=>{
@@ -506,6 +501,16 @@ function nextVisit() {
 function visitFolk(id) {
   const person=suFolkInterviews.find(f=>f.id===id);
   if (person && scene.meetPerson(id)) talkTo(person);
+}
+
+function flyToFolk(id) {
+  const person=suFolkInterviews.find(f=>f.id===id);
+  if (!person || !scene?.world) return;
+  const target=scene.residents.get(id)?.feet;
+  const [x,z]=target ? [target.x,target.z] : person.pos;
+  if (scene.lookMode === 'cursor') scene.setLookMode('idle');
+  scene.flyToPoint(x,z,person.callName,true,{preserveEpoch:true,personId:person.id});
+  scene.container.focus({preventScroll:true});
 }
 
 function bridgeTarget() {
@@ -530,8 +535,8 @@ function updateTask() {
     P0: ['北岸受命', '拜见苏轼，领图勘察西湖。', ['start', '飞赴北岸受命 · 领勘察图']],
     M1: ['湖何以病', '测深 ' + Object.keys(measurements).length + '/2',
       ['nearest', '前往最近测点'], ['measure', '现场下杆测深']],
-    M2: ['问水于民', '民情 ' + Object.keys(interviews).length + '/5 · 走访湖畔五户人家。',
-      ['folk', '打开民情调查卡']],
+    M2: ['问水于民', '已访 ' + Object.keys(interviews).length + '/5 · 打开访谈簿，走访湖畔五户人家。',
+      ['folk', '打开访谈簿']],
     M3: ['西湖不可废', '留口 0/6 · 向苏轼呈图，逐一核验桥孔。'],
     M4: ['开湖有方', '留口 ' + checkedGapIds.length + '/6 · 留出水道供舟船往来。'],
     M5: ['一堤初筑', constructionDone ? '六桥已通，可巡桥验收。' : '待六桥合拢后巡桥。',
@@ -539,7 +544,7 @@ function updateTask() {
     M6: ['千年一瞬', awakened ? '堤上新柳，已成绿荫。' : '柳已栽下，回到今景看同一片湖水。'],
   };
   const stage=scene?.campaignStage;
-  const inSong=stage==='W3' && !previewStage && !demo;
+  const inSong=stage==='W3' && !demo;
   const survey=node==='M1' && navigation && nearestSurvey();
   const nearSurvey=survey && Math.hypot(navigation.x-survey.pos[0],navigation.z-survey.pos[1])*metersPerUnit<=60;
   if (node==='P0') tasks.P0=toured
@@ -548,13 +553,12 @@ function updateTask() {
   if (node==='M1' && survey) tasks.M1=['环湖测深',survey.name+' · 已测 '+Object.keys(measurements).length+'/2',
     nearSurvey?['measure','下杆测深']:['nearest','飞往测点'],['survey-map','在地图查看']];
   if (node==='M2') {
-    const folk=nextVisit();
-    if (folk && scene?.world) {
-      const near=scene.residents.get(folk.id).feet.distanceTo(scene.camera.position)<meters(23);
-      const moving=scene.route?.personId===folk.id;
-      tasks.M2=['问水于民','已访 '+Object.keys(interviews).length+'/5 · '+folk.place+'的'+folk.callName+'在等你。',
-        near?['visit','问候'+folk.callName]:moving?['visit','立即飞抵']:['follow','沿湖前往'+folk.place],['folk','翻看访谈簿']];
-    }
+    const visitedCount=Object.keys(interviews).length;
+    const flyingFolk=scene?.route?.personId && suFolkInterviews.find(f=>f.id===scene.route.personId);
+    const goalText=flyingFolk
+      ? `正飞往${flyingFolk.place} · ${flyingFolk.callName}（已访 ${visitedCount}/5）`
+      : `已访 ${visitedCount}/5 · 走访湖畔五户人家，印证西湖五不可废。`;
+    tasks.M2=['问水于民',goalText,['folk','打开访谈簿']];
   }
   if (inSong && constructionDone && !campaignState.willowPlanted) {
     const b=bridgeTarget();
@@ -571,11 +575,11 @@ function updateTask() {
   if (inSong && node==='M6' && !awakened)
     tasks.M6=['千年一瞬','柳苗已栽下。回到今天的压堤桥畔。',['awaken','重返今景']];
   if (awakened) tasks.M6=['重返今景','已完成治湖 · 六桥打卡 '+campaignState.visitedBridges.length+'/6'+(campaignState.craneReleased?' · 已放鹤':'')+'。',
-    ['compare','原地对照筑堤前'], ...(campaignState.craneReleased?[]:[['crane','支线 · 孤山放鹤']])];
+    ...(campaignState.craneReleased?[]:[['crane','支线 · 孤山放鹤']])];
   const [title, goal, ...actions] = tasks[node];
   objective=null;
   const mark=(name,pos,range,prompt,id)=>{ objective={name,pos,range,prompt,id}; };
-  if (!local && !active && !previewStage && !demo && scene?.world) {
+  if (!local && !active && !demo && scene?.world) {
     if (node==='P0') {
       if (toured) mark('苏轼 · 北岸',[mainStory.position[0],mainStory.position[2]],45,'入宋','causeway');
       else mark('苏堤春晓',modernSites.find(s=>s.id==='su-stele').position,75,'查看舆图');
@@ -627,8 +631,7 @@ function updateTask() {
   const todayStory = choose('#local-story');
   todayStory.hidden = episode !== present || Boolean(navigation?.scenicContext || route);
   if (!todayStory.hidden) set('#local-story', visited.has(present.id) ? '重看今人同游' : '今人同游 · 观看展演');
-  choose('.task-rail').hidden = !scene || active || Boolean(previewStage);
-  compareBar.hidden = !scene || active || Boolean(demo) || !(free || previewStage || node === 'M6');
+  choose('.task-rail').hidden = !scene || active;
 }
 
 function renderNavigation(info) {
@@ -637,10 +640,10 @@ function renderNavigation(info) {
   theater.toggleAttribute('data-site',Boolean(info.site));
   theater.toggleAttribute('data-site-event',scenicGuestsBySite.has(info.site?.id));
   const returnButton=choose('#present');
-  const returnSite=modernSites.find(site=>site.id===info.returnSite);
-  const returnLabel=returnSite ? `回到${returnSite.name}` : '原地回到今景';
+  const returnLabel=scene?.modern ? '结束人物导览' : '原地回到今景';
   if (returnButton.title!==returnLabel) {
     returnButton.title=returnLabel;
+    returnButton.lastChild.textContent=returnLabel;
     returnButton.setAttribute('aria-label',returnLabel);
   }
   const position = choose('#position-tag span');
@@ -651,7 +654,7 @@ function renderNavigation(info) {
   if (!sidePlay.hidden) sidePlay.disabled = !scene?.actor?.support?.hittable();
   if (!scenicPlayback) updateTask();
   const place = info.site ?? info.scenicContext;
-  if (!demo && !switchingStage && !previewStage && place && (info.site || info.clearance < 30)) {
+  if (!demo && !switchingStage && place && (info.site || info.clearance < 30)) {
     journal.visit(place.id, place.name);
   }
   const focus = info.destination;
@@ -692,7 +695,7 @@ function positionLabels(elements,previous,markers) {
 }
 
 function renderMarkers(markers,actors) {
-  guide.draw(scene,objective,campaignModalOpen() || gameMap.isOpen() || dialog.open || navigationDialog.open || !!scenicPlayback || !!demo || !!previewStage);
+  guide.draw(scene,objective,campaignModalOpen() || gameMap.isOpen() || dialog.open || !!scenicPlayback || !!demo,markers);
   const mark = scene.shelterMark;
   const entrance = choose('#shelter-mark');
   entrance.hidden = !mark;
@@ -704,20 +707,7 @@ function renderMarkers(markers,actors) {
   }
   visibleMarkers=positionLabels(worldMarkers,visibleMarkers,markers);
   visibleActors=positionLabels(actorLabels,visibleActors,actors);
-  if (!actors.length) return;
-  const xGap=83/theater.clientWidth;
-  const yGap=32/theater.clientHeight;
-  const rows=[];
-  for (const actor of actors) {
-    const used=new Set(rows.filter(other=>Math.abs(other.x-actor.x)<xGap && Math.abs(other.y-actor.y)<yGap)
-      .map(other=>other.row));
-    let row=0;
-    while (used.has(row)) row++;
-    rows.push({...actor,row});
-    const label=actorLabels.get(actor.id);
-    const offset=`${row*22}px`;
-    if (label.style.getPropertyValue('--label-rise')!==offset) label.style.setProperty('--label-rise',offset);
-  }
+
 }
 
 function showScenicContext(site) {
@@ -743,9 +733,6 @@ function showScenicContext(site) {
 function selectGuide(mode) {
   guideMode=mode;
   theater.dataset.guideMode=mode;
-  document.querySelectorAll('.guide-modes button').forEach(button=>{
-    button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
-  });
   scene?.setGuideMode(mode);
 }
 
@@ -757,59 +744,11 @@ function renderStyleMode(mode) {
   });
 }
 
-function guideCatalog() {
-  if (guideMode==='sights') return modernSites;
-  return (scene?.visibleChapters ?? chapters).filter(entry => entry.id !== 'today');
-}
-
-function openNavigation(id=null) {
-  releaseForPanel();
-  guideSelection=id;
-  renderGuideDialog();
-  if (!navigationDialog.open) navigationDialog.showModal();
-}
-
-function renderGuideDialog() {
-  const list=guideCatalog();
-  if (!list.some(entry=>entry.id===guideSelection)) guideSelection=list[0].id;
-  choose('#navigation-list').innerHTML=list.map(entry=>`<button type="button" data-guide-entry="${entry.id}"
-    ${entry.id===guideSelection?'aria-current="true"':''}><span>${entry.name??entry.person}</span>
-    ${entry.date?`<small>${entry.date}</small>`:''}</button>`).join('');
-  renderGuideDetail();
-}
-
-function renderGuideDetail() {
-  const entry=guideCatalog().find(entry=>entry.id===guideSelection);
-  const story=guideMode==='sights' ? scenicStories[entry.id] : null;
-  const visitors=guideMode==='sights' ? [...(scenicGuestsBySite.get(entry.id)??[])].sort((a,b)=>
-    (a.era ? visitorEraOrder.indexOf(a.era) : Infinity)-(b.era ? visitorEraOrder.indexOf(b.era) : Infinity)) : [];
-  const [x,z]=guideMode==='sights' ? entry.position : [entry.position[0],entry.position[2]];
-  const distance=navigation && Math.hypot(navigation.x-x,navigation.z-z)*metersPerUnit;
-  const range=distance>=1000 ? `${(distance/1000).toFixed(1)} 公里` : `${Math.round(distance||0)} 米`;
-  const title=entry.name??entry.person;
-  const caption=entry.note??entry.history??story?.note??'';
-  choose('#navigation-detail').innerHTML=`
-    <p class="navigation-kicker">${guideMode==='sights'?'实景地点':entry.era} · ${navigation?`距你 ${range}`:'湖上导览'}</p>
-    <h3>${title}</h3><p>${caption}</p>
-    ${visitors.length?`<div class="navigation-event"><p><strong>${visitors.length>1?'同地留影':'现场展演'}</strong> · 注视现场人物开演</p>
-      <ul>${visitors.map(guest=>`<li>${guest.era?`<span class="visitor-era">${guest.era}</span> `:''}${guest.person} · ${guest.title}</li>`).join('')}</ul></div>`:''}
-    ${story?`<div class="navigation-story"><strong>${story.person} · ${story.title}</strong>${story.quote?`<blockquote>${story.quote}</blockquote>`:''}
-      ${caption!==story.note?`<p>${story.note}</p>`:''}<p><a href="${story.url}" target="_blank" rel="noopener noreferrer">查看史料原文</a>
-      ${story.context?`<a href="${story.context}" target="_blank" rel="noopener noreferrer">景观沿革</a>`:''}</p></div>`:''}
-    <div class="navigation-actions">
-      <button type="button" data-guide-action="route">沿湖前往</button>
-      <button type="button" data-guide-action="frame">${visitors.length?'到景点参观':'直接取景'}</button>
-    </div>
-    ${visitors.filter(guest=>guest.source).map(({person,source})=>`<details class="navigation-visitor"><summary>${person} · ${source.title}</summary>
-      ${source.quote?`<blockquote>${source.quote}</blockquote>`:''}<p>${source.note}</p>
-      <p><a href="${source.url}" target="_blank" rel="noopener noreferrer">查看出处</a></p></details>`).join('')}
-    ${guideMode==='sights'?`<div class="navigation-references"><a href="${entry.url}" target="_blank" rel="noopener noreferrer">景观资料</a>
-      <a href="${fieldPhotos}" target="_blank" rel="noopener noreferrer">西湖十景实景照片</a>
-      ${entry.id==='fish'?`<a href="${amapFishPark}" target="_blank" rel="noopener noreferrer">高德地图 · 花港公园</a>`
-        : entry.id==='leifeng-view'?`<a href="${amapLeifeng}" target="_blank" rel="noopener noreferrer">高德地图 · 雷峰塔</a>`:''}</div>`:''}`;
-}
-
-function renderMemory(guest,line,fraction) {
+function renderMemory(guest,line,fraction,completed) {
+  if (completed && !demo) {
+    if (!completed.support && !completed.site) visited.add(completed.id);
+    journal.visit(completed.site ?? completed.id);
+  }
   scenicPlayback=guest;
   if (guest) {
     choose('.task-rail').hidden=true;
@@ -824,6 +763,7 @@ function renderMemory(guest,line,fraction) {
     if (caption.textContent!==subtitle) caption.textContent=subtitle;
     showScenicContext(null);
   } else {
+    silenceGazeUntil=performance.now()+850;
     performanceState(scene.state);
     showScenicContext(navigation?.scenicContext);
   }
@@ -840,7 +780,7 @@ function renderMovement(chapter) {
 }
 
 function renderLook(mode) {
-  renderMovement(episode);
+  renderMovement(scene?.chapter ?? present);
   theater.dataset.look = mode;
   for (const label of actorLabels.values()) label.tabIndex=mode==='cursor'||mode==='idle' ? 0 : -1;
   if (mode === 'idle' || mode==='cursor') renderAim(null,0);
@@ -888,15 +828,15 @@ function openNotes(mode) {
     choose('#dialog-title').textContent = '游览指引';
     const body = choose('#dialog-body');
     body.innerHTML = `
-      <p>岸边人物是常驻的故事讲述者。每位人物都在自己的位置，展演结束后回到待机姿态。选择章节会切换对应年代的地景。</p>
+      <p>岸边人物是常驻的故事讲述者。人物与配角在原地讲述往事。按 Esc 可提前结束展演。进入苏堤主线时，地景才会切换。</p>
       <dl class="guide-list">
         <div><dt>控制视角</dt><dd>点击画面后移动鼠标转头。右键停在当前镜头并释放鼠标，按 Esc 返回飞行。WASD 移动，V 切换步行和飞行。步行时按住 Shift 疾跑，空格跳跃。飞行时按住 Shift 加速，空格上升，C 下降。也可用 Q、E 转向。触屏可用屏幕按键。</dd></div>
         <div><dt>主线与交谈</dt><dd>按 X 执行当前首项任务，按 T 与身边的人交谈。按 Esc 跳过开场。</dd></div>
         <div><dt>全图</dt><dd>按 M 开关全图，滚轮缩放，拖动平移。点击地点可飞抵或沿湖导航，右键标记目的地，再次右键取消。</dd></div>
-        <div><dt>导航与小地图</dt><dd>在「导航」里切换「西湖十景」或「历史人物」。从「导航」或左上小地图选择目的地。十景的常驻角色在各自的地点，近距离注视即可开演。</dd></div>
+        <div><dt>全图与小地图</dt><dd>按 M 或点左上「全图」查看西湖舆图与属性查询，点击地点可飞抵或沿湖前往；点击左上小地图可快速定位或打开全图。十景的常驻角色在各自的地点，近距离注视即可开演。</dd></div>
         <div><dt>取景</dt><dd>按 F 或点「定位人物」，从视线通畅的位置观察所选人物。按 R 或点「高空总览」，从高处查看当前年代的湖面和山势。</dd></div>
         <div><dt>画风切换</dt><dd>按 I 切换水墨与实景画风。</dd></div>
-        <div><dt>展演与支线</dt><dd>准星认出人物时会显示名字。可继续注视、点击左键，或按 G 与视野内的近处人物互动。也可点击人物印记或场景右侧的支线按钮。苏堤展演会拉高镜头，移动鼠标或按飞行键即可接管。</dd></div>
+        <div><dt>展演与支线</dt><dd>准星认出人物时会显示名字。可继续注视、点击左键，或按 G 与视野内的近处人物互动。也可点击人物印记或场景右侧的支线按钮。主线筑堤时会拉高镜头，移动鼠标或按飞行键即可接管。</dd></div>
       </dl>`;
 
     dialog.showModal();
@@ -905,10 +845,165 @@ function openNotes(mode) {
   }
 }
 
+function buildMinimapBase(width, height, state, campaignStage, relief, roadNetwork) {
+  const base = minimapBase ?? document.createElement('canvas');
+  base.width = width;
+  base.height = height;
+  const ctx = base.getContext('2d');
+  const x = mapX;
+  const y = mapY;
+  const trace = (line, close = false) => {
+    if (!line || line.length < 2) return;
+    line.forEach(([px, pz], index) => index ? ctx.lineTo(x(px), y(pz)) : ctx.moveTo(x(px), y(pz)));
+    if (close) ctx.closePath();
+  };
+  const strokeCased = (lines, outerW, innerW, outerColor, innerColor) => {
+    if (!lines?.length) return;
+    ctx.beginPath();
+    for (const pts of lines) trace(pts, false);
+    ctx.strokeStyle = outerColor;
+    ctx.lineWidth = outerW;
+    ctx.stroke();
+    ctx.strokeStyle = innerColor;
+    ctx.lineWidth = innerW;
+    ctx.stroke();
+  };
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#f2ebdc';
+  ctx.fillRect(0, 0, width, height);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Big-map ink-wash DEM hillshade relief
+  if (relief?.offscreen) {
+    const lx = x(MAP_BOUNDS.minX), ty = y(MAP_BOUNDS.minZ);
+    const rx = x(MAP_BOUNDS.maxX), by = y(MAP_BOUNDS.maxZ);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(relief.offscreen, lx, ty, rx - lx, by - ty);
+    ctx.restore();
+  }
+
+  // 2. Crisp Marching Squares topographic contours
+  if (relief?.contours) {
+    ctx.save();
+    for (const { major, segs } of relief.contours) {
+      if (!segs.length) continue;
+      ctx.beginPath();
+      for (let k = 0; k < segs.length; k += 4) {
+        const sx0 = x(segs[k]), sy0 = y(segs[k + 1]);
+        const sx1 = x(segs[k + 2]), sy1 = y(segs[k + 3]);
+        if ((sx0 < -8 && sx1 < -8) || (sx0 > width + 8 && sx1 > width + 8)
+          || (sy0 < -8 && sy1 < -8) || (sy0 > height + 8 && sy1 > height + 8)) continue;
+        ctx.moveTo(sx0, sy0);
+        ctx.lineTo(sx1, sy1);
+      }
+      ctx.strokeStyle = major ? 'rgba(66, 78, 66, 0.34)' : 'rgba(88, 96, 82, 0.14)';
+      ctx.lineWidth = major ? 0.95 : 0.55;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 3. Lake water bodies (matching game-map.js palette)
+  ctx.save();
+  for (const rings of state.modern ? modernWater : [[historicShore]]) {
+    ctx.beginPath();
+    for (const ring of rings) trace(ring, true);
+    ctx.fillStyle = '#a8c7be';
+    ctx.fill('evenodd');
+    ctx.strokeStyle = '#5d867c';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 4. Historical islands & Song reed field when in historical epoch
+  const drawIsland = ([px, pz, rx, rz]) => {
+    ctx.beginPath();
+    ctx.ellipse(x(px), y(pz), rx * mapScale, rz * mapScale, .14, 0, Math.PI * 2);
+    ctx.fillStyle = '#ece5d3';
+    ctx.fill();
+    ctx.strokeStyle = '#6f8b80';
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+  };
+  if (!state.modern) {
+    drawIsland(geography.gushan);
+    if (state.center) drawIsland(geography.center);
+    if (state.xiaoying) drawIsland(geography.xiaoying);
+    if (state.yuan) drawIsland(geography.yuan);
+    if (campaignStage === 'W1' || campaignStage === 'W2') {
+      ctx.save();
+      ctx.beginPath();
+      trace(suFengField.polygon, true);
+      ctx.fillStyle = '#74794d38';
+      ctx.fill();
+      ctx.strokeStyle = '#73764e';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 5. Modeled 3D roads only (same cased style as full map, no unmodeled OSM trails)
+  if (state.modern) {
+    const network = getMapRoadNetwork({ network: roadNetwork || undefined });
+    if (network.waterWalks?.length) {
+      ctx.save();
+      ctx.beginPath();
+      for (const walk of network.waterWalks) trace(walk.points, Boolean(walk.closed));
+      ctx.strokeStyle = 'rgba(98, 76, 52, 0.72)';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.restore();
+    }
+    strokeCased(network.parks, 2.2, 1.05, '#9f947c', '#efe9d8');
+    strokeCased(network.arterials, 4.2, 2.4, '#7f7562', '#f4eee0');
+    strokeCased(network.causeways, 3.8, 2.1, '#637a6d', '#ebe4cf');
+  } else {
+    const causeways = [];
+    if (state.bai) causeways.push(geography.bai);
+    if (state.su && state.su !== 'building') causeways.push(geography.su);
+    if (state.yang && state.yang !== 'trace') {
+      causeways.push(state.yang === 'restored' ? geography.yangModern : geography.yang);
+    }
+    strokeCased(causeways, 4.0, 2.2, '#637a6d', '#ebe4cf');
+    if (campaignStage === 'W1') {
+      ctx.save();
+      ctx.beginPath();
+      trace(geography.su, false);
+      ctx.strokeStyle = '#a34c38';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 6. Subtle pagoda & peak labels matching full map typography
+  ctx.save();
+  ctx.font = '600 11px "Noto Serif SC", "Songti SC", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(62, 77, 69, 0.85)';
+  for (const [name, px, pz] of minimapPeaks) {
+    ctx.fillText(name, x(px), y(pz) - 4);
+  }
+  ctx.restore();
+
+  minimapBase = base;
+  return base;
+}
+
 function drawMap() {
   const canvas = choose('#lake-map');
   const context = canvas.getContext('2d');
-  const epoch = (episode ?? (scene ? present : chapters[selected])).id;
+  const epoch = scene?.chapter?.id ?? present.id;
+  const campaignStage = scene?.campaignStage ?? (epoch === 'today' ? 'W4' : '');
   const state = landmarksAt(epoch);
   const sites = epoch==='today' ? modernSites : visibleSitesAt(epoch);
   const [width, height] = [canvas.width, canvas.height];
@@ -919,79 +1014,121 @@ function drawMap() {
     if (close) context.closePath();
   };
   const path = (line,close=false) => { context.beginPath(); trace(line,close); };
+
+  const relief = gameMap?.getRelief?.() ?? null;
+  const roadNetwork = scene?.world?.roadNetwork ?? null;
+  const baseKey = `${epoch}|${campaignStage}|${Boolean(relief)}|${Boolean(roadNetwork)}`;
+  if (!minimapBase || minimapBaseKey !== baseKey) {
+    buildMinimapBase(width, height, state, campaignStage, relief, roadNetwork);
+    minimapBaseKey = baseKey;
+  }
+
   context.clearRect(0, 0, width, height);
+  context.drawImage(minimapBase, 0, 0);
   context.lineJoin = 'round';
   context.lineCap = 'round';
-  context.fillStyle = '#aecac0';
-  context.strokeStyle = '#758d7d';
-  context.lineWidth = 1.2;
-  for (const rings of state.modern ? modernWater : [[historicShore]]) {
+
+  // Progressive Su Causeway during W2 construction animation
+  if (!state.modern && state.su === 'building') {
+    const progress = navigation?.construction ?? 0;
+    if (progress > 0) {
+      path(pathPrefix(geography.su, progress));
+      context.strokeStyle = '#a34c38';
+      context.lineWidth = 3.8;
+      context.stroke();
+      context.strokeStyle = '#f2decb';
+      context.lineWidth = 1.5;
+      context.stroke();
+    }
+  }
+
+  // Active navigation route dashed line
+  if (navigation?.destination) {
+    const { x: px, z: pz } = navigation;
+    const [dx, , dz] = navigation.destination.position;
+    context.save();
+    context.setLineDash([5, 4]);
+    path([[px, pz], [dx, dz]]);
+    context.strokeStyle = '#974234';
+    context.lineWidth = 2;
+    context.stroke();
+    context.restore();
+  }
+
+  // Scenic sights (pine-teal markers with warm cream halo)
+  for (const site of sites) {
     context.beginPath();
-    for (const ring of rings) trace(ring,true);
-    context.fill('evenodd');
+    context.arc(x(site.position[0]), y(site.position[1]), 3.3, 0, Math.PI * 2);
+    context.fillStyle = '#2e6a5d';
+    context.fill();
+    context.strokeStyle = '#fff5e0';
+    context.lineWidth = 1.25;
     context.stroke();
   }
-  const island = ([px, pz, rx, rz], color = '#727569') => {
-    context.beginPath(); context.ellipse(x(px), y(pz), rx * mapScale, rz * mapScale, .14, 0, Math.PI * 2);
-    context.fillStyle = color; context.fill();
-  };
-  const route = (line, color, fraction = 1) => {
-    if (!fraction) return;
-    path(pathPrefix(line,fraction));
-    context.strokeStyle = color; context.lineWidth = 5; context.stroke();
-  };
-  if (!state.modern) {
-    island(geography.gushan);
-    if (state.center) island(geography.center);
-    if (state.xiaoying) island(geography.xiaoying);
-    if (state.yuan) island(geography.yuan);
-  }
-  if (state.bai) route(state.modern ? modernPaths.bai : geography.bai, '#596c59');
-  if (state.su) route(state.modern ? modernPaths.su : geography.su,state.su === 'building' ? '#93432f' : '#596c59',state.su === 'building' ? navigation?.construction ?? 0 : 1);
-  if (state.yang && state.yang !== 'trace') route(state.modern ? modernPaths.yang : state.yang === 'restored' ? geography.yangModern : geography.yang, '#879172');
-  if (state.yang === 'trace' || state.yang === 'restored') island([-24.5,31.2,.74,.75], '#665e4e');
-  if (state.leifeng) island([...(state.modern?towerSite:geography.leifeng),.8,1], state.leifeng === 'ruins' ? '#9b826a' : '#293d35');
-  if (state.baochu) island([...(state.modern?baochuSite:geography.baochu),.77,1], '#293d35');
-  for (const site of sites) island([...site.position,.66,.66],'#2f665e');
-  const people=navigation?.people??chapters.map(entry=>({id:entry.id,x:entry.position[0],z:entry.position[2]}));
-  mapPins=[
-    ...sites.map(site=>({id:site.id,x:x(site.position[0]),y:y(site.position[1]),mode:'sights'})),
-    ...people.filter(person=>person.id!=='today').map(person=>({id:person.id,x:x(person.x),y:y(person.z),mode:'people'})),
+
+  // Historical characters (vermilion markers matching big map)
+  const people = navigation?.people ?? chapters.map(entry => ({ id: entry.id, x: entry.position[0], z: entry.position[2] }));
+  mapPins = [
+    ...sites.map(site => ({ id: site.id, x: x(site.position[0]), y: y(site.position[1]), mode: 'sights' })),
+    ...people.filter(person => person.id !== 'today').map(person => ({ id: person.id, x: x(person.x), y: y(person.z), mode: 'people' })),
   ];
   for (const person of people) {
-    const active=person.id===chapters[selected].id;
+    if (person.id === 'today') continue;
+    const active = person.id === chapters[selected].id;
     context.beginPath();
-    context.arc(x(person.x),y(person.z),active ? 4.1 : 3.2,0,Math.PI*2);
-    context.fillStyle=active?'#9b422e':'#ab624d';
+    context.arc(x(person.x), y(person.z), active ? 4.4 : 3.4, 0, Math.PI * 2);
+    context.fillStyle = '#a84434';
     context.fill();
-    context.strokeStyle='#fff3d9'; context.lineWidth=1.25; context.stroke();
+    context.strokeStyle = '#fff4df';
+    context.lineWidth = 1.3;
+    context.stroke();
   }
+
+  // Current main objective star
+  if (objective?.pos) {
+    drawMapMarker(context, 'mainGoal', x(objective.pos[0]), y(objective.pos[1]), { radius: 6.4 });
+  }
+
+  // Rain shelter diamond
+  const shelter = exploration?.recommendation;
+  if (shelter) {
+    context.save();
+    context.translate(x(shelter.entryPos[0]), y(shelter.entryPos[1]));
+    context.rotate(Math.PI / 4);
+    context.strokeStyle = '#006974';
+    context.lineWidth = 2;
+    context.strokeRect(-4, -4, 8, 8);
+    context.restore();
+  }
+
+  // Player position & live viewing cone (exact match to full map)
   if (navigation) {
     const { x: px, z: pz, yaw } = navigation;
-    if (navigation.destination) {
-      const [dx, , dz] = navigation.destination.position;
-      context.setLineDash([4,5]);
-      path([[px,pz],[dx,dz]]);
-      context.strokeStyle = '#a24b3a'; context.lineWidth = 2; context.stroke();
-      context.setLineDash([]);
-    }
-    const shelter = exploration?.recommendation;
-    if (shelter) {
-      context.save();
-      context.translate(x(shelter.entryPos[0]), y(shelter.entryPos[1]));
-      context.rotate(Math.PI / 4);
-      context.strokeStyle = '#007987';
-      context.lineWidth = 2;
-      context.strokeRect(-4, -4, 8, 8);
-      context.restore();
-    }
+    const sx = x(px), sy = y(pz);
+    const dirX = -Math.sin(yaw);
+    const dirY = -Math.cos(yaw);
+    const angle = Math.atan2(dirY, dirX);
     context.save();
-    context.translate(x(px), y(pz));
-    context.rotate(-yaw);
+    context.translate(sx, sy);
+    const coneR = 26;
+    const grad = context.createRadialGradient(0, 0, 2, 0, 0, coneR);
+    grad.addColorStop(0, 'rgba(151, 66, 52, 0.44)');
+    grad.addColorStop(1, 'rgba(151, 66, 52, 0.0)');
+    context.fillStyle = grad;
     context.beginPath();
-    context.moveTo(0,-12); context.lineTo(7,7); context.lineTo(0,3.8); context.lineTo(-7,7); context.closePath();
-    context.fillStyle = '#26332e'; context.fill();
-    context.strokeStyle = '#f2ead8'; context.lineWidth = 1.7; context.stroke();
+    context.moveTo(0, 0);
+    context.arc(0, 0, coneR, angle - 0.48, angle + 0.48);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = '#faf4e6';
+    context.beginPath();
+    context.arc(0, 0, 5.6, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#9b3d2f';
+    context.beginPath();
+    context.arc(0, 0, 3.8, 0, Math.PI * 2);
+    context.fill();
     context.restore();
   }
 }
@@ -1009,7 +1146,7 @@ function showFallback(error) {
   renderChapter();
   performanceState('roam');
 }
-const gameMap = createGameMap({
+gameMap = createGameMap({
   theater,
   getScene: () => scene,
   getNavigation: () => navigation && ({
@@ -1017,9 +1154,6 @@ const gameMap = createGameMap({
   }),
   getCampaignState: () => campaignState,
   onRecordCampaignFeature,
-  canPreviewStage:()=>!!scene && !scene.loading && !demo && scene.state!=='playing' &&
-    (!!previewStage || (!scene.campaignStage && (!episode || episode===present))),
-  onPreviewStage:previewWorld,
   onMeetLin:meetLin,
   onVisitFolk:visitFolk,
   onSelectSite(id, direct) {
@@ -1060,22 +1194,30 @@ const gameMap = createGameMap({
   },
 });
 
+const cover = skipCover ? null : createInkCover({
+  container: document.body,
+  reduced,
+  onEnter() {
+    scene?.container.focus({ preventScroll: true });
+  },
+});
+if (import.meta.env.DEV && cover) {
+  Object.defineProperty(window, '__westLakeCover', { value: cover, configurable: true });
+}
+const coverActive = () => Boolean(cover?.isActive());
+
 try {
   scene = new LakeScene(choose('#scene'), {
     willowSite:()=>plantedSite(campaignState),
     audio,
     explore,
+    suppressLoadingOverlay: coverActive,
+    onLoadStage(label, state) {
+      cover?.setStatus(label, { ready: Boolean(state?.ready) });
+    },
     onTarget: (position,focus)=>positionMarker(target,position,focus),
     onAim: renderAim,
     onSupportTarget: (position,focus)=>positionMarker(sideTarget,position,focus),
-    onSupport(progress,caption) {
-      if (progress === null) {
-        silenceGazeUntil = performance.now()+850;
-        performanceState(scene.state);
-      } else {
-        performanceState('support',progress,caption);
-      }
-    },
     onNavigation: renderNavigation,
     onNewDestination() {
       if (tracking.id) tracking = createShelterTracking();
@@ -1086,7 +1228,9 @@ try {
     onLookMode: renderLook,
     onLoadError: showFallback,
     onWalkBlocked:()=>notifyTravel('此处无法落脚'),
-    onArrival:label=>notifyTravel('抵达'+label),
+    onArrival:label=>notifyTravel(
+      suFolkInterviews.some(f=>f.callName===label) ? `抵达${label} · 点击人物或按 T 交谈` : '抵达'+label
+    ),
     onTalk:guide.greet,
     onTask:()=>{
       if (!choose('.task-rail').hidden && !choose('#campaign-task').hidden && !taskButtons[0].hidden) taskButtons[0].click();
@@ -1104,7 +1248,6 @@ try {
         return false;
       }
       if (dialog.open) return false;
-      if (navigationDialog.open) navigationDialog.close();
       return true;
     },
     guideMode,
@@ -1115,17 +1258,24 @@ try {
         if (episode === mainStory && scene.campaignStage === 'W2' && campaignState.node === 'M5') {
           if (campaignState.worldStage === 'W2') commitCampaign(finishConstruction(campaignState));
           showCampaignStage('W3', { targetPos: bridgePos });
-          if (!previewStage) speak(eastPo.W3);
+          speak(eastPo.W3);
         }
         updateTask();
         renderChapter();
       }
     },
-    gazeEnabled: () => !campaignModalOpen() && !dialog.open && !navigationDialog.open
-      && !gameMap.isOpen() && !previewStage && performance.now() >= silenceGazeUntil,
-    controlsEnabled: () => !campaignModalOpen() && !dialog.open && !navigationDialog.open && !gameMap.isOpen(),
+    gazeEnabled: () => !coverActive() && !campaignModalOpen() && !dialog.open
+      && !gameMap.isOpen() && performance.now() >= silenceGazeUntil,
+    controlsEnabled: () => !coverActive() && !campaignModalOpen() && !dialog.open && !gameMap.isOpen(),
     reduced,
   });
+  const onSceneStarted = () => {
+    cover?.setStatus('湖山已备', { ready: true });
+  };
+  const onSceneError = error => {
+    cover?.setStatus('载入受阻', { error: true });
+    showFallback(error);
+  };
   if (import.meta.env.DEV) {
     Object.defineProperty(window, '__westLakeScene', { value: scene });
     const applyDevCam = () => {
@@ -1156,11 +1306,12 @@ try {
       requestAnimationFrame(tickPerf);
     };
     requestAnimationFrame(tickPerf);
-    scene.start(chapters[startIndex]).then(applyDevCam).then(opening).catch(showFallback);
+    scene.start(chapters[startIndex]).then(applyDevCam).then(onSceneStarted).catch(onSceneError);
   } else {
-    scene.start(chapters[startIndex]).then(opening).catch(showFallback);
+    scene.start(chapters[startIndex]).then(onSceneStarted).catch(onSceneError);
   }
 } catch (error) {
+  cover?.setStatus('载入受阻', { error: true });
   showFallback(error);
 }
 
@@ -1173,42 +1324,12 @@ worldMarkers.forEach(button => button.addEventListener('click', () => {
     scene?.resumeRoute();
   } else travel(chapterIndex(destination));
 }));
-document.querySelectorAll('.guide-modes button').forEach(button=>button.addEventListener('click',()=>{
-  selectGuide(button.dataset.mode);
-  if (navigationDialog.open) renderGuideDialog();
-}));
 document.querySelectorAll('.style-modes button').forEach(button=>button.addEventListener('click',()=>{
   const next = button.dataset.style;
   renderStyleMode(next);
   try { localStorage.setItem('west-lake-style', next); } catch {}
   scene?.setStyleMode(next);
 }));
-choose('#open-navigation').addEventListener('click',()=>openNavigation(guideMode==='sights'?navigation?.scenicContext?.id:chapters[selected].id));
-choose('#close-navigation').addEventListener('click',()=>navigationDialog.close());
-navigationDialog.addEventListener('click',event=>{
-  if (event.target===navigationDialog) navigationDialog.close();
-});
-choose('#navigation-list').addEventListener('click',event=>{
-  const item=event.target.closest('[data-guide-entry]');
-  if (!item) return;
-  guideSelection=item.dataset.guideEntry;
-  const active=choose('#navigation-list [aria-current]');
-  active?.removeAttribute('aria-current');
-  item.setAttribute('aria-current','true');
-  renderGuideDetail();
-});
-choose('#navigation-detail').addEventListener('click',event=>{
-  const action=event.target.closest('[data-guide-action]')?.dataset.guideAction;
-  if (!action || !scene) return;
-  const entry=guideCatalog().find(item=>item.id===guideSelection);
-  navigationDialog.close();
-  if (scene.lookMode === 'cursor') scene.setLookMode('idle');
-  if (guideMode==='sights') scene.goToSite(entry.id,action==='frame');
-  else if (action==='frame') scene.locate(chapters[chapterIndex(entry.id)]);
-  else travel(chapterIndex(entry.id));
-  if (action==='route') scene.resumeRoute();
-  scene.container.focus({preventScroll:true});
-});
 choose('#cancel-route').addEventListener('click',()=>scene?.stopTravel());
 choose('#scenic-memory button').addEventListener('click',()=>openNotes('chapter'));
 choose('#local-story').addEventListener('click',()=>scene?.play());
@@ -1237,14 +1358,11 @@ dialog.addEventListener('close', () => { silenceGazeUntil = performance.now() + 
 dialog.addEventListener('close', () => {
   if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
 });
-navigationDialog.addEventListener('close', () => {
-  if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
-});
 target.addEventListener('click', () => scene?.play());
 sideTarget.addEventListener('click',()=>scene?.playSupport());
 sidePlay.addEventListener('click',()=>{
   scene?.container.focus({preventScroll:true});
-  scene?.playSupport(true);
+  scene?.playSupport();
 });
 play.addEventListener('click', () => {
   if (episode && episode !== present) scene?.play();
@@ -1294,7 +1412,6 @@ function renderCampaignStatus() {
 }
 
 function commitCampaign(next) {
-  if (previewStage) throw new Error('对照回看期间暂停记录，请先回到今景。');
   if (!saveCampaignState(next)) throw new Error('无法保存主线进度，请检查浏览器存储权限。');
   campaignState = next;
   renderCampaignStatus();
@@ -1306,7 +1423,7 @@ function onRecordCampaignFeature(feature) {
     if (demo) return { ok: false, message: '结束支线演示后可继续主线调查。' };
     const result = recordCampaignFeature(campaignState, feature);
     if (!result.ok) return result;
-    if (previewStage || scene?.campaignStage !== 'W1' || campaignState.worldStage !== 'W1') {
+    if (scene?.campaignStage !== 'W1' || campaignState.worldStage !== 'W1') {
       return { ok: false, message: '调查已暂停。' };
     }
     if (campaignState.node === 'P0') return { ok: false, message: '请先在北岸领取勘察图。' };
@@ -1323,10 +1440,7 @@ function showCampaignStage(stage, options = {}) {
   try {
     scene.applyCampaignStage(stage, options);
     gameMap.setWorldStage(stage);
-    gameMap.setThematicMode(stage !== 'W4' || Boolean(previewStage));
-    for (const button of compareBar.querySelectorAll('[data-compare]:not([data-compare="lock"])')) {
-      button.setAttribute('aria-pressed', String(button.dataset.compare === stage));
-    }
+    gameMap.setThematicMode(stage !== 'W4');
     updateTask();
   } finally {
     switchingStage = false;
@@ -1382,11 +1496,20 @@ function renderFolkBook() {
   choose('#folk-report').disabled = Boolean(missing.length);
   choose('#folk-pages').innerHTML = suFolkInterviews.map(folk => {
     const recorded = campaignState.interviews[folk.id];
-    return `<article>
-      <h3>${folk.callName} · ${folk.role}</h3>
-      <blockquote>「${folk.quote}」</blockquote>
-      <p>${folk.oralSummary}</p>
-      <button type="button" data-visit="${folk.id}">${recorded?'已记录 · 再访':'前往湖畔问询'}</button>
+    return `<article class="${recorded ? 'is-recorded' : ''}">
+      <div class="folk-card-body">
+        <h3>${folk.callName} · ${folk.role}</h3>
+        <blockquote>「${folk.quote}」</blockquote>
+        <p>${folk.oralSummary}</p>
+      </div>
+      <div class="folk-card-actions">
+        <button type="button" data-visit="${folk.id}">${recorded?'已记录 · 再访':'前往湖畔问询'}</button>
+      </div>
+      ${recorded && folk.memorialQuote ? `<aside class="folk-memorial">
+        <span class="folk-memorial-tag">${folk.memorialLabel}</span>
+        <p class="folk-memorial-quote">${folk.memorialQuote}</p>
+        <cite class="folk-memorial-source">${folk.memorialSource}</cite>
+      </aside>` : ''}
     </article>`;
   }).join('');
 }
@@ -1398,7 +1521,7 @@ folkDialog.addEventListener('click', event => {
   if (visit) {
     const folk = suFolkInterviews.find(item => item.id === visit);
     folkDialog.close();
-    visitFolk(folk.id);
+    flyToFolk(folk.id);
   } else {
     folkDialog.close();
     if (button.id === 'folk-report') {
@@ -1417,24 +1540,66 @@ folkDialog.addEventListener('close', () => {
   if (!gameMap.isOpen()) resumeFlight();
 });
 
-compareBar.addEventListener('click', event => {
-  const stage = event.target.closest('button')?.dataset.compare;
-  if (!stage) return;
-  if (stage === 'lock') {
-    scene.frameBridgeComparison(yadiMidpoint);
-    resumeFlight();
-    return;
-  }
-  previewWorld(stage);
-});
-
-function previewWorld(stage) {
-  previewStage = stage === 'W4' ? null : stage;
-  showCampaignStage(stage, { keepCamera: true });
-  resumeFlight();
-}
-
 awakening.addEventListener('close',resumeFlight);
+
+function playSongIntroCg(readyPromise) {
+  if (songIntroCg.open) return Promise.resolve();
+  releaseForPanel();
+  songIntroCg.dataset.phase = 'enter';
+  songIntroCg.showModal();
+  return new Promise(resolve => {
+    let settled = false;
+    const timers = [];
+    const skipBtn = songIntroCg.querySelector('[data-cg-skip]');
+    const cleanup = () => {
+      for (const id of timers) clearTimeout(id);
+      skipBtn.removeEventListener('click', onSkip);
+      songIntroCg.removeEventListener('cancel', onCancel);
+      songIntroCg.removeEventListener('click', onBackdrop);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (songIntroCg.open) songIntroCg.close();
+      delete songIntroCg.dataset.phase;
+      resumeFlight();
+      resolve();
+    };
+    const onSkip = event => {
+      event.stopPropagation();
+      finish();
+    };
+    const onCancel = event => {
+      event.preventDefault();
+      finish();
+    };
+    const onBackdrop = event => {
+      if (event.target === songIntroCg) finish();
+    };
+    skipBtn.addEventListener('click', onSkip);
+    songIntroCg.addEventListener('cancel', onCancel);
+    songIntroCg.addEventListener('click', onBackdrop);
+    if (reduced) {
+      songIntroCg.dataset.phase = 'show';
+      Promise.resolve(readyPromise).finally(() => {
+        timers.push(setTimeout(finish, 1800));
+      });
+      return;
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!settled) songIntroCg.dataset.phase = 'show';
+      });
+    });
+    const minRead = new Promise(done => timers.push(setTimeout(done, 4400)));
+    Promise.all([minRead, Promise.resolve(readyPromise).catch(() => {})]).then(() => {
+      if (settled) return;
+      songIntroCg.dataset.phase = 'leave';
+      timers.push(setTimeout(finish, 950));
+    });
+  });
+}
 
 async function awaken() {
   if (awakening.open) return;
@@ -1459,7 +1624,6 @@ theater.addEventListener('click', async event => {
   try {
     if (button.closest('#dev-panel') || action === 'continue') {
       showDeveloper(false);
-      previewStage = null;
       if (action === 'continue') {
         campaignState = loadCampaignState();
         renderCampaignStatus();
@@ -1473,7 +1637,6 @@ theater.addEventListener('click', async event => {
       }
     } else if (action==='tour') gameMap.guideTo('su-stele');
     else if (action==='survey-map') gameMap.guideTo(nearestSurvey().id);
-    else if (action==='compare') previewWorld('W1');
     else if (action==='crane') gameMap.guideTo('plum');
     else if (action==='follow') {
       const folk=nextVisit(),{x,z}=scene.residents.get(folk.id).feet;
@@ -1492,9 +1655,8 @@ theater.addEventListener('click', async event => {
     } else if (action === 'start') {
       commitCampaign({ ...campaignState, node: 'M1' });
       showCampaignStage('W1');
-      scene.sceneReady.then(()=>{
-        if (scene?.campaignStage==='W1' && !campaignModalOpen() && !gameMap.isOpen()) speak(eastPo.W1);
-      });
+      await playSongIntroCg(scene.sceneReady);
+      if (scene?.campaignStage==='W1' && !campaignModalOpen() && !gameMap.isOpen()) speak(eastPo.W1, undefined, { prelude: songOpening });
     } else if (action === 'nearest' || action === 'measure') {
       const spot = nearestSurvey();
       if (!spot) return;
@@ -1596,7 +1758,7 @@ function showExploration(result) {
 }
 
 function explore(sample) {
-  if (previewStage || !sample.worldStage) {
+  if (!sample.worldStage) {
     if (exploration) showExploration(null);
     exploration = null;
     return null;
@@ -1607,7 +1769,7 @@ function explore(sample) {
     campaignState: demo ? { awakened: demo.mode !== 'song' } : campaignState,
     travelling: sample.moving,
     manualId: tracking.id,
-    present: !dialog.open && !campaignModalOpen() && !gameMap.isOpen() && !navigationDialog.open,
+    present: !dialog.open && !campaignModalOpen() && !gameMap.isOpen(),
     subtitles: subtitleOption.checked,
     audible: audio.supported && !sound.muted && sound.volume > 0,
   });
@@ -1621,19 +1783,17 @@ function endDemo() {
   scheduler = natural;
   tracking = previous.tracking;
   exploration = previous.exploration;
-  previewStage = previous.previewStage;
   switchingStage = true;
   try {
     if (previous.stage) scene.applyCampaignStage(previous.stage, { keepCamera: true });
     else if (previous.episode) scene.enter(previous.episode);
     else scene.applyCampaignStage('W4', { keepCamera: true });
     gameMap.setWorldStage(previous.stage ?? 'W4');
-    gameMap.setThematicMode(Boolean(previous.stage || previewStage));
+    gameMap.setThematicMode(Boolean(previous.stage));
     scene.camera.position.copy(previous.position);
     scene.yaw = previous.yaw;
     scene.pitch = previous.pitch;
     scene.route = previous.route && { ...previous.route, progressAt: scene.clock, progressPos: null };
-    scene.siteReturn = previous.siteReturn;
     scene.focusedSite = previous.site && scene.world.sites.get(previous.site);
     scene.siteViewOrigin = previous.origin;
     scene.applyLakeLight();
@@ -1662,14 +1822,13 @@ devPanel.addEventListener('click', event => {
   if (!mode || !scene?.world || scene.state === 'playing' || scene.memory) return;
   if (demo) endDemo();
   demo = {
-    mode, tracking, exploration, previewStage, selected, guideMode,
+    mode, tracking, exploration, selected, guideMode,
     stage: scene.campaignStage, episode, position: scene.camera.position.clone(),
     yaw: scene.yaw, pitch: scene.pitch, route: scene.route,
-    site: scene.focusedSite?.id, origin: scene.siteViewOrigin, siteReturn: scene.siteReturn,
+    site: scene.focusedSite?.id, origin: scene.siteViewOrigin,
   };
   tracking = createShelterTracking();
   exploration = null;
-  previewStage = null;
   scheduler = createEncounterScheduler({ demoMode: true, seed: DEMO_SEEDS[mode] });
   const song = mode === 'song';
   const [x, z] = willowLocation();
@@ -1714,7 +1873,7 @@ window.addEventListener('keydown', event => {
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (campaignModalOpen()) return;
-  if (event.code === 'KeyM' && !dialog.open && !navigationDialog.open) {
+  if (event.code === 'KeyM' && !dialog.open) {
     event.preventDefault();
     gameMap.toggle();
   } else if (event.code === 'Escape' && gameMap.isOpen()) {
@@ -1741,11 +1900,11 @@ choose('#lake-map').addEventListener('click',event=>{
   const pin=pins.sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y))[0];
   if (pin) {
     selectGuide(pin.mode);
-    openNavigation(pin.id);
+    gameMap.guideTo(pin.id);
     return;
   }
   if (scene?.lookMode === 'cursor') scene.setLookMode('idle');
-  scene?.flyToPoint((x - 217) / mapScale, (y - 164) / mapScale, '小地图选点', false, { preserveEpoch: true });
+  scene?.flyToPoint((x - mapOriginX) / mapScale, (y - mapOriginY) / mapScale, '小地图选点', false, { preserveEpoch: true });
   scene?.container.focus({ preventScroll: true });
 });
 const fullscreen = choose('#fullscreen');

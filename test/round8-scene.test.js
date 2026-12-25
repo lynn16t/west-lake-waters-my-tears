@@ -6,7 +6,9 @@ import { buildingCollision } from '../src/building-collision.js';
 import { encounter } from '../src/figures.js';
 import { chapters } from '../src/history.js';
 import { modernBankDistance } from '../src/lake-layout.js';
-import { fishPlan, fishRing, gushanSouthWalk, jingciPool, jingciSteps, modernGradingPads, modernCompounds,
+import { initWalker } from '../src/ground-walker.js';
+import { towerSite } from '../src/modern-sites.js';
+import { islandDyke, islandParkPaths, islandBuildings, xiaoyingWestWalk, xiaoyingSouthWestWalk, huagangLinks, fishToSu, jadeToSu, fishPlan, fishRing, gushanInnerPaths, gushanSouthWalk, jingciPool, jingciSteps, modernGradingPads, modernCompounds,
   modernWaterWalks, offsetPoint, qianwangArchway, qianwangArchways, quyuanWaterfront, wenlanSteps, yueSpiritWay,
   yueTombs } from '../src/modern-plans.js';
 import { modernPaths, modernRoads } from '../src/modern-survey.js';
@@ -173,11 +175,9 @@ test('水上屋宇通过渲染桥面或石台通向陆地，桥端与桥台全�
         const near=closestOnSpan(point,project(prev),project(next));
         return near.distance<meters(other.width/2+.28) && Math.abs(y-linePoint(prev,next,near.t)[1])<tolerance;
       }));
-      const onTerrace=bridge.name==='曲院风荷 · 荷池石曲桥' && index===0 &&
-        Math.abs(rayHeight(world.root.children.filter(part=>part.userData.structure==='曲院风荷 · 亲水石台'),x,z+.001)-y)<meters(.05);
-      assert.ok(onLand || onPaving || onTerrace || onArch || matchingBuildings.length || matchingSpans.length,
+      assert.ok(onLand || onPaving || onArch || matchingBuildings.length || matchingSpans.length,
         `${bridge.name} 第 ${side+1} 端悬空`);
-      bridge.dry ||= onLand || onTerrace;
+      bridge.dry ||= onLand;
       for (const linked of [...matchingBuildings,...matchingSpans]) bridge.links.add(linked);
     }
   }
@@ -209,34 +209,26 @@ test('水上屋宇通过渲染桥面或石台通向陆地，桥端与桥台全�
   t.diagnostic(`${bridgeNodes.length} 段石步桥，${buildings.filter(b=>!b.dry).length} 栋临水建筑接通岸路`);
 });
 
-test('今景土路网格只覆盖正式园路，参考步道完整保留在地图中',t=>{
+test('花港正式园路统一青石，参考步道完整保留在地图中',t=>{
   const {world}=context;
   const {trails,causeways,parks}=world.roadNetwork;
   assert.equal(trails,westlakeTrails);
   assert.equal(causeways.length,3);
   assert.ok(parks.includes(stairLine));
-  const gardens=prepareRoadRoutes(surveyRoads).filter(route=>route.kind==='dirt')
-    .map(({width,rows})=>({width,line:rows.map(({x,z})=>[x,z])}));
-  const dirt=world.root.getObjectByName('道路 · dirt');
-  assert.ok(dirt?.userData.plantWalkway);
-  const {position}=dirt.geometry.attributes;
-  for (let i=0;i<position.count;i++) {
-    const x=position.getX(i),z=position.getZ(i);
-    assert.ok(gardens.some(({line,width})=>lineDistance(x,z,line)<=width/2+meters(.01)),
-      '正式园路外出现土路顶点 '+[x,z]);
+  assert.equal(world.root.getObjectByName('道路 · dirt'),undefined);
+  const stone=world.root.getObjectByName('道路 · flagstone');
+  for (const path of modernRoads.parks.slice(0,4)) {
+    const center=path[Math.floor(path.length/2)];
+    assert.ok(groundHits([stone],center,100).length,'花港青石路面');
+    assert.ok(parks.some(line=>lineDistance(...center,line)<meters(1)),'地图园路与现场铺装对齐');
   }
-  for (const {line} of gardens) {
-    const center=line[Math.floor(line.length/2)];
-    assert.ok(groundHits([dirt],center,100).length,'正式园路保留原土质铺装');
-    assert.ok(parks.some(path=>lineDistance(...center,path)<meters(.01)),'地图园路与现场铺装对齐');
-  }
-  t.diagnostic(gardens.length+' 条正式土质园路，'+position.count+' 个顶点，'+trails.length+' 条参考步道');
+  t.diagnostic(trails.length+' 条参考步道');
 });
 
 test('全湖道路合批后的交汇三角片不存在同层重叠',t=>{
   const {world}=context;
   const roads=world.root.children.filter(mesh=>mesh.userData.plantWalkway===true && mesh.name.startsWith('道路 ·'));
-  assert.equal(roads.length,3);
+  assert.deepEqual(roads.map(o=>o.material.name).sort(),['road-flagstone','road-gravel']);
   const grid=new Map(), size=meters(8);
   let triangles=0;
   for (const mesh of roads) {
@@ -310,9 +302,9 @@ test('双投桥石阶全宽接青石道并汇入碎石园路，另两处岸端�
     assert.ok(groundHits([flagstone],linePoint(west,[-31.71,-17.73],t),2).length,'曲院曲桥西岸步道');
   }
   const east=project(quyuan.points[0]);
-  const terrace=world.root.children.find(part=>part.userData.structure==='曲院风荷 · 亲水石台');
+  assert.ok(!world.root.children.some(part=>part.userData.structure==='曲院风荷 · 亲水石台'));
   for (const t of [0,.25,.5,.75,1]) {
-    assert.ok(groundHits([terrace,flagstone],linePoint(east,[-30.05,-17.42],t),2).length,'曲院曲桥东岸亲水石台');
+    assert.ok(groundHits([flagstone],linePoint(east,[-30.05,-17.42],t),2).length,'曲院曲桥东岸步道');
   }
 });
 
@@ -466,6 +458,8 @@ test('三潭印月碑亭以陆路接入环岛步道，不再架桥穿过亭柱',
 test('东岸与小瀛洲滨水步道在原有陡坡地段也保持平缓横断面',t=>{
   const {world,terrain}=context;
   const paving=world.root.children.find(o=>o.material?.name==='road-flagstone');
+  // At the new street connections, gravel owns the clipped intersection.
+  const surfaces=[paving,world.root.children.find(o=>o.material?.name==='road-gravel')];
   let maximum=0,count=0;
   for (const {points,width,closed} of modernWaterWalks) {
     const rows=roadSections(points,width,closed).slice(1,-1);
@@ -473,7 +467,7 @@ test('东岸与小瀛洲滨水步道在原有陡坡地段也保持平缓横断�
       const priorSteep=(x>22.9 && x<23.4 && z>-.4 && z<.5) || (x>-.84 && x<-.61 && z>8.69 && z<8.91);
       if (i%16 && !priorSteep) continue;
       const points=[-.52,.52].map(s=>[x-tz*halfWidth*s,z+tx*halfWidth*s]);
-      const heights=points.map(point=>groundHits([paving],point,10)[0]?.point.y);
+      const heights=points.map(point=>groundHits(surfaces,point,10)[0]?.point.y);
       assert.ok(heights.every((y,k)=>y>=terrain.heightAt(...points[k])-meters(.005)),`滨水路面 ${x}, ${z}`);
       const crossfall=Math.atan2(Math.abs(heights[1]-heights[0]),distance(...points))*180/Math.PI;
       maximum=Math.max(crossfall,maximum);
@@ -536,7 +530,7 @@ test('岳王庙东庙西墓，东西神道实接墓阙，月洞门两侧有实�
   assert.ok(yueTombs[0][2]>yueTombs[1][2],'岳飞墓在南，岳云墓在北');
   const probe=z=>{
     const [x,startZ]=point(-40,z);
-    return new T.Raycaster(new T.Vector3(x,meters(12.8),startZ),new T.Vector3(1,0,0),0,meters(8))
+    return new T.Raycaster(new T.Vector3(x,terrain.heightAt(x,startZ)+meters(1.5),startZ),new T.Vector3(1,0,0),0,meters(8))
       .intersectObject(temple,true);
   };
   assert.equal(probe(-14).length,0,'门洞贯通');
@@ -590,16 +584,16 @@ test('郭庄前宅后园东借西隔，镜池平齐、月洞门贯通、临湖�
   assert.ok(at('北游廊')[1]<-30,'北游廊在北侧镜池区');
   for (const lakeName of ['景苏阁','乘风邀月轩','赏心悦目亭']) assert.ok(at(lakeName)[0]>10,`${lakeName} 临湖朝东`);
   for (const sample of [[-14,28],[8.5,10],[8.5,-18],[-16,-30.5]]) {
-    assert.ok(Math.abs(terrain.heightAt(...point(...sample))*metersPerUnit-1.65)<.02,'郭庄亲水找平');
+    assert.ok(Math.abs(terrain.heightAt(...point(...sample))*metersPerUnit-2.25)<.02,'郭庄亲水找平');
   }
   for (const [cx,cz] of pools) {
     const p=point(cx,cz);
-    assert.ok(terrain.heightAt(...p)*metersPerUnit<1.25,'镜池地形下凹');
-    assert.ok(Math.abs(groundHits([compound],p,4)[0].point.y*metersPerUnit-1.60)<.06,'镜池水面齐平');
+    assert.ok(terrain.heightAt(...p)*metersPerUnit<1.85,'镜池地形下凹');
+    assert.ok(Math.abs(groundHits([compound],p,4)[0].point.y*metersPerUnit-2.20)<.06,'镜池水面齐平');
   }
   const probe=x=>{
     const [px,pz]=point(x,14.5);
-    return new T.Raycaster(new T.Vector3(px,meters(2.7),pz),new T.Vector3(0,0,1),0,meters(4)).intersectObject(compound,true);
+    return new T.Raycaster(new T.Vector3(px,meters(3.3),pz),new T.Vector3(0,0,1),0,meters(4)).intersectObject(compound,true);
   };
   assert.equal(probe(-4.4).length,0,'郭庄宅园月洞门贯通');
   assert.ok(probe(-7.8).length && probe(-1.0).length,'郭庄月洞门两侧为实体粉墙');
@@ -607,7 +601,7 @@ test('郭庄前宅后园东借西隔，镜池平齐、月洞门贯通、临湖�
   assert.ok(audit.bridges.some(b=>b.name==='郭庄 · 赏心悦目亭栈桥'));
   const walkways=world.root.children.filter(o=>o.userData.plantWalkway);
   for (const f of [.1,.35,.65,.9]) {
-    assert.ok(groundHits(walkways,linePoint(point(-20,28),[-34.62,-.37],f),12).length,'郭庄西侧青石道接杨公堤');
+    assert.ok(groundHits(walkways,linePoint(point(-20,28),[-34.58,-.37],f),12).length,'郭庄西侧青石道接杨公堤');
   }
   t.diagnostic('郭庄 8 处建筑、双池、曲桥栈桥及杨公堤接驳全部通过');
 });
@@ -699,11 +693,11 @@ test('秋水山庄窄长不对称民国别墅，怡红院小鱼池、东游廊�
   };
   assert.ok(localX('主楼')<-2 && localX('东侧轩')>8 && localX('东游廊')>8,'不对称主楼与单侧东游廊格局');
   for (const sample of [[0,12],[7,6],[-10,-4],[10,-12]]) {
-    assert.ok(Math.abs(terrain.heightAt(...point(...sample))*metersPerUnit-5.00)<.03,'秋水山庄院内找平');
+    assert.ok(Math.abs(terrain.heightAt(...point(...sample))*metersPerUnit-1.25)<.03,'秋水山庄院内找平');
   }
   const pond=point(pools[0][0],pools[0][1]);
-  assert.ok(terrain.heightAt(...pond)*metersPerUnit<4.60,'怡红院小鱼池下凹');
-  assert.ok(Math.abs(groundHits([compound],pond,7)[0].point.y*metersPerUnit-4.95)<.06,'怡红院鱼池水面');
+  assert.ok(terrain.heightAt(...pond)*metersPerUnit<.85,'怡红院小鱼池下凹');
+  assert.ok(Math.abs(groundHits([compound],pond,7)[0].point.y*metersPerUnit-1.20)<.06,'怡红院鱼池水面');
   for (const f of [.1,.4,.7,.95]) {
     assert.ok(groundHits(walkways,linePoint(point(0,18.5),point(0,32.8),f),8).length,'秋水山庄顺接北山街');
   }
@@ -761,12 +755,13 @@ test('苏堤六桥居中跨水、拱桥统一青石桥面，西泠桥及孤山�
   assert.ok(archBridges.length>=10,`今景石拱桥数量不足（当前 ${archBridges.length}）`);
   const xiling=archBridges.find(o=>o.name==='西泠桥');
   assert.ok(xiling,'缺少西泠桥');
+  assert.ok(!audit.buildings.some(b=>b.name.includes('慕才亭')));
   for (const bridge of archBridges) {
     const deck=bridge.children.find(c=>c.userData.plantWalkway==='deck');
     assert.ok(deck,`${bridge.name||'石拱桥'} 缺少统一铺装桥面`);
   }
   const requiredGushan=[
-    '慕才亭','鉴亭','俞曲园纪念馆','西泠印社 · 柏堂','西泠印社 · 竹阁','西泠印社 · 仰贤亭',
+    '鉴亭','俞曲园纪念馆','西泠印社 · 柏堂','西泠印社 · 竹阁','西泠印社 · 仰贤亭',
     '西泠印社 · 四照阁','西泠印社 · 华严经塔','楼外楼 · 主楼','楼外楼 · 东楼',
     '光华复旦牌坊','西湖天下景亭','浙博临湖西馆','浙博中院主馆（陶瓷馆）','浙江西湖美术馆','放鹤亭','林社',
   ];
@@ -774,4 +769,246 @@ test('苏堤六桥居中跨水、拱桥统一青石桥面，西泠桥及孤山�
     assert.ok(audit.buildings.some(b=>b.name.includes(name)),`缺少孤山建筑 ${name}`);
   }
   t.diagnostic(`${archBridges.length} 座统一青石面石拱桥（含苏堤六桥、断桥、锦带桥、玉带桥、西泠桥），孤山新建建筑全检通过`);
+});
+
+test('孤山入户步道接到正门台阶，两侧留足通行宽度',()=>{
+  const {world,audit}=context;
+  const stone=world.root.children.find(o=>o.material?.name==='road-flagstone');
+  const doors=audit.entrances.filter(({name})=>/^(浙博|浙江西湖美术馆|白居易纪念馆|敬一书院|林社|楼外楼|西泠印社|俞曲园纪念馆|四照亭|放鹤亭)/.test(name));
+  assert.ok(doors.length>=17);
+  for (const {root,edge,run,side,name} of doors) {
+    for (const dx of [-.55,0,.55]) {
+      const p=root.localToWorld(new T.Vector3(dx,0,side*(edge+run+.05)));
+      assert.ok(groundHits([stone],[p.x,p.z]).length,name+' 门前缺少铺装 '+dx);
+    }
+  }
+});
+
+test('西泠桥南端两条分支贴合桥宽，再缓慢收窄',()=>{
+  const forks=prepareRoadRoutes(surveyRoads).filter(r=>r.bridgeFan);
+  assert.equal(forks.length,2);
+  for (const {rows,width} of forks) {
+    assert.ok(Math.abs(rows[0].halfWidth-meters(4.12))<meters(.01));
+    const end=rows.find(r=>r.along>meters(25));
+    assert.ok(Math.abs(end.halfWidth-width/2)<meters(.01));
+  }
+});
+
+test('楼外楼与中山码头桥面从街边连续通到湖面',()=>{
+  const {world}=context;
+  const stone=world.root.children.find(o=>o.material?.name==='road-flagstone');
+  for (const [name,x,z] of [['楼外楼码头',-12.18,-18.55],['中山码头',-11.02,-18.58]]) {
+    let deck;
+    world.root.traverse(o=>{if(o.userData.structure===name) deck=o;});
+    assert.ok(deck,name);
+    for (const dx of [-1,0,1]) {
+      for(let i=0;i<17;i++) {
+        const hit=groundHits([deck,stone],[x+meters(dx),z+meters(i)],2)[0];
+        assert.ok(hit && Math.abs(hit.point.y-meters(1.74))<meters(.055),name+' '+dx+' '+i);
+      }
+    }
+  }
+});
+
+test('今景三堤只保留铺装，白堤两座桥留出水口，桥端有土岸承托',()=>{
+  const {world,terrain}=context;
+  const decks=world.root.children.filter(o=>o.userData.staticEmbankment && o.userData.causeway);
+  assert.ok(decks.length>=2);
+  for (const deck of decks) {
+    const profile=deck.geometry.attributes.roadProfile;
+    assert.ok(deck.userData.pavingOnly);
+    for(let i=0;i<profile.count;i++) assert.ok(Math.abs(profile.getX(i))<=1,'堤外仍有覆盖层');
+  }
+  for (const [i,x,z] of [[2,3.861,-31.137],[4,11.6985,-41.6239]]) {
+    const [a,b]=modernPaths.bai.slice(i,i+2);
+    const length=distance(a,b);
+    assert.ok(terrain.heightAt(x,z)<0);
+    for (const sign of [-1,1]) for (let d=15;d<62;d+=2) {
+      const k=sign*meters(d)/length;
+      assert.ok(terrain.heightAt(x+k*(b[0]-a[0]),z+k*(b[1]-a[1]))>0,'白堤桥端缺少堤岸');
+    }
+  }
+});
+
+test('北山街西端平接杨公堤，孤山内路接至浙博入户路',()=>{
+  const {world}=context;
+  const roads=world.root.children.filter(m=>m.userData.plantWalkway && m.material?.name?.startsWith('road-'));
+  const [x,z]=modernPaths.yang[0];
+  for(let d=-6;d<=6;d+=.5) {
+    const [hit]=groundHits(roads,[x,z+meters(d)],5);
+    assert.ok(hit,'杨公堤接头缺少铺装 '+d);
+  }
+  const path=gushanInnerPaths[3];
+  for(const p of path.slice(3)) assert.ok(groundHits(roads,p,10).length,'美术馆西侧缺路 '+p);
+  const hall=modernCompounds.quyuan.buildings.find(([name])=>name.endsWith('酒坊轩舍'));
+  assert.equal(hall[6],Math.PI);
+});
+
+test('玉带桥和花港园门均有连续铺装接入苏堤，南端弯道接入南山路',()=>{
+  const {world}=context;
+  const roads=world.root.children.filter(m=>m.userData.plantWalkway && m.material?.name?.startsWith('road-'));
+  const through=prepareRoadRoutes(surveyRoads).find(r=>r.points.includes(fishToSu.at(-1)));
+  assert.ok(through?.points.includes(modernRoads.parks[1][2]),'花港西园路与苏堤接线应为同一条道路');
+  for (const line of [jadeToSu,fishToSu,fishPlan.approach,modernPaths.yang.slice(-5),modernPaths.su.slice(-2)]) {
+    let previous;
+    for (const {x,z} of roadSections(line,meters(3)).slice(1,-1)) {
+      const hit=groundHits(roads,[x,z],5)[0];
+      assert.ok(hit,'断路 '+[x,z]);
+      if (previous) {
+        const d=Math.hypot(x-previous.x,z-previous.z);
+        assert.ok(Math.abs(previous.y-hit.point.y)<.085*d+meters(.025),'接坡 '+[x,z]);
+      }
+      previous=hit.point;
+    }
+  }
+});
+
+test('花港林间两条步道连续过水，苏堤北端收在北山街边缘',()=>{
+  const roads=context.world.root.children.filter(m=>m.userData.plantWalkway && m.material?.name?.startsWith('road-'));
+  for (const path of huagangLinks) {
+    for (const {x,z} of roadSections(path,meters(2.45)).slice(1,-1)) {
+      const hit=groundHits(roads,[x,z],50)[0];
+      assert.ok(hit && hit.point.y>0,'林道断开或没入水中 '+[x,z]);
+    }
+  }
+  const [x,z]=modernPaths.su[0];
+  const hits=groundHits(roads,[x,z+meters(2)],20);
+  assert.ok(hits.some(h=>h.object.material.name==='road-gravel'));
+  assert.ok(hits.every(h=>!h.object.userData.pavingOnly));
+});
+
+test('从南山路沿林道连续步行登上雷峰塔两级平台',()=>{
+  const {world,terrain}=context;
+  const [x,z]=towerSite;
+  const walkable=terrain.ground.children.filter(({geometry:{boundingBox:b}})=>
+    b.min.x<=x && b.max.x>=x && b.min.z<=36.4 && b.max.z>=z);
+  world.root.traverse(node=>{
+    if (node.isMesh && node.userData.footing &&
+        (node.material.name?.startsWith('road-') || node.parent.userData.structure==='雷峰塔')) walkable.push(node);
+  });
+  const camera=new T.PerspectiveCamera();
+  const walker=initWalker({walkable,camera,unitsPerMeter:meters(1),speed:5.4,gravity:19,keys:new Set(['KeyW'])});
+  try {
+    for (const side of [-1,1]) {
+      walker.position.set(x,meters(10),36.3);
+      assert.ok(walker.snapToWalkableGround());
+      for (const [dx,d] of [[0,23.9],[side*11,23.9],[side*11,20]]) {
+        const tx=x+meters(dx),tz=z+meters(d);
+        camera.rotation.y=Math.atan2(walker.position.x-tx,walker.position.z-tz);
+        const distance=()=>Math.hypot(walker.position.x-tx,walker.position.z-tz)*metersPerUnit;
+        for (let i=0;i<2400 && distance()>.12;i++) walker.update(1/60);
+        assert.ok(distance()<.13,'未到达 '+[dx,d]+'，剩余 '+distance().toFixed(2)+' 米');
+      }
+      assert.ok(Math.abs(walker.position.y-terrain.heightAt(x,z)-meters(9.7))<meters(.03));
+    }
+  } finally { walker.dispose(); }
+});
+
+test('苏堤南口不覆盖南山路，净慈寺前路面顺接东弯',()=>{
+  const {world,terrain}=context;
+  const roads=world.root.children.filter(m=>m.userData.plantWalkway && m.material?.name?.startsWith('road-'));
+  const [x,z]=modernPaths.su.at(-1);
+  const [px,pz]=modernPaths.su.at(-2);
+  const len=Math.hypot(x-px,z-pz);
+  for (const side of [-4.8,0,4.8]) {
+    const point=[x+meters((px-x)*2+(pz-z)*side)/len,z+meters((pz-z)*2-(px-x)*side)/len];
+    const hits=groundHits(roads,point);
+    assert.ok(hits.length && hits.every(h=>h.object.material.name==='road-gravel'),'堤面或路肩伸入主路 '+point);
+  }
+  let previous;
+  for (const chain of [modernRoads.nanshan[3],modernRoads.nanshan[2]]) {
+    for (const row of roadSections(chain,meters(12.4))) {
+      if (row.x<3 || row.x>13) continue;
+      const y=terrain.heightAt(row.x,row.z)*metersPerUnit;
+      if (row.x>4.9 && row.x<6.5) assert.ok(y>=7 && y<7.2);
+      if (row.x>11.6 && row.x<12.5) assert.ok(y>8.95 && y<9.15);
+      if (previous) {
+        const run=Math.hypot(row.x-previous.x,row.z-previous.z)*metersPerUnit;
+        assert.ok(Math.abs(y-previous.y)<.035*run+.004,'道路纵坡突变 '+row.x);
+      }
+      previous={x:row.x,z:row.z,y};
+    }
+  }
+});
+
+test('小瀛洲环路和东西堤全宽落在岸上，转角不缩窄',()=>{
+  const {structures,terrain}=context;
+  for(const path of [...islandParkPaths.slice(5),xiaoyingWestWalk,xiaoyingSouthWestWalk,...islandDyke]) {
+    const width=meters(islandDyke.includes(path)?2.8:2.65);
+    for(const {x,z,tx,tz,halfWidth} of roadSections(path,width)) {
+      assert.ok(halfWidth>=width*.499,'缩窄 '+[x,z]);
+      for(const offset of [-halfWidth,0,halfWidth]) {
+        const px=x-offset*tz,pz=z+offset*tx;
+        assert.ok(modernBankDistance(px,pz)>0,'铺装出岸 '+[px,pz]);
+      }
+      const y=structures.footingHeight(x,z);
+      assert.ok(y>=terrain.heightAt(x,z)-meters(.01),'铺装中断 '+[x,z]);
+      assert.ok(structures.isClear(new T.Vector3(x,y+meters(1.68),z)),'路上有障碍 '+[x,z]);
+    }
+  }
+});
+
+test('小瀛洲各段桥面无地形穿插，桥头、亭口和九曲桥支线均可通行',()=>{
+  const {audit,terrain,structures}=context;
+  const routes=audit.bridges.filter(br=>/^(小瀛洲|开网亭)/.test(br.name));
+  assert.ok(routes.length>=9);
+  const clear=([x,z],name)=>{
+    const y=structures.footingHeight(x,z);
+    assert.ok(Number.isFinite(y) && y>0,name+' 缺少落脚面 '+[x,z]);
+    assert.ok(structures.isClear(new T.Vector3(x,y+meters(1.68),z)),name+' 入口受阻 '+[x,z]);
+    return y;
+  };
+  const trace=(from,to,name)=>{
+    const steps=Math.ceil(distance(from,to)/meters(.22));
+    let prev;
+    for(let j=0;j<=steps;j++){
+      const y=clear(linePoint(from,to,j/steps),name);
+      if (prev!==undefined) assert.ok(Math.abs(y-prev)<meters(.32),name+' 有高差断点');
+      prev=y;
+    }
+  };
+  for(const {name,sections,points} of routes) {
+    for(let i=1;i<points.length;i++) {
+      trace(project(points[i-1]),project(points[i]),name);
+      for(const t of [0,.25,.5,.75,1]) for(const f of [0,.5,1]){
+        const [x,y,z]=linePoint(linePoint(...sections[i-1],f),linePoint(...sections[i],f),t);
+        assert.ok(y>=terrain.heightAt(x,z)-meters(.025),name+' 地形穿模 '+[x,z]);
+      }
+    }
+  }
+  for(const [a,b] of [
+    [[-2.49,9.42],[-2.49,9.2]],[[-2.49,9.2],[-2.39,9.2]],
+    [[-2.73,10.42],[-2.63,10.42]],[[-2.73,10.42],[-2.73,10.52]],
+    [[-2.4238,11.0434],[-2.4238,10.94]],[[-2.4238,11.0434],[-2.52,11.0434]],
+    [[-3.03,11.15],[-2.96,11.15]],[[-3.03,11.15],[-3.0545,11.1925]],
+    [[-4.212,14.45],[-4.19,14.645]],[[-4.19,14.645],[-4.221395,14.725405]],
+  ]) trace(a,b,'亭口');
+  for(const [key,[x,z,,depth,angle]] of Object.entries(islandBuildings)) {
+    for(const side of key==='centralHall'?[-1]:key==='eastHall'||key==='northHall'?[1]:[-1,1])
+      trace([x,z],offsetPoint([x,z],angle,0,side*(depth/2+1.5)),key);
+  }
+});
+
+test('小瀛洲五座房屋有实体侧墙和窗下墙，临路门洞保持贯通',()=>{
+  const {world}=context;
+  for(const [key,name,doors] of [
+    ['gate','先贤祠',[-1,1]],['northHall','北水榭',[1]],['centralHall','岛心厅',[-1]],
+    ['eastHall','东岸花厅',[1]],['guestHouse','东岸客舍',[-1,1]],
+  ]) {
+    const root=world.root.children.find(node=>node.userData.structure===name);
+    assert.ok(root,name);
+    const [,,width,depth]=islandBuildings[key];
+    const hit=(x,y,z,dx,dz)=>{
+      const origin=root.localToWorld(new T.Vector3(x,y,z));
+      const direction=new T.Vector3(dx,0,dz).transformDirection(root.matrixWorld);
+      return new T.Raycaster(origin,direction,0,meters(1.5)).intersectObject(root,true).length>0;
+    };
+    for(const side of [-1,1]){
+      assert.ok(hit(side*(width*.451+.7),.78,depth*.12,-side,0),name+' 侧墙');
+      const z=side*(depth*.30+.7);
+      assert.ok(hit(width*.33,.8,z,0,-side),name+' 窗下墙');
+      assert.equal(hit(0,.82,z,0,-side),!doors.includes(side),name+' 门洞与背墙');
+      if(doors.includes(side)) assert.ok(!hit(0,1.95,z,0,-side),name+' 通行净高');
+    }
+  }
 });

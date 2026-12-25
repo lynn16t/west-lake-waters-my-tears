@@ -76,7 +76,7 @@ function buildTree(roots, seen, markSolids = false) {
           if (lo >= start && hi <= start + count) closed.fill(1, offset / 9 + (lo - start) / 3, offset / 9 + (hi - start) / 3);
         }
       }
-      const deck = !markSolids && node.userData.staticEmbankment && g.attributes.roadProfile;
+      const deck = !markSolids && !node.userData.pavingOnly && node.userData.staticEmbankment && g.attributes.roadProfile;
       for (let j = 0; j < count; j++) {
         // Only the middle two strips of each six-strip embankment are paved.
         if (deck && ((start + j) % 36 < 12 || (start + j) % 36 >= 24)) continue;
